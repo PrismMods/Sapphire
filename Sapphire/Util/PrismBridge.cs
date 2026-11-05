@@ -30,6 +30,7 @@ namespace Sapphire
 
         internal static void Init()
         {
+            try { UseWords(); } catch { }   // Words is new in PrismLib.UI 0.3.12: an older copy stays English
             try
             {
                 // Paths from UMM, not guessed from where the code loaded: under UMMBridge the guess
@@ -514,6 +515,14 @@ namespace Sapphire
             try { scope = UseOwnTheme(); } catch { }
             try { return build(); }
             finally { if (scope != null) scope.Dispose(); }
+        }
+
+        // Prism windows in Sapphire's language, its own labels from its own table.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void UseWords()
+        {
+            PrismLib.UI.Toolkit.Words.Language = () => Loc.Korean ? "ko" : "en";
+            PrismLib.UI.Toolkit.Words.AddTranslator(s => Loc.T(s));
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
