@@ -89,11 +89,11 @@ namespace Sapphire
         private static bool _loaded;
 
         internal static bool ShiftHeld =>
-            Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            PrismBridge.KeyHeld(KeyCode.LeftShift) || PrismBridge.KeyHeld(KeyCode.RightShift);
 
         // Option on a Mac keyboard.
         internal static bool AltHeld =>
-            Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+            PrismBridge.KeyHeld(KeyCode.LeftAlt) || PrismBridge.KeyHeld(KeyCode.RightAlt);
 
         /* True on the frame this bind's key goes down WITH its exact Shift state. Callers must
            still filter Ctrl/Cmd/Alt themselves — matching Shift alone would let a game chord
@@ -108,7 +108,9 @@ namespace Sapphire
             // open, and its block exempts only its own key). Firing here would act on a keystroke
             // the user aimed at that panel.
             if (PrismBridge.Available && PrismBridge.InputHeldElsewhere()) return false;
-            return Input.GetKeyDown(k) && ShiftHeld == _shift[i] && AltHeld == _alt[i];
+            // Unity drops some letters under Option on macOS; PrismBridge.KeyDown reads them there.
+            bool down = _alt[i] ? PrismBridge.KeyDown(k) : Input.GetKeyDown(k);
+            return down && ShiftHeld == _shift[i] && AltHeld == _alt[i];
         }
 
         internal static KeyCode Key(Bind b) { Ensure(); return _key[(int)b]; }

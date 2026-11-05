@@ -201,17 +201,12 @@ namespace Sapphire
             TickGuards();
             PrismLib.UI.Toolkit.FpsCounter.Tick(Available && FpsShown());
 
-            /* Alt+Shift+D and Alt+Shift+S.
-
-               Plain Alt+letter does not arrive on macOS: Option+D and Option+S compose a character
-               (∂, ß) and Unity never reports the letter's keycode. Adding Shift stops the
-               composition, and Alt+Shift+S was verified working in-game while Alt+S was not — which
-               is also why the first diagnostic saw LeftAlt and the letter together but the chord
-               never fired. Ctrl+Shift+D and Ctrl+Shift+P stay as fallbacks; Ctrl+Shift+S is the
-               editor's Save and is deliberately not one of them. */
-            bool alt = (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)
-                     || Input.GetKey(KeyCode.AltGr))
-                    && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+            /* Alt+Shift+D and Alt+Shift+S. Ctrl+Shift+D and Ctrl+Shift+P stay as fallbacks;
+               Ctrl+Shift+S is the editor's Save and is deliberately not one of them. Read before any
+               early return: on macOS the letter's edge comes from KeyDown's per-frame poll. */
+            bool alt = (KeyHeld(KeyCode.LeftAlt) || KeyHeld(KeyCode.RightAlt) || Input.GetKey(KeyCode.AltGr))
+                    && (KeyHeld(KeyCode.LeftShift) || KeyHeld(KeyCode.RightShift));
+            bool sDown = KeyDown(KeyCode.S), dDown = KeyDown(KeyCode.D);
             bool fallback = (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
                           || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand))
                          && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
@@ -249,14 +244,32 @@ namespace Sapphire
             // by another door. Staggered so the two builds never land on the same frame.
             else if (_settings == null && Available && Time.frameCount > 420) BuildSettings();
             // Alt+S: every Prism mod's settings, drawn from the schema they describe.
-            if ((alt && Input.GetKeyDown(KeyCode.S)) || (fallback && Input.GetKeyDown(KeyCode.P))) ToggleSettings();
+            if ((alt && sDown) || (fallback && Input.GetKeyDown(KeyCode.P))) ToggleSettings();
             if (_settings != null) _settings.Tick();
             // A capture in progress owns the keyboard: do not also open a window with it.
             if (_capture != null) return;
-            if (((alt && Input.GetKeyDown(KeyCode.D)) || (fallback && Input.GetKeyDown(KeyCode.D)))
-                && !UI.FieldNav.Typing) ToggleDebug();
+            if ((alt || fallback) && dDown && !UI.FieldNav.Typing) ToggleDebug();
             if (_debug != null) _debug.Tick();
         }
+
+        /* Unity drops some letters' keydowns while Option is held on macOS, depending on the key
+           (in-game: Option+Shift+D and S arrive, K and P never do), so these read through MacKeys,
+           which asks the window server there. MacKeys is new in PrismLib.UI 0.3.11 and another mod's
+           older copy may be the one loaded; that falls back to Input, where a Mac has only the
+           Ctrl+Shift chords. Keybinds reads its Alt binds through here too. */
+        private static bool _noMacKeys;
+        internal static bool KeyDown(KeyCode k)
+        {
+            if (!_noMacKeys) try { return MacKeyDown(k); } catch (Exception) { _noMacKeys = true; }
+            return Input.GetKeyDown(k);
+        }
+        internal static bool KeyHeld(KeyCode k)
+        {
+            if (!_noMacKeys) try { return MacKeyHeld(k); } catch (Exception) { _noMacKeys = true; }
+            return Input.GetKey(k);
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool MacKeyDown(KeyCode k) => MacKeys.Down(k);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool MacKeyHeld(KeyCode k) => MacKeys.Held(k);
 
         internal static void ToggleDebug()
         {
