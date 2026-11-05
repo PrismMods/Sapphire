@@ -390,7 +390,7 @@ namespace Sapphire
                 UI.Theme.PushTokens();
                 WireWindowStore();
                 PrismLib.UI.Toolkit.Ui.Log = m => SapphireLog.Log("[prism] " + m);
-                _settings = new SettingsPanel("Prism · Settings", SettingRows);
+                _settings = Wearing(() => new SettingsPanel("Prism · Settings", SettingRows));
                 _settings.Matcher = (r, q) => PrismLib.Search.ScoreAny(q, r.Label, r.Group, r.Page, r.Owner)
                                               != PrismLib.Search.NoMatch;
                 // Same as the debug window: the OS font reads better than the game's display face.
@@ -455,7 +455,7 @@ namespace Sapphire
                 WireWindowStore();
                 UI.Theme.PushTokens();   // shared window wears this mod's palette
                 PrismLib.UI.Toolkit.Ui.Log = m => SapphireLog.Log("[prism] " + m);
-                _debug = new DebugPanel("Prism · Debug", DebugTabs);
+                _debug = Wearing(() => new DebugPanel("Prism · Debug", DebugTabs));
                 if (Available) UseSharedMatcher(_debug);
                 /* No SetFont: a mod's TMP asset is built from the GAME's display font, which is
                    the wrong face for a wall of log text and was unreadable at size. Surface's own
@@ -492,6 +492,21 @@ namespace Sapphire
            "Effective BPM" in the debug window exactly as it does in a settings search. Injected
            rather than referenced, because PrismLib.UI must not depend on PrismLib.dll — the UI half
            ships with the mod and has to work when the other one never installed. */
+        /* Built inside this mod's scheme (UI.Theme.PrismTheme), so the window keeps its colours while
+           another mod's are open. Theme is newer than PrismLib.UI 0.3.10: with an older copy loaded the
+           panel is still built, in Tokens. */
+        private static T Wearing<T>(Func<T> build)
+        {
+            IDisposable scope = null;
+            try { scope = UseOwnTheme(); } catch { }
+            try { return build(); }
+            finally { if (scope != null) scope.Dispose(); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static IDisposable UseOwnTheme()
+            => PrismLib.UI.Toolkit.Theme.Use(UI.Theme.PrismTheme as PrismLib.UI.Toolkit.Theme);
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void UseSharedMatcher(DebugPanel p)
             => p.Matcher = (line, query) => PrismLib.Search.Matches(line, query);

@@ -139,6 +139,22 @@ namespace Sapphire.UI
             PrismLib.UI.Toolkit.Tokens.RowAlt      = ButtonBg;
             PrismLib.UI.Toolkit.Tokens.RowHover    = ButtonHover;
             PrismLib.UI.Toolkit.Tokens.Danger      = DangerText;
+            try { SyncPrism(); } catch { }   // an older PrismLib.UI (no Theme) is loaded: windows use Tokens
+        }
+
+        /* This mod's palette as the scheme of the Prism windows it builds (PrismBridge.Wearing), so they
+           keep its colours even while another mod's windows are open in theirs. Held as object and
+           filled in a NoInlining method: Theme is newer than PrismLib.UI 0.3.10, and a typed field
+           would stop this class loading when another mod's older copy is the one in the game. */
+        private static object _prism;
+        internal static object PrismTheme { get { return _prism; } }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void SyncPrism()
+        {
+            var t = _prism as PrismLib.UI.Toolkit.Theme ?? new PrismLib.UI.Toolkit.Theme();
+            t.CopyFrom(PrismLib.UI.Toolkit.Theme.Default);   // Default is the Tokens just pushed
+            _prism = t;
         }
     }
 }
