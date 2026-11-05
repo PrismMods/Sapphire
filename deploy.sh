@@ -57,6 +57,7 @@ fi
 mkdir -p "$MODS_DIR/Resources"
 cp Sapphire/bin/Release/Sapphire.dll "$MODS_DIR/"
 cp lib/PrismLib.UI.dll "$MODS_DIR/"
+cp lib/PrismLib.dll "$MODS_DIR/PrismLib.bundle"   # as release.sh ships it
 cp Info.json "$MODS_DIR/"
 cp Sapphire/Resources/*.ttf "$MODS_DIR/Resources/"
 cp Sapphire/Resources/*.txt "$MODS_DIR/Resources/"

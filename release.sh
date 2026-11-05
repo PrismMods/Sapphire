@@ -11,6 +11,10 @@ set -e
 
 if [ -n "$1" ]; then
     VERSION="$1"
+    # A release ships, and builds against, the latest PUBLISHED PrismLib — not whatever dev.sh
+    # left in lib/. Needing an unreleased PrismLib API fails here, before anything is bumped:
+    # release PrismLib first. Tester zips keep lib/ as it is.
+    lib/update-prismlib.sh
     echo "$VERSION" > VERSION.txt
     jq --arg v "$VERSION" '.Version = $v' Info.json > Info.json.tmp && mv Info.json.tmp Info.json
     ZIP_NAME="Sapphire-$VERSION.zip"
@@ -49,6 +53,9 @@ cp Sapphire/bin/Release/Sapphire.dll "$STAGE/Sapphire/"
 # Ships with the mod: PrismLib.UI is an ordinary dependency (the UI half needs no shared
 # instance). Leaving it out makes the released build fail to load its update toast.
 cp lib/PrismLib.UI.dll "$STAGE/Sapphire/"
+# The shared half, under a name no loader picks up as a DLL. PrismBootstrap installs it when it is
+# newer than the shared copy, so a first launch needs no network.
+cp lib/PrismLib.dll "$STAGE/Sapphire/PrismLib.bundle"
 cp Info.json "$STAGE/Sapphire/"
 cp Sapphire/Resources/*.ttf "$STAGE/Sapphire/Resources/"
 cp Sapphire/Resources/*.txt "$STAGE/Sapphire/Resources/"
