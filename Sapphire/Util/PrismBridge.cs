@@ -402,8 +402,6 @@ namespace Sapphire
                 WireWindowStore();
                 PrismLib.UI.Toolkit.Ui.Log = m => SapphireLog.Log("[prism] " + m);
                 _settings = Wearing(() => new SettingsPanel("Prism · Settings", SettingRows));
-                _settings.Matcher = (r, q) => PrismLib.Search.ScoreAny(q, r.Label, r.Group, r.Page, r.Owner)
-                                              != PrismLib.Search.NoMatch;
                 // Same as the debug window: the OS font reads better than the game's display face.
             }
             catch (Exception e) { SapphireLog.Log("[prism] settings window build FAILED: " + e); }
