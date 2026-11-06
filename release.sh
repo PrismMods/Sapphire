@@ -52,7 +52,7 @@ mkdir -p "$STAGE/Sapphire/Resources"
 cp Sapphire/bin/Release/Sapphire.dll "$STAGE/Sapphire/"
 # Ships with the mod: PrismLib.UI is an ordinary dependency (the UI half needs no shared
 # instance). Leaving it out makes the released build fail to load its update toast.
-cp lib/PrismLib.UI.dll "$STAGE/Sapphire/"
+cp lib/PrismLib.UI.dll lib/Facet.0.1.dll "$STAGE/Sapphire/"
 # The shared half, under a name no loader picks up as a DLL. PrismBootstrap installs it when it is
 # newer than the shared copy, so a first launch needs no network.
 cp lib/PrismLib.dll "$STAGE/Sapphire/PrismLib.bundle"
