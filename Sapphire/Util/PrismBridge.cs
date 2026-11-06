@@ -402,10 +402,38 @@ namespace Sapphire
                 WireWindowStore();
                 PrismLib.UI.Toolkit.Ui.Log = m => SapphireLog.Log("[prism] " + m);
                 _settings = Wearing(() => new SettingsPanel("Prism · Settings", SettingRows));
+                if (!UiOnFacet()) try { UseSharedMatcher(_settings); } catch { }
                 // Same as the debug window: the OS font reads better than the game's display face.
             }
             catch (Exception e) { SapphireLog.Log("[prism] settings window build FAILED: " + e); }
         }
+
+        /* A PrismLib.UI from before Facet (0.3.12, or an older copy another mod loaded first)
+           searches by plain substring unless handed PrismLib's matcher; one standing on Facet
+           searches better on its own (both languages, Korean initials), and a matcher would
+           override that. Asked once, of whichever PrismLib.UI loaded. */
+        private static bool? _uiOnFacet;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool UiOnFacet()
+        {
+            if (_uiOnFacet == null)
+            {
+                try
+                {
+                    _uiOnFacet = Array.Exists(typeof(SettingsPanel).Assembly.GetReferencedAssemblies(),
+                                              a => a.Name.StartsWith("Facet.", StringComparison.Ordinal));
+                }
+                catch { _uiOnFacet = true; }
+            }
+            return _uiOnFacet.Value;
+        }
+
+#pragma warning disable CS0618 // PrismLib.Search: obsolete beside Facet, still what a pre-Facet PrismLib.UI needs
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void UseSharedMatcher(SettingsPanel p)
+            => p.Matcher = (r, q) => PrismLib.Search.ScoreAny(q, r.Label, r.Group, r.Page, r.Owner) != PrismLib.Search.NoMatch;
+#pragma warning restore CS0618
 
         /* PrismLib.SettingEntry -> the panel's own row type. The conversion is the price of
            PrismLib.UI not referencing PrismLib.dll, and it is worth paying: the UI half ships with
