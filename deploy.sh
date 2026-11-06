@@ -22,7 +22,8 @@ fi
 # Compile-time reference only — the copy the game runs is installed by PrismBootstrap. Fetched
 # rather than committed so the checked-in tree never disagrees with the published release.
 [ -f "$(dirname "$0")/lib/PrismLib.dll" ] || "$(dirname "$0")/lib/update-prismlib.sh"
-[ -f "$(dirname "$0")/lib/PrismLib.UI.dll" ] || "$(dirname "$0")/lib/update-prismlib.sh"
+[ -f "$(dirname "$0")/lib/PrismLib.UI.dll" ] && [ -f "$(dirname "$0")/lib/Facet.0.1.dll" ] || "$(dirname "$0")/lib/update-prismlib.sh"
+[ -f "$(dirname "$0")/lib/Facet.0.1.dll" ] || { echo "lib/Facet.0.1.dll is missing. Get it with PrismLib's tools/update-facet.sh (dev machine) or from the next PrismLib release (then lib/update-prismlib.sh)." >&2; exit 1; }
 
 # Two loader layouts in the wild: MelonLoader + UMMCompat reads UMMMods/, native UMM reads
 # Mods/. Existence alone does not disambiguate — some installs carry a stale, empty UMMMods/
