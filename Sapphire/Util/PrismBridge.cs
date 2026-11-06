@@ -88,7 +88,7 @@ namespace Sapphire
                 // Not in the Bind table: the settings panel's own toggle, hardcoded in UICore.
                 me.BindKey("SettingsPanel", (int)KeyCode.E, PrismLib.KeyMods.Ctrl, "Open the settings panel");
                 me.BindKey("DebugPanel", (int)KeyCode.D, PrismLib.KeyMods.Alt, "Open the debug panel");
-                me.BindKey("SettingsPanelPrism", (int)KeyCode.S, PrismLib.KeyMods.Alt, "Open the Prism settings panel");
+                me.BindKey("SettingsPanelPrism", (int)KeyCode.P, PrismLib.KeyMods.Alt, "Open the Prism settings panel");
             }
             catch { }
         }
@@ -166,7 +166,7 @@ namespace Sapphire
 
         // ── shared debug window ──────────────────────────────────────────────
 
-        /* Ctrl+Shift+D, the SAME chord in every Prism mod, because the window itself is shared: it
+        /* Alt+D, the SAME chord in every Prism mod, because the window itself is shared: it
            shows every registered mod's log and fields, not just this one's. Both mods poll the
            chord; the StateKey.DebugPanel claim decides which one actually draws, so the user gets
            one window instead of two identical ones.
@@ -202,15 +202,12 @@ namespace Sapphire
             TickGuards();
             PrismLib.UI.Toolkit.FpsCounter.Tick(Available && FpsShown());
 
-            /* Alt+Shift+D and Alt+Shift+S. Ctrl+Shift+D and Ctrl+Shift+P stay as fallbacks;
-               Ctrl+Shift+S is the editor's Save and is deliberately not one of them. Read before any
-               early return: on macOS the letter's edge comes from KeyDown's per-frame poll. */
-            bool alt = (KeyHeld(KeyCode.LeftAlt) || KeyHeld(KeyCode.RightAlt) || Input.GetKey(KeyCode.AltGr))
-                    && (KeyHeld(KeyCode.LeftShift) || KeyHeld(KeyCode.RightShift));
-            bool sDown = KeyDown(KeyCode.S), dDown = KeyDown(KeyCode.D);
-            bool fallback = (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
-                          || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand))
-                         && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+            /* Alt+D (debug) and Alt+P (Prism settings), the same in every Prism mod. Alt is the Prism
+               modifier: the game and its editor use Ctrl chords (Ctrl+S saves the level), never Alt.
+               Read before any early return: on macOS the letter's edge comes from KeyDown's
+               per-frame poll, because Unity drops letters while Option is held. */
+            bool alt = KeyHeld(KeyCode.LeftAlt) || KeyHeld(KeyCode.RightAlt) || Input.GetKey(KeyCode.AltGr);
+            bool pDown = KeyDown(KeyCode.P), dDown = KeyDown(KeyCode.D);
             AltDiag(alt);
             TickCapture();
             TickStore();
@@ -244,12 +241,12 @@ namespace Sapphire
             // The settings window was still built on its keypress, which is the hitch coming back
             // by another door. Staggered so the two builds never land on the same frame.
             else if (_settings == null && Available && Time.frameCount > 420) BuildSettings();
-            // Alt+S: every Prism mod's settings, drawn from the schema they describe.
-            if ((alt && sDown) || (fallback && Input.GetKeyDown(KeyCode.P))) ToggleSettings();
+            // Alt+P: every Prism mod's settings, drawn from the schema they describe.
+            if (alt && pDown) ToggleSettings();
             if (_settings != null) _settings.Tick();
             // A capture in progress owns the keyboard: do not also open a window with it.
             if (_capture != null) return;
-            if ((alt || fallback) && dDown && !UI.FieldNav.Typing) ToggleDebug();
+            if (alt && dDown && !UI.FieldNav.Typing) ToggleDebug();
             if (_debug != null) _debug.Tick();
         }
 
