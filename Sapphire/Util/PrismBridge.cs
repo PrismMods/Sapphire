@@ -197,10 +197,34 @@ namespace Sapphire
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void TickGuardsShared() => PrismLib.Guards.Tick();
 
+        // PrismLib's animation duration and smooth scrolling -> every Facet window. Each copy is newer than a
+        // PrismLib or PrismLib.UI another mod may have loaded, so each has its own guard: a miss stops only that
+        // copy for the session (an old PrismLib without AnimDuration must not stop the smooth copy).
+        private static bool _animGone, _smoothGone;
+        internal static void TickAnim()
+        {
+            if (!Available) return;
+            if (!_animGone) { try { SetAnim(AnimMs()); } catch (Exception) { _animGone = true; } }
+            if (!_smoothGone) { try { SetSmooth(SmoothOn(SmoothRaw())); } catch (Exception) { _smoothGone = true; } }
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)] private static int AnimMs() => PrismLib.Prism.AnimDuration;
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void SetAnim(int ms) => PrismLib.UI.Toolkit.Anim.Duration = ms;
+        // Through Config, never Prism.SmoothScroll, which a published 0.3.12 lacks (the key const compiles to its literal).
+        [MethodImpl(MethodImplOptions.NoInlining)] private static string SmoothRaw() => PrismLib.Config.Get(PrismLib.Prism.SmoothKey);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void SetSmooth(bool on) => PrismLib.UI.Toolkit.Anim.SmoothScroll = on;
+        // PrismLib's rule: off only for a trimmed "0" or "false" (any case); missing, empty or anything else is on,
+        // so not Config.GetBool, which reads garbage as off.
+        private static bool SmoothOn(string stored)
+        {
+            string v = (stored ?? "").Trim();
+            return v != "0" && !v.Equals("false", StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static void TickDebug()
         {
             TickGuards();
             PrismLib.UI.Toolkit.FpsCounter.Tick(Available && FpsShown());
+            TickAnim();
 
             /* Alt+D (debug) and Alt+P (Prism settings), the same in every Prism mod. Alt is the Prism
                modifier: the game and its editor use Ctrl chords (Ctrl+S saves the level), never Alt.
@@ -209,7 +233,7 @@ namespace Sapphire
             bool alt = KeyHeld(KeyCode.LeftAlt) || KeyHeld(KeyCode.RightAlt) || Input.GetKey(KeyCode.AltGr);
             bool pDown = KeyDown(KeyCode.P), dDown = KeyDown(KeyCode.D);
             AltDiag(alt);
-            TickCapture();
+            PrismLib.Bootstrap.PrismSettingRows.Tick();
             TickStore();
             // The wheel has to be polled: this game's input module does not forward it to UI
             // Toolkit panels, so a log would otherwise be unscrollable.
@@ -217,10 +241,14 @@ namespace Sapphire
 
             /* Undo and redo, only while a Prism window is open so the editor keeps its own Ctrl+Z
                the rest of the time. GetKeyDown on Z is fine here: the chord needs no Alt, so none
-               of the macOS composition that broke Alt+letter applies. */
-            if (PrismLib.UI.Toolkit.Ui.AnyWindowOpen && Input.GetKeyDown(KeyCode.Z)
+               of the macOS composition that broke Alt+letter applies. History is shared by every
+               Prism mod, so exactly one poller may act on a press or one Ctrl+Z undoes two steps:
+               the debug window's owner (Sapphire alone without PrismLib), and nobody while a shared
+               layout editor is open, which reads Ctrl+Z itself. */
+            if ((!Available || _ownsDebug) && PrismLib.UI.Toolkit.Ui.AnyWindowOpen && Input.GetKeyDown(KeyCode.Z)
                 && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
-                 || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)))
+                 || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand))
+                && !LayoutEditorOpen())
             {
                 if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
                     PrismLib.UI.Toolkit.History.Redo();
@@ -245,9 +273,20 @@ namespace Sapphire
             if (alt && pDown) ToggleSettings();
             if (_settings != null) _settings.Tick();
             // A capture in progress owns the keyboard: do not also open a window with it.
-            if (_capture != null) return;
+            if (PrismLib.Bootstrap.PrismSettingRows.Capturing) return;
             if (alt && dDown && !UI.FieldNav.Typing) ToggleDebug();
             if (_debug != null) _debug.Tick();
+        }
+
+        /* PrismLib has no "a layout editor is open" signal, and the editor's host is another mod.
+           Its surface is the UIDocument PrismLib.UI names PrismLayoutEditor, hidden with
+           display:none. Asked only on a Ctrl+Z press. */
+        private static bool LayoutEditorOpen()
+        {
+            foreach (var d in UnityEngine.Object.FindObjectsByType<UnityEngine.UIElements.UIDocument>(FindObjectsSortMode.None))
+                if (d.name == "PrismLayoutEditor" && d.rootVisualElement != null
+                    && d.rootVisualElement.style.display.value != UnityEngine.UIElements.DisplayStyle.None) return true;
+            return false;
         }
 
         /* Unity drops some letters' keydowns while Option is held on macOS, depending on the key
@@ -290,28 +329,8 @@ namespace Sapphire
         /* One line, once per Alt press, naming every key the runtime reports while Alt is held.
            The game disables exception capturing and Unity's macOS key handling is the suspect, so
            guessing at it from here is hopeless — this says what actually arrives. */
-        private static Action<string> _capture;
         private static bool _altWas;
 
-        /* Keybind capture: the next key pressed wins, Escape cancels. Polled here rather than read
-           from a UI Toolkit event because Tab, the arrows and Escape are all worth binding and all
-           get eaten as navigation inside a panel. */
-        private static void TickCapture()
-        {
-            if (_capture == null) return;
-            if (!Input.anyKeyDown) return;
-            foreach (KeyCode k in Enum.GetValues(typeof(KeyCode)))
-            {
-                if (!Input.GetKeyDown(k)) continue;
-                if (k >= KeyCode.Mouse0 && k <= KeyCode.Mouse6) continue;
-                var done = _capture;
-                _capture = null;
-                // Escape cancelled the capture; it must not also close the window this frame.
-                if (k == KeyCode.Escape) PrismLib.UI.Toolkit.Ui.ConsumeEscape();
-                done(k == KeyCode.Escape ? null : k.ToString());
-                return;
-            }
-        }
         private static void AltDiag(bool alt)
         {
             // What goes DOWN while Alt is held is the actual question — the rising edge only
@@ -439,50 +458,7 @@ namespace Sapphire
            PrismLib.UI not referencing PrismLib.dll, and it is worth paying: the UI half ships with
            the mod and has to work when the other one never installed. */
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static IEnumerable<SettingRow> SettingRows()
-        {
-            var outp = new List<SettingRow>();
-            foreach (var kv in PrismLib.Settings.Search(""))
-            {
-                var e = kv.Value;
-                outp.Add(new SettingRow
-                {
-                    Owner = kv.Key, Page = e.Page, Group = e.Group, Label = e.Label, Tooltip = e.Tooltip,
-                    Kind = Kind(e.Kind), Get = e.Get, Set = e.Set,
-                    Capture = e.Kind == PrismLib.SettingKind.Key ? Capturer(e) : null,
-                    Min = (float)e.Min, Max = (float)e.Max,
-                    Options = e.Options, ActionLabel = e.ActionLabel,
-                });
-            }
-            return outp;
-        }
-
-        /* Hands the panel a way to start a capture without either side knowing how the other
-           works: the panel calls this, we poll raw input, the mod's own setter takes the result,
-           and the callback tells the row what to display. */
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static Action<Action<string>> Capturer(PrismLib.SettingEntry e)
-            => done => _capture = name =>
-            {
-                if (name != null && e.Set != null) e.Set(name);
-                done(e.Get != null ? Convert.ToString(e.Get()) : name);
-            };
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static SettingControl Kind(PrismLib.SettingKind k)
-        {
-            switch (k)
-            {
-                case PrismLib.SettingKind.Int:    return SettingControl.Int;
-                case PrismLib.SettingKind.Float:  return SettingControl.Float;
-                case PrismLib.SettingKind.Enum:   return SettingControl.Choice;
-                case PrismLib.SettingKind.Text:   return SettingControl.Text;
-                case PrismLib.SettingKind.Action: return SettingControl.Action;
-                case PrismLib.SettingKind.Colour: return SettingControl.Colour;
-                case PrismLib.SettingKind.Key:    return SettingControl.Key;
-                default:                          return SettingControl.Bool;
-            }
-        }
+        private static IEnumerable<SettingRow> SettingRows() => PrismLib.Bootstrap.PrismSettingRows.Rows();
 
         private static void BuildDebug()
         {
@@ -490,7 +466,7 @@ namespace Sapphire
             {
                 if (_debug != null) return;
                 WireWindowStore();
-                UI.Theme.PushTokens();   // shared window wears this mod's palette
+                UI.Theme.PushTokens();   // of this mod's palette only the accent reaches a Prism window; the suite skin dresses the rest
                 PrismLib.UI.Toolkit.Ui.Log = m => SapphireLog.Log("[prism] " + m);
                 _debug = Wearing(() => new DebugPanel("Prism · Debug", DebugTabs));
                 if (Available) UseSharedMatcher(_debug);
@@ -529,8 +505,8 @@ namespace Sapphire
            "Effective BPM" in the debug window exactly as it does in a settings search. Injected
            rather than referenced, because PrismLib.UI must not depend on PrismLib.dll — the UI half
            ships with the mod and has to work when the other one never installed. */
-        /* Built inside this mod's scheme (UI.Theme.PrismTheme), so the window keeps its colours while
-           another mod's are open. Theme is newer than PrismLib.UI 0.3.10: with an older copy loaded the
+        /* Built inside this mod's scheme (UI.Theme.PrismTheme: the suite skin plus this mod's accent), so
+           the window keeps its accent while another mod's are open. Theme is newer than PrismLib.UI 0.3.10: with an older copy loaded the
            panel is still built, in Tokens. */
         private static T Wearing<T>(Func<T> build)
         {
@@ -668,6 +644,7 @@ namespace Sapphire
         {
             if (_debug != null) { _debug.Dispose(); _debug = null; }
             if (_settings != null) { _settings.Dispose(); _settings = null; }
+            PrismLib.Bootstrap.PrismSettingRows.Cancel();
             if (!Available) return;
             Available = false;
             ReleasePrism();

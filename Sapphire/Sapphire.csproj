@@ -150,6 +150,8 @@
         <Compile Include="Util\KeyListener.cs" />
         <Compile Include="Util\Keybinds.cs" />
         <Compile Include="Util\PrismBootstrap.cs" />
+        <Compile Include="Util\PrismGate.cs" />
+        <Compile Include="Util\PrismSettingRows.cs" />
         <Compile Include="Util\PrismBridge.cs" />
         <Compile Include="Util\PanelLayout.cs" />
         <Compile Include="Util\Tweaks.cs" />

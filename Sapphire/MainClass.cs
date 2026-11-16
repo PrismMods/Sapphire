@@ -95,34 +95,6 @@ namespace Sapphire
 
         private static bool _gateRegistered;
 
-        // InputGate's patches go through our Harmony — PrismLib.UI has none of its own.
-        private static void GatePatch(MethodBase target, MethodInfo patch, string kind)
-        {
-            var proc = harmony.CreateProcessor(target);
-            if (kind == "redirect")
-                proc.AddTranspiler(new HarmonyMethod(typeof(MainClass).GetMethod(nameof(RedirectMouse), BindingFlags.NonPublic | BindingFlags.Static)));
-            else if (kind == "prefix") proc.AddPrefix(new HarmonyMethod(patch));
-            else if (kind == "finalizer") proc.AddFinalizer(new HarmonyMethod(patch));
-            else proc.AddPostfix(new HarmonyMethod(patch));
-            proc.Patch();
-        }
-
-        // The game's mouse-button reads are engine calls Harmony cannot patch here, so the gate
-        // redirects their callers: each call becomes InputGate's gated equivalent.
-        private static IEnumerable<CodeInstruction> RedirectMouse(IEnumerable<CodeInstruction> code)
-        {
-            foreach (var ins in code)
-            {
-                if ((ins.opcode == System.Reflection.Emit.OpCodes.Call || ins.opcode == System.Reflection.Emit.OpCodes.Callvirt)
-                    && ins.operand is MethodBase called)
-                {
-                    var to = PrismLib.UI.Toolkit.InputGate.RedirectFor(called);
-                    if (to != null) { ins.opcode = System.Reflection.Emit.OpCodes.Call; ins.operand = to; }
-                }
-                yield return ins;
-            }
-        }
-
         private static void StartMod(UnityModManager.ModEntry modEntry)
         {
             _modEntry = modEntry;
@@ -309,8 +281,7 @@ namespace Sapphire
                     PrismLib.UI.Toolkit.InputGate.Exempt(PrismBridge.TickDebug);
                     if (IsEnabled && harmony != null)
                     {
-                        PrismLib.UI.Toolkit.InputGate.EnsureInstalled("Sapphire", GatePatch);
-                        PrismLib.UI.Toolkit.FontFix.EnsureInstalled("Sapphire", GatePatch);
+                        PrismLib.Bootstrap.PrismGate.Tick("Sapphire", harmony.Id);
                     }
                     if (_forceReloadPending) { _forceReloadPending = false; DoForceReload(); }
                 }
@@ -608,8 +579,7 @@ namespace Sapphire
             DisposeEditorModules();
             UI.UpdateToast.Dispose();
             UnpatchOurId();
-            PrismLib.UI.Toolkit.InputGate.Uninstalled("Sapphire");
-            PrismLib.UI.Toolkit.FontFix.Uninstalled("Sapphire");
+            PrismLib.Bootstrap.PrismGate.Shutdown("Sapphire");
             if (_tickerGo != null)
             {
                 UnityEngine.Object.Destroy(_tickerGo);

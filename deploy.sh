@@ -1,6 +1,14 @@
 #!/bin/bash
 set -e
 
+# The PrismLib bootstrap sources Sapphire/Util vendors must match PrismLib's (PRISMLIB_ROOT, default
+# ../PrismLib-suite beside this repo; skipped when that checkout is absent).
+PRISMLIB_ROOT="${PRISMLIB_ROOT:-$(dirname "$0")/../PrismLib-suite}"
+if [ -x "$PRISMLIB_ROOT/tools/check-vendored.sh" ]; then
+    "$PRISMLIB_ROOT/tools/check-vendored.sh" "$(dirname "$0")"/Sapphire/Util/{PrismBootstrap,PrismGate,PrismSettingRows}.cs \
+        || { echo "FAIL: copy $PRISMLIB_ROOT/bootstrap/ over the STALE Sapphire/Util files" >&2; exit 1; }
+fi
+
 # Steam's install root differs per OS (and Linux has two in the wild — the real data dir and
 # the legacy ~/.steam symlink to it); try each candidate and keep whichever actually exists.
 # Must match Sapphire.csproj's AdofaiRoot search so build references and deploy target agree.
@@ -22,8 +30,8 @@ fi
 # Compile-time reference only — the copy the game runs is installed by PrismBootstrap. Fetched
 # rather than committed so the checked-in tree never disagrees with the published release.
 [ -f "$(dirname "$0")/lib/PrismLib.dll" ] || "$(dirname "$0")/lib/update-prismlib.sh"
-[ -f "$(dirname "$0")/lib/PrismLib.UI.dll" ] && [ -f "$(dirname "$0")/lib/Facet.0.1.dll" ] || "$(dirname "$0")/lib/update-prismlib.sh"
-[ -f "$(dirname "$0")/lib/Facet.0.1.dll" ] || { echo "lib/Facet.0.1.dll is missing. On a dev machine PrismLib's ./dev.sh puts it here (its tools/update-facet.sh refreshes only PrismLib's lib/); otherwise it comes with the next PrismLib release, through lib/update-prismlib.sh." >&2; exit 1; }
+[ -f "$(dirname "$0")/lib/PrismLib.UI.dll" ] && [ -f "$(dirname "$0")/lib/Facet.0.2.dll" ] || "$(dirname "$0")/lib/update-prismlib.sh"
+[ -f "$(dirname "$0")/lib/Facet.0.2.dll" ] || { echo "lib/Facet.0.2.dll is missing. On a dev machine PrismLib's ./dev.sh puts it here (its tools/update-facet.sh refreshes only PrismLib's lib/); otherwise it comes with the next PrismLib release, through lib/update-prismlib.sh." >&2; exit 1; }
 
 # Two loader layouts in the wild: MelonLoader + UMMCompat reads UMMMods/, native UMM reads
 # Mods/. Existence alone does not disambiguate — some installs carry a stale, empty UMMMods/
@@ -57,7 +65,7 @@ fi
 
 mkdir -p "$MODS_DIR/Resources"
 cp Sapphire/bin/Release/Sapphire.dll "$MODS_DIR/"
-cp lib/PrismLib.UI.dll lib/Facet.0.1.dll "$MODS_DIR/"
+cp lib/PrismLib.UI.dll lib/Facet.0.2.dll "$MODS_DIR/"
 cp lib/PrismLib.dll "$MODS_DIR/PrismLib.bundle"   # as release.sh ships it
 cp Info.json "$MODS_DIR/"
 cp Sapphire/Resources/*.ttf "$MODS_DIR/Resources/"

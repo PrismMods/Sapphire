@@ -9,6 +9,14 @@
 
 set -e
 
+# The PrismLib bootstrap sources Sapphire/Util vendors must match PrismLib's (PRISMLIB_ROOT, default
+# ../PrismLib-suite beside this repo; skipped when that checkout is absent).
+PRISMLIB_ROOT="${PRISMLIB_ROOT:-$(dirname "$0")/../PrismLib-suite}"
+if [ -x "$PRISMLIB_ROOT/tools/check-vendored.sh" ]; then
+    "$PRISMLIB_ROOT/tools/check-vendored.sh" "$(dirname "$0")"/Sapphire/Util/{PrismBootstrap,PrismGate,PrismSettingRows}.cs \
+        || { echo "FAIL: copy $PRISMLIB_ROOT/bootstrap/ over the STALE Sapphire/Util files" >&2; exit 1; }
+fi
+
 if [ -n "$1" ]; then
     VERSION="$1"
     # A release ships, and builds against, the latest PUBLISHED PrismLib — not whatever dev.sh
@@ -16,7 +24,7 @@ if [ -n "$1" ]; then
     # release PrismLib first. Tester zips keep lib/ as it is.
     lib/update-prismlib.sh
     # Checked before anything is bumped: the zip ships Facet beside PrismLib.UI, and the feed may not carry it yet.
-    [ -f lib/Facet.0.1.dll ] || { echo "lib/Facet.0.1.dll is missing: the PrismLib feed has no Facet yet (on a dev machine PrismLib's ./dev.sh puts one here). Nothing was bumped." >&2; exit 1; }
+    [ -f lib/Facet.0.2.dll ] || { echo "lib/Facet.0.2.dll is missing: the PrismLib feed has no Facet yet (on a dev machine PrismLib's ./dev.sh puts one here). Nothing was bumped." >&2; exit 1; }
     echo "$VERSION" > VERSION.txt
     jq --arg v "$VERSION" '.Version = $v' Info.json > Info.json.tmp && mv Info.json.tmp Info.json
     ZIP_NAME="Sapphire-$VERSION.zip"
@@ -54,7 +62,7 @@ mkdir -p "$STAGE/Sapphire/Resources"
 cp Sapphire/bin/Release/Sapphire.dll "$STAGE/Sapphire/"
 # Ships with the mod: PrismLib.UI is an ordinary dependency (the UI half needs no shared
 # instance). Leaving it out makes the released build fail to load its update toast.
-cp lib/PrismLib.UI.dll lib/Facet.0.1.dll "$STAGE/Sapphire/"
+cp lib/PrismLib.UI.dll lib/Facet.0.2.dll "$STAGE/Sapphire/"
 # The shared half, under a name no loader picks up as a DLL. PrismBootstrap installs it when it is
 # newer than the shared copy, so a first launch needs no network.
 cp lib/PrismLib.dll "$STAGE/Sapphire/PrismLib.bundle"

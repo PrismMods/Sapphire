@@ -126,8 +126,8 @@ namespace Sapphire.UI
         }
 
         /* Feed PrismLib.UI's tokens from this mod's palette. Shared windows are drawn by the
-           library but should look like the mod that opened them, not like a third product — and
-           the accent is re-skinnable at runtime, so this runs on every change rather than once. */
+           library in the suite skin; only the accent reaches them from here, and it is
+           re-skinnable at runtime, so this runs on every change rather than once. */
         internal static void PushTokens()
         {
             PrismLib.UI.Toolkit.Tokens.Accent      = Accent;
@@ -142,8 +142,8 @@ namespace Sapphire.UI
             try { SyncPrism(); } catch { }   // an older PrismLib.UI (no Theme) is loaded: windows use Tokens
         }
 
-        /* This mod's palette as the scheme of the Prism windows it builds (PrismBridge.Wearing), so they
-           keep its colours even while another mod's windows are open in theirs. Held as object and
+        /* The scheme of the Prism windows this mod builds (PrismBridge.Wearing): the suite skin plus this
+           mod's accent, so each window keeps its accent while another mod's are open. Held as object and
            filled in a NoInlining method: Theme is newer than PrismLib.UI 0.3.10, and a typed field
            would stop this class loading when another mod's older copy is the one in the game. */
         private static object _prism;
@@ -153,7 +153,7 @@ namespace Sapphire.UI
         private static void SyncPrism()
         {
             var t = _prism as PrismLib.UI.Toolkit.Theme ?? new PrismLib.UI.Toolkit.Theme();
-            t.CopyFrom(PrismLib.UI.Toolkit.Theme.Default);   // Default is the Tokens just pushed
+            t.CopyFrom(PrismLib.UI.Toolkit.Theme.Default);   // Default is the suite skin plus Tokens.Accent; only the accent reaches a Prism window
             _prism = t;
         }
     }
