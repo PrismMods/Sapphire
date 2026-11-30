@@ -56,6 +56,8 @@ namespace Sapphire
             {
                 K.Show(false);
                 if (!inEditor) _sig = 0;
+                // The inspector shows the same snapshot textures; free them once neither is up.
+                if (!_open && !EditorDecoInspector.IsOpen) DecoPreview.ReleaseAll();
                 return;
             }
             if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
@@ -80,6 +82,7 @@ namespace Sapphire
         internal static void Dispose()
         {
             K.Dispose();
+            DecoPreview.ReleaseAll();
             _viewport = null; _content = null;
             _open = false; _sig = 0;
         }
@@ -144,6 +147,7 @@ namespace Sapphire
                 UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
             _ctx.Content = _content;
             _ctx.PanelW = Mathf.Max(120f, _size.x - Pad * 2f);
+            DecoPreview.Prune(DecoList(ed));
             float y = RenderDecoBrowser(ed, -2f);
             _content.sizeDelta = new Vector2(0f, -y + 6f);
             ClampScroll();
@@ -440,7 +444,6 @@ namespace Sapphire
             return y;
         }
 
-        // The game already loaded each decoration's sprite — reuse it (no file IO / path resolution).
         /* Search matches the label the row shows (type, file, tile) plus the tag, so what you
            type is what you see rather than a hidden field nobody knows about. */
         private static bool Matches(ADOFAI.LevelEvent evt, int i)
@@ -452,21 +455,8 @@ namespace Sapphire
             return DecoDataStr(evt, "decorationImage").ToLowerInvariant().Contains(q);
         }
 
-        private static Sprite DecoSprite(ADOFAI.LevelEvent evt)
-        {
-            try
-            {
-                var dec = scrDecorationManager.GetDecoration(evt);
-                if (dec == null) return null;
-                var sr = dec.GetComponentInChildren<SpriteRenderer>();
-                return sr != null ? sr.sprite : null;
-            }
-            catch { return null; }
-        }
-
-        // Thumbnail gallery of every decoration; image decos show their sprite, others a typed
-        // placeholder. Click a cell = same select+inspect as the list. Selected cell's inspector
-        // renders full-width below the whole grid.
+        // Thumbnail gallery of every decoration (DecoPreview: sprite, live snapshot, or type icon).
+        // Click a cell = same select+inspect as the list.
         private static float RenderDecoGridBody(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos, float y)
         {
             float w = _ctx.PanelW - Pad * 2f;
@@ -509,18 +499,8 @@ namespace Sapphire
 
             // thumbnail (square, top of the cell)
             float pad = 5f, thumb = cw - pad * 2f;
-            var sp = DecoSprite(evt);
-            var imgGo = new GameObject("Thumb", typeof(RectTransform));
-            imgGo.transform.SetParent(cellGo.transform, false);
-            var ir = (RectTransform)imgGo.transform;
-            ir.anchorMin = ir.anchorMax = new Vector2(0.5f, 1f);
-            ir.pivot = new Vector2(0.5f, 1f);
-            ir.anchoredPosition = new Vector2(0f, -pad);
-            ir.sizeDelta = new Vector2(thumb, thumb);
-            var img = imgGo.AddComponent<UnityEngine.UI.Image>();
-            img.raycastTarget = false;
-            if (sp != null) { img.sprite = sp; img.preserveAspect = true; img.color = Color.white; }
-            else { img.color = new Color(1f, 1f, 1f, 0.08f); }   // no sprite → faint placeholder plate
+            int kind = DecoPreview.Thumb(cellGo.transform, evt, new Vector2(0f, -pad), thumb);
+            bool sp = kind == 1;
 
             // label strip (type + name), one line, ellipsis-ish via truncation in DecoLabel
             var lblGo = new GameObject("Lbl", typeof(RectTransform));
@@ -532,12 +512,12 @@ namespace Sapphire
             var lbl = lblGo.AddComponent<TextMeshProUGUI>();
             lbl.font = UI.Theme.TmpFont;
             lbl.fontSize = 9.5f;
-            lbl.color = sp != null ? new Color(0.85f, 0.85f, 0.88f, 1f) : Theme.TextMuted;
+            lbl.color = kind != 0 ? new Color(0.85f, 0.85f, 0.88f, 1f) : Theme.TextMuted;
             lbl.alignment = TextAlignmentOptions.Center;
             lbl.enableWordWrapping = false;
             lbl.overflowMode = TextOverflowModes.Ellipsis;
             lbl.raycastTarget = false;
-            lbl.text = sp != null ? System.IO.Path.GetFileName(DecoDataStr(evt, "decorationImage")) : DecoType(evt);
+            lbl.text = sp ? System.IO.Path.GetFileName(DecoDataStr(evt, "decorationImage")) : DecoType(evt);
         }
 
         // ── scroll / resize / clamp ─────────────────────────────────────────

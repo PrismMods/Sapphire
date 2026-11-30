@@ -407,7 +407,10 @@ right sidebar works the same way; it just starts with no tabs on it.
   `+ Decoration` picks the type (**image / text / object / particle / component**), `Duplicate`
   copies the selection, and `Delete` removes it. Selecting a row opens the **decoration
   inspector** in its own floating, resizable, dockable window (closing it also clears the
-  selection) — the browser list itself never reflows.
+  selection) — the browser list itself never reflows. The inspector lays its rows out in
+  side-by-side columns (more columns as the window widens) with the decoration's preview on top.
+  Object, text and particle decorations get a live snapshot as their thumbnail. Decorations is a
+  left-rail tab right after Events by default.
 - **Particle and object decorations are fully editable** — gradient colours (mode: single /
   two colours / gradient / two gradients / random, plus colour-stop and alpha-stop editors),
   float-pair and velocity-range fields, and a Play / Stop / Restart particle preview. Object

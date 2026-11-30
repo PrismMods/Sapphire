@@ -351,9 +351,9 @@ namespace Sapphire
                 // chrome (dividers / drop indicator / canvas) down — gating it on EditorSuiteOn
                 // left that chrome stranded on screen.
                 {
-                    /* Which panels CAN live on the sidebar rail. Events and Level settings start
-                       there; the rest join by being dragged onto the sidebar and leave the same
-                       way. A panel absent from this table still docks the old stacked way — it
+                    /* Which panels CAN live on the sidebar rail. Events, Decorations and Level settings
+                       start there; the rest join by being dragged onto the sidebar and leave the
+                       same way. A panel absent from this table still docks the old stacked way — it
                        just has no open flag PanelKit could drive from a tab. */
                     if (!_leftTabsReg)
                     {
@@ -361,12 +361,14 @@ namespace Sapphire
                         UI.PanelKit.RegisterTabbable(EditorEventSelector.Kit, Loc.T("Events"),
                             EditorEventSelector.TabAvailable,
                             () => EditorEventSelector.IsOpen, EditorEventSelector.SetOpen, true);
+                        // Before Level settings: when the level menu's Decorations entry opens this
+                        // with the level tab still open, the rail keeps the EARLIER tab, so this wins.
+                        UI.PanelKit.RegisterTabbable(EditorDecoMenu.Kit, Loc.T("Decorations"),
+                            EditorDecoMenu.TabAvailable,
+                            () => EditorDecoMenu.IsOpen, EditorDecoMenu.SetOpen, true);
                         UI.PanelKit.RegisterTabbable(EditorLevelMenu.Kit, Loc.T("Level settings"),
                             EditorLevelMenu.TabAvailable,
                             () => EditorLevelMenu.IsOpen, EditorLevelMenu.SetOpen, true);
-                        UI.PanelKit.RegisterTabbable(EditorDecoMenu.Kit, Loc.T("Decorations"),
-                            EditorDecoMenu.TabAvailable,
-                            () => EditorDecoMenu.IsOpen, EditorDecoMenu.SetOpen);
                         UI.PanelKit.RegisterTabbable(EditorVisualizer.Kit, Loc.T("Audio"),
                             EditorVisualizer.TabAvailable,
                             () => EditorVisualizer.IsOpen, EditorVisualizer.SetOpen);

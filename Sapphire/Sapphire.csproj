@@ -213,6 +213,7 @@
         <Compile Include="Editor\Level\EditorChartAnalysis.cs" />
         <Compile Include="Editor\Level\EditorVisualizer.cs" />
         <Compile Include="Editor\Level\EditorDecoInspector.cs" />
+        <Compile Include="Editor\Level\DecoPreview.cs" />
         <Compile Include="Editor\Level\EditorArtistPicker.cs" />
         <Compile Include="Patches\Patches.cs" />
         <Compile Include="Properties\AssemblyInfo.cs" />

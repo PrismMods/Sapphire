@@ -5,19 +5,21 @@ using Sapphire.UI;
 namespace Sapphire
 {
     /* Property inspector for ONE decoration, in its own floating window. The deco browser
-       (EditorLevelMenu's Decorations tab) owns the selection and hands the event here; this
+       (EditorDecoMenu) owns the selection and hands the event here; this
        panel renders it and nothing else. It used to render INLINE under the browser's list
        row, which reflowed the list on every select and buried it entirely for a particle
        (35+ properties). The game marks most AddParticle properties "control": "Hidden"
        because it edits them in a dedicated panel — this IS that panel, so EventRows
-       renders them all. */
+       renders them all. Rows flow into side-by-side columns (an object deco runs ~25 rows, a
+       particle 35+, which as one column was mostly scrolling), under the deco's preview. */
     internal static class EditorDecoInspector
     {
         private static readonly PanelKit K = new PanelKit("SapphireDecoInspector", 903, PanelW, focusable: true);
-        private const float PanelW = 360f, HeaderH = 28f;
+        // Three columns by default; the column count follows the window width.
+        private const float PanelW = 720f, HeaderH = 28f, ColMinW = 230f, PreviewMax = 140f;
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
-        private static Vector2 _size = new Vector2(PanelW, 560f);
+        private static Vector2 _size = new Vector2(PanelW, 440f);
         private static RectTransform _viewport, _content;
         private static float _scroll;
         private static ADOFAI.LevelEvent _evt;
@@ -126,7 +128,7 @@ namespace Sapphire
                 Close();
                 try { scnEditor.instance.DeselectAllDecorations(); } catch { }
                 EditorDecoMenu.ClearDecoSelection();
-            }, new Vector2(1120f, -80f));
+            }, new Vector2(760f, -80f));   // right edge where the old 360-wide window's was
             var panel = (RectTransform)K.PanelGo.transform;
             panel.sizeDelta = _size;
             ResizeHandle.AttachAll(panel, true, 280f, 240f);
@@ -160,22 +162,115 @@ namespace Sapphire
             for (int i = _content.childCount - 1; i >= 0; i--)
                 UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
 
-            _ctx.Content = _content;
-            _ctx.PanelW = _size.x;
+            int cols = Mathf.Clamp(Mathf.FloorToInt(_size.x / ColMinW), 1, 6);
+            float colW = _size.x / cols;
+            var colRt = new RectTransform[cols];
+            for (int k = 0; k < cols; k++)
+            {
+                var go = new GameObject("Col" + k, typeof(RectTransform));
+                go.transform.SetParent(_content, false);
+                var r = (RectTransform)go.transform;
+                r.anchorMin = r.anchorMax = r.pivot = new Vector2(0f, 1f);
+                r.anchoredPosition = new Vector2(k * colW, 0f);
+                r.sizeDelta = new Vector2(colW, 0f);
+                colRt[k] = r;
+            }
+            _ctx.Content = colRt[0];
+            _ctx.PanelW = colW;
+
+            const float top = -2f;
+            float y = top;
+            _rows.Clear();
+            try
+            {
+                float ps = Mathf.Min(colW - Pad * 2f, PreviewMax);
+                DecoPreview.Thumb(colRt[0], _evt, new Vector2(0f, y), ps);
+                _rows.Add(new Row { First = 0, End = colRt[0].childCount, Top = y, Bottom = y - ps - Gap * 2f });
+                y -= ps + Gap * 2f;
+            }
+            catch (System.Exception ex) { SapphireLog.Log("Deco inspector preview failed: " + ex.Message); }
 
             ADOFAI.LevelEventInfo info = null;
             try { GCS.levelEventsInfo.TryGetValue(_evt.eventType.ToString(), out info); } catch { }
-            float y = -2f;
             if (info == null)
             {
-                EventRows.Label(_content, Loc.T("(settings unavailable)"), Pad, y,
-                    _size.x - Pad * 2f, RowH, Theme.TextMuted);
+                int first = colRt[0].childCount;
+                EventRows.Label(colRt[0], Loc.T("(settings unavailable)"), Pad, y, colW - Pad * 2f, RowH, Theme.TextMuted);
+                _rows.Add(new Row { First = first, End = colRt[0].childCount, Top = y, Bottom = y - RowH - Gap });
                 y -= RowH + Gap;
             }
-            else y = EventRows.Render(_ctx, ed, info, _evt, y);
+            else y = RenderRows(ed, info, colRt[0], y);
 
-            _content.sizeDelta = new Vector2(0f, -y + 6f);
+            float h = cols > 1 ? Flow(colRt, top, top - y) : top - y;
+            _content.sizeDelta = new Vector2(0f, h + 6f);
             ClampScroll();
+        }
+
+        private struct Row { public int First, End; public float Top, Bottom; }
+        private static readonly System.Collections.Generic.List<Row> _rows = new System.Collections.Generic.List<Row>();
+
+        /* EventRows.Render's loop, one PropertyRow at a time, so each row's child range and height
+           are known and rows can be dealt into columns afterwards.
+           ponytail: duplicates Render's visibility filter; fold back once EventRows can hand out rows. */
+        private static float RenderRows(scnEditor ed, ADOFAI.LevelEventInfo info, RectTransform col0, float y)
+        {
+            if (info.propertiesInfo == null) return y;
+            var data = EditorEvents.EventData(_evt);
+            if (data == null) return y;
+            foreach (var kvp in info.propertiesInfo)
+            {
+                var pi = kvp.Value;
+                if (pi == null) continue;
+                try { if (pi.invisible) continue; } catch { }
+                var pt = ADOFAI.PropertyType.NotAssigned;
+                try { pt = pi.type; } catch { }
+                if (pt == ADOFAI.PropertyType.Note || pt == ADOFAI.PropertyType.Export) continue;
+                int first = col0.childCount;
+                float top = y;
+                if (pt == ADOFAI.PropertyType.ParticlePlayback)
+                    y = EventRowsParticle.PlaybackRow(_ctx, _evt, Pad, _ctx.PanelW - Pad * 2f, y);
+                else
+                {
+                    bool shown = true;
+                    try { shown = pi.CheckIfShown(_evt, null); } catch { }
+                    if (!shown) continue;
+                    object val;
+                    if (!data.TryGetValue(kvp.Key, out val)) continue;
+                    y = EventRows.PropertyRow(_ctx, ed, _evt, pi, kvp.Key, val, y);
+                }
+                _rows.Add(new Row { First = first, End = col0.childCount, Top = top, Bottom = y });
+            }
+            return y;
+        }
+
+        /* Deal the rows rendered into column 0 across the columns, balanced by height: a row goes
+           to the column its midpoint falls in, one column step at a time so no column is skipped.
+           Rows are absolutely placed top-left children, so moving one is a re-parent plus a y shift.
+           Returns the tallest column's height. */
+        private static float Flow(RectTransform[] colRt, float top, float total)
+        {
+            int cols = colRt.Length, col = 0;
+            float target = total / cols, shift = 0f, tallest = 0f;
+            // Indices are column 0's as rendered; capture them before any re-parent shifts them.
+            var kids = new Transform[colRt[0].childCount];
+            for (int i = 0; i < kids.Length; i++) kids[i] = colRt[0].GetChild(i);
+            foreach (var row in _rows)
+            {
+                float h = row.Top - row.Bottom;
+                int want = Mathf.FloorToInt((top - row.Top + h * 0.5f) / Mathf.Max(1f, target));
+                if (want > col && col < cols - 1) { col++; shift = top - row.Top; }
+                if (col > 0)
+                    for (int i = row.First; i < row.End && i < kids.Length; i++)
+                    {
+                        var rt = kids[i] as RectTransform;
+                        if (rt == null) continue;
+                        var p = rt.anchoredPosition;
+                        rt.SetParent(colRt[col], false);
+                        rt.anchoredPosition = new Vector2(p.x, p.y + shift);
+                    }
+                tallest = Mathf.Max(tallest, top - (row.Bottom + shift));
+            }
+            return tallest;
         }
 
         private static void TickScroll()
