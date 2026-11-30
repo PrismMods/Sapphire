@@ -1,0 +1,540 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using ADOFAI;
+using UnityEngine;
+
+namespace Sapphire
+{
+    internal sealed class InsertReport
+    {
+        public int Inserted, Chords, InHold, Skipped, Tight;
+        internal string Text() => string.Format(Loc.T("Inserted {0} · chords {1} · in holds {2} · skipped {3}"),
+            Inserted, Chords, InHold, Skipped) + (Tight > 0 ? " · " + string.Format(Loc.T("{0} too close in holds"), Tight) : "");
+    }
+
+    /* Multitrack beats as real presses on the main track, planned by MultitrackInsert. Each edited
+       tile (the head) carries an EditorComment "#sapphire-mtins v1 orig=<facing> n=<added>", so the
+       next insert, or RemoveAll, puts the tile back first. ColorTrack, Hide and Twirl encode only
+       their own properties (no eventTag survives a save), so what is ours is known by place: the
+       floors after a marked head, and the head's see-through ColorTrack. The head and the floors
+       after it are hidden; a split tile is drawn again by a stand-in floor decoration, a chord's
+       last floor (the tile itself, half a degree off) is left showing. A split hold (marker adds
+       "g=3 hold=<turns> dist=<distanceMultiplier>", the head's own Hold before it was cut down to
+       the first piece) adds a Hold per piece and AutoPlayTiles on/off around each third midspin;
+       its last piece keeps its colour (only shrunk) so its hold bar, drawn to the next tile, shows. */
+    internal static class MultitrackInsertWriter
+    {
+        internal const string Token = "sapphire-mtins";
+        private const string Prefix = "#sapphire-mtins v1 ";
+        private const string Clear = "00000000";
+
+        // null: refused (old-format level, or the floors don't match the angles).
+        internal static InsertReport InsertAll(scnEditor ed)
+        {
+            var ld = ed.levelData;
+            if (ld.isOldLevel || ADOBase.lm == null) return null;
+            try { ed.DeselectFloors(true); } catch { }
+            var r = new InsertReport();
+            using (new SaveStateScope(ed))
+            {
+                if (Remove(ed) > 0) ed.RemakePath(true, true);
+                var floors = ADOBase.lm.listFloors;
+                var angles = ld.angleData;
+                if (floors.Count != angles.Count + 1) return null;
+
+                var main = new List<MainTile>();
+                for (int k = 0; k < floors.Count; k++)
+                {
+                    var f = floors[k];
+                    main.Add(new MainTile
+                    {
+                        Facing = k < angles.Count ? angles[k] : 0,
+                        Tail = MultitrackLayout.Norm(90 - f.entryangle * Mathf.Rad2Deg),
+                        Ccw = f.isCCW,
+                        Sec = f.entryTime,
+                        Spb = 60.0 / (ld.bpm * (f.speed > 0 ? f.speed : 1)),
+                        Hold = f.holdLength > -1,
+                        HoldTurns = Math.Max(0, f.holdLength),
+                        Pause = f.extraBeats > 0,
+                        FreeRoam = f.freeroam,
+                        Midspin = f.midSpin,
+                    });
+                }
+                var hits = new List<double>();
+                foreach (var en in MultitrackWriter.FindAll(ed))
+                {
+                    var hs = HitSecs(ed, en);
+                    MultitrackInsert.DropEndOnMain(hs, main);
+                    hits.AddRange(hs);
+                }
+                var ops = MultitrackInsert.Plan(main, hits, holdKind: InsertKind.InHold);
+                var holds = new Dictionary<int, LevelEvent>();
+                foreach (var e in ed.events)
+                    if (e != null && e.eventType == LevelEventType.Hold && e.floor >= 0) holds[e.floor] = e;
+                foreach (var o in ops)
+                    if (o.Kind == InsertKind.InHold && o.Facings != null && !holds.ContainsKey(o.Tile))
+                    { o.Facings = null; o.Kind = InsertKind.Skipped; }
+
+                // Stand-ins take the tile's look from before it is hidden.
+                var standIns = new List<LevelEvent>();
+                foreach (var o in ops)
+                    if (o.Facings != null && o.Kind != InsertKind.Chord) standIns.Add(StandIn(floors[o.Tile], main[o.Tile]));
+
+                int oldLast = angles.Count;
+                HashSet<int> tw; int[] first;
+                var next = MultitrackInsert.Apply(ToDoubles(angles), null, ops, out tw, out first);
+                int newLast = next.Count;
+                var last = new int[oldLast + 1];
+                for (int k = 0; k <= oldLast; k++) last[k] = k < oldLast ? first[k + 1] - 1 : newLast;
+                SetAngles(ld, next);
+                Remap(ed, first, last, oldLast, newLast);
+
+                int si = 0;
+                bool quiet = MainClass.Settings == null || MainClass.Settings.InsertQuietHolds;
+                foreach (var o in ops)
+                {
+                    if (o.Facings == null) { r.Skipped++; continue; }
+                    r.Inserted += o.Hits; r.Chords += o.Chords; r.Tight += o.Tight;
+                    int h = first[o.Tile], n = o.Facings.Length;
+                    bool inHold = o.Kind == InsertKind.InHold;
+                    var mark = new LevelEvent(h, LevelEventType.EditorComment);
+                    mark["comment"] = Prefix + "orig=" + o.OrigFacing.ToString("R", CultureInfo.InvariantCulture) + " n=" + (n - 1);
+                    LevelEvent he = null;
+                    int turns = 0, dist = 100;
+                    bool landing = false;
+                    if (inHold)
+                    {
+                        r.InHold += o.Hits;
+                        he = holds[o.Tile];
+                        turns = Int(he, "duration", 0); dist = Int(he, "distanceMultiplier", 100);
+                        try { landing = Equals(he["landingAnimation"], true); } catch { }
+                        mark["comment"] = (string)mark["comment"] + " g=3 hold=" + turns + " dist=" + dist;
+                        he["duration"] = o.Turns[0];
+                        he["distanceMultiplier"] = 0;
+                    }
+                    ed.events.Add(mark);
+                    ed.events.Add(Hidden(h));
+                    if (inHold && quiet)
+                    {
+                        // Every piece is a hold with its own start/end sounds, all at the player's taps.
+                        var was = HoldSoundAt(ed, h);
+                        var mute = was.Copy(); mute.floor = h + 1; mute["holdSoundVolume"] = 0;
+                        var back = was.Copy(); back.floor = h + n - 1;
+                        ed.events.Add(mute);
+                        ed.events.Add(back);
+                    }
+                    if (inHold)
+                    {
+                        // Orbit radius 0 over the whole hold: every piece's arc collapses and the hold
+                        // runs as one straight path; the next tile puts the radius back.
+                        float r0 = RadiusAt(ed, h);
+                        var flat = new LevelEvent(h, LevelEventType.ScaleRadius); flat["scale"] = 0f;
+                        bool restore = !ed.events.Exists(e => e != null && e.floor == h + n && e.eventType == LevelEventType.ScaleRadius);
+                        ed.events.Add(flat);
+                        if (restore) { var rb = new LevelEvent(h + n, LevelEventType.ScaleRadius); rb["scale"] = r0; ed.events.Add(rb); }
+                        // At radius 0 the next tile lands one radius short along the hold's exit; move the rest back.
+                        double a = o.OrigFacing * Math.PI / 180, len = r0 / 100.0;
+                        var shift = new Vector2((float)(Math.Cos(a) * len), (float)(Math.Sin(a) * len));
+                        var mv = new LevelEvent(h + n, LevelEventType.PositionTrack); mv["positionOffset"] = shift;
+                        ed.events.Add(mv);
+                        mark["comment"] = (string)mark["comment"] + " rad=" + (restore ? 2 : 1)
+                            + " mv=" + shift.x.ToString("R", CultureInfo.InvariantCulture) + "," + shift.y.ToString("R", CultureInfo.InvariantCulture);
+                    }
+                    for (int j = 1; j < n; j++)
+                    {
+                        int fl = h + j;
+                        var hide = new LevelEvent(fl, LevelEventType.Hide);
+                        hide["hideTileIcon"] = true;
+                        ed.events.Add(hide);
+                        if (inHold)
+                        {
+                            bool mid = o.Facings[j] == MultitrackLayout.MidspinAngle;
+                            if (mid && j + 1 < n && o.Facings[j + 1] != MultitrackLayout.MidspinAngle) ed.events.Add(Auto(fl, true));
+                            if (mid && o.Turns[j] >= 0) ed.events.Add(HoldEvent(fl, o.Turns[j], 0, false));
+                            if (!mid)
+                            {
+                                bool end = j == n - 1;
+                                ed.events.Add(Auto(fl, false));
+                                int d = end ? MultitrackInsert.LastPieceDistance(dist, turns, o.Turns[j],
+                                    MultitrackInsert.Turn(main[o.Tile].Tail, main[o.Tile].Facing, main[o.Tile].Ccw) >= 360) : 0;
+                                ed.events.Add(HoldEvent(fl, o.Turns[j], d, end && landing));
+                                if (end) { ed.events.Add(Hidden(fl)); ed.events.Add(Shrunk(fl)); continue; }
+                            }
+                            ed.events.Add(Hidden(fl));
+                            ed.events.Add(Shrunk(fl));
+                            continue;
+                        }
+                        if (j == n - 1 && o.Kind == InsertKind.Chord) continue;
+                        ed.events.Add(Hidden(fl));
+                        if (o.Facings[j] == MultitrackLayout.MidspinAngle) ed.events.Add(Shrunk(fl));
+                    }
+                    if (o.Kind != InsertKind.Chord) { var d = standIns[si++]; d.floor = h; ed.AddDecoration(d, -1); }
+                }
+                ed.RemakePath(true, true);
+                Resign(ed, true);
+                ed.UpdateDecorationObjects();
+            }
+            return r;
+        }
+
+        // Every insert undone; returns the tiles put back.
+        internal static int RemoveAll(scnEditor ed)
+        {
+            if (ed.levelData.isOldLevel) return 0;
+            try { ed.DeselectFloors(true); } catch { }
+            using (new SaveStateScope(ed))
+            {
+                int n = Remove(ed);
+                if (n > 0) ed.RemakePath(true, true);
+                Resign(ed, false);
+                if (n > 0) ed.UpdateDecorationObjects();
+                return n;
+            }
+        }
+
+        // The track's beats or the main tiles under the inserted hits moved since the last insert.
+        internal static bool Stale(scnEditor ed, MultitrackModel m)
+        {
+            if (string.IsNullOrEmpty(m.InsertSig)) return false;
+            foreach (var en in MultitrackWriter.FindAll(ed))
+                if (en.Model.Id == m.Id) return Sig(ed, en) != m.InsertSig;
+            return false;
+        }
+
+        // ── remove ─────────────────────────────────────────────────────
+
+        private static int Remove(scnEditor ed)
+        {
+            var ld = ed.levelData;
+            var angles = ld.angleData;
+            var marks = new List<InsertMarker>();
+            var comments = new HashSet<LevelEvent>();
+            foreach (var e in ed.events)
+            {
+                var mk = Marker(e);
+                if (mk == null) continue;
+                comments.Add(e);
+                if (Valid(angles, mk)) marks.Add(mk);
+            }
+            var standIns = new List<LevelEvent>();
+            foreach (var d in ld.decorations)
+                if (d != null && MultitrackLayout.HasToken(Str(d, "tag"), Token)) standIns.Add(d);
+            if (comments.Count == 0 && standIns.Count == 0) return 0;
+
+            var heads = new HashSet<int>();
+            var added = new HashSet<int>();
+            foreach (var mk in marks) { heads.Add(mk.Head); for (int j = 1; j <= mk.Added; j++) added.Add(mk.Head + j); }
+            foreach (var mk in marks)
+            {
+                if (mk.HoldTurns < 0) continue;
+                foreach (var e in ed.events)
+                    if (e != null && e.floor == mk.Head && e.eventType == LevelEventType.Hold)
+                    { e["duration"] = mk.HoldTurns; e["distanceMultiplier"] = mk.HoldDist; }
+            }
+            // The head's ScaleRadius 0 and the restoring one after the hold (the last non-zero there).
+            foreach (var mk in marks)
+            {
+                if (mk.Radius >= 1) { var z = LastRadius(ed, mk.Head, true); if (z != null) comments.Add(z); }
+                if (mk.Radius >= 2) { var b = LastRadius(ed, mk.Head + mk.Added + 1, false); if (b != null) comments.Add(b); }
+                if (!double.IsNaN(mk.ShiftX)) { var s = LastShift(ed, mk.Head + mk.Added + 1, mk.ShiftX, mk.ShiftY); if (s != null) comments.Add(s); }
+            }
+            ed.events.RemoveAll(e => e != null && (comments.Contains(e) || Ours(e, heads, added)));
+            bool sel = false;
+            for (int i = standIns.Count - 1; i >= 0; i--) sel |= MultitrackWriter.RemoveDecoration(ed, standIns[i]);
+            if (standIns.Count > 0) MultitrackWriter.AfterRemovals(ed, sel);
+
+            int oldLast = angles.Count;
+            HashSet<int> tw; int[] map;
+            var back = MultitrackInsert.Restore(ToDoubles(angles), null, marks, out tw, out map);
+            SetAngles(ld, back);
+            Remap(ed, map, map, oldLast, back.Count);
+            return marks.Count;
+        }
+
+        private static LevelEvent LastShift(scnEditor ed, int floor, double x, double y)
+        {
+            LevelEvent last = null;
+            foreach (var e in ed.events)
+            {
+                if (e == null || e.floor != floor || e.eventType != LevelEventType.PositionTrack) continue;
+                Vector2 v;
+                try { v = (Vector2)e["positionOffset"]; } catch { continue; }
+                if (Math.Abs(v.x - x) < 1e-3 && Math.Abs(v.y - y) < 1e-3) last = e;
+            }
+            return last;
+        }
+
+        // The game re-angles a Floor decoration's hold arrow from its own floor's (unset) entry and
+        // exit; a hold stand-in puts back the angle Insert stored in its trackIconAngle.
+        internal static void FixHoldIcon(scrObjectDecoration d, CustomFloorIcon icon)
+        {
+            if (icon != CustomFloorIcon.HoldArrowShort && icon != CustomFloorIcon.HoldArrowLong) return;
+            var src = d.sourceLevelEvent;
+            if (src == null || d.floor == null || !MultitrackLayout.HasToken(Str(src, "tag"), Token)) return;
+            d.floor.SetIconAngle(-d.floorIconAngle * Mathf.Deg2Rad);
+        }
+
+        private static LevelEvent LastRadius(scnEditor ed, int floor, bool zero)
+        {
+            LevelEvent last = null;
+            foreach (var e in ed.events)
+                if (e != null && e.floor == floor && e.eventType == LevelEventType.ScaleRadius && (e.GetFloat("scale") == 0f) == zero) last = e;
+            return last;
+        }
+
+        // An added floor's Twirl/Hide/ColorTrack/PositionTrack/Hold/AutoPlayTiles/SetHoldSound, or the head's see-through ColorTrack.
+        private static bool Ours(LevelEvent e, HashSet<int> heads, HashSet<int> added)
+        {
+            var t = e.eventType;
+            if (added.Contains(e.floor))
+                return t == LevelEventType.Twirl || t == LevelEventType.Hide || t == LevelEventType.ColorTrack
+                    || t == LevelEventType.PositionTrack || t == LevelEventType.Hold || t == LevelEventType.AutoPlayTiles
+                    || t == LevelEventType.SetHoldSound;
+            return heads.Contains(e.floor) && t == LevelEventType.ColorTrack && IsHidden(e);
+        }
+
+        private static bool IsHidden(LevelEvent e)
+        {
+            try { return Equals(e["justThisTile"], true) && Str(e, "trackColor") == Clear; } catch { return false; }
+        }
+
+        private static InsertMarker Marker(LevelEvent e)
+        {
+            if (e == null || e.eventType != LevelEventType.EditorComment) return null;
+            string c = Str(e, "comment");
+            if (c == null || !c.StartsWith(Prefix, StringComparison.Ordinal)) return null;
+            double orig = double.NaN, mx = double.NaN, my = double.NaN; int n = -1, g = 1, hold = -1, dist = -1, rad = 0;
+            foreach (var p in c.Substring(Prefix.Length).Split(' '))
+            {
+                if (p.StartsWith("orig=", StringComparison.Ordinal))
+                    double.TryParse(p.Substring(5), NumberStyles.Float, CultureInfo.InvariantCulture, out orig);
+                else if (p.StartsWith("n=", StringComparison.Ordinal)) n = ParseInt(p.Substring(2), -1);
+                else if (p.StartsWith("g=", StringComparison.Ordinal)) g = ParseInt(p.Substring(2), -1);
+                else if (p.StartsWith("hold=", StringComparison.Ordinal)) hold = ParseInt(p.Substring(5), -1);
+                else if (p.StartsWith("dist=", StringComparison.Ordinal)) dist = ParseInt(p.Substring(5), -1);
+                else if (p.StartsWith("rad=", StringComparison.Ordinal)) rad = ParseInt(p.Substring(4), 0);
+                else if (p.StartsWith("mv=", StringComparison.Ordinal))
+                {
+                    var xy = p.Substring(3).Split(',');
+                    if (xy.Length == 2)
+                    {
+                        double.TryParse(xy[0], NumberStyles.Float, CultureInfo.InvariantCulture, out mx);
+                        double.TryParse(xy[1], NumberStyles.Float, CultureInfo.InvariantCulture, out my);
+                    }
+                }
+            }
+            return new InsertMarker { Head = e.floor, Orig = orig, Added = n, Group = g, HoldTurns = hold, HoldDist = dist, Radius = rad,
+                                      ShiftX = mx, ShiftY = my };
+        }
+
+        // [heading, 999×g]… then the tile's facing: 999 exactly where the pattern puts it, before the last floor.
+        private static bool Valid(List<float> angles, InsertMarker mk)
+        {
+            int step = mk.Group + 1;
+            if (double.IsNaN(mk.Orig) || mk.Group < 1 || mk.Added < step || mk.Added % step != 0) return false;
+            if (mk.Group > 1 && (mk.HoldTurns < 0 || mk.HoldDist < 0)) return false;
+            if (mk.Head < 0 || mk.Head + mk.Added >= angles.Count) return false;
+            for (int j = 1; j <= mk.Added; j++)
+                if ((angles[mk.Head + j] == MultitrackLayout.MidspinAngle) != (j % step != 0)) return false;
+            return true;
+        }
+
+        private static int ParseInt(string s, int fallback) =>
+            int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
+
+        private static int Int(LevelEvent e, string key, int fallback)
+        {
+            try { return Convert.ToInt32(e[key], CultureInfo.InvariantCulture); } catch { return fallback; }
+        }
+
+        // ── events ─────────────────────────────────────────────────────
+
+        private static LevelEvent Hidden(int floor)
+        {
+            var e = new LevelEvent(floor, LevelEventType.ColorTrack);
+            e["trackColorType"] = TrackColorType.Single;
+            e["trackColor"] = Clear;
+            e["secondaryTrackColor"] = Clear;
+            e["trackGlowIntensity"] = 0f;
+            e["justThisTile"] = true;
+            return e;
+        }
+
+        private static LevelEvent Auto(int floor, bool on)
+        {
+            var e = new LevelEvent(floor, LevelEventType.AutoPlayTiles);
+            e["enabled"] = on;
+            e["showStatusText"] = false;
+            e["safetyTiles"] = false;
+            return e;
+        }
+
+        private static LevelEvent HoldEvent(int floor, int turns, int dist, bool landing)
+        {
+            var e = new LevelEvent(floor, LevelEventType.Hold);
+            e["duration"] = turns;
+            e["distanceMultiplier"] = dist;
+            e["landingAnimation"] = landing;
+            return e;
+        }
+
+        // The orbit radius (percent) in effect on a floor: its last ScaleRadius at or before it, else 100.
+        private static float RadiusAt(scnEditor ed, int floor)
+        {
+            LevelEvent best = null;
+            foreach (var e in ed.events)
+                if (e != null && e.eventType == LevelEventType.ScaleRadius && e.floor <= floor && (best == null || e.floor >= best.floor))
+                    best = e;
+            return best != null ? best.GetFloat("scale") : 100f;
+        }
+
+        // The hold sounds in effect on a floor: its last SetHoldSound at or before it, else the defaults.
+        private static LevelEvent HoldSoundAt(scnEditor ed, int floor)
+        {
+            LevelEvent best = null;
+            foreach (var e in ed.events)
+                if (e != null && e.eventType == LevelEventType.SetHoldSound && e.floor <= floor && (best == null || e.floor >= best.floor))
+                    best = e;
+            return best ?? new LevelEvent(floor, LevelEventType.SetHoldSound);
+        }
+
+        private static LevelEvent Shrunk(int floor)
+        {
+            var e = new LevelEvent(floor, LevelEventType.PositionTrack);
+            e["scale"] = 0f;
+            e["justThisTile"] = true;
+            return e;
+        }
+
+        // The tile as it was drawn, laid over its hidden floor (floor set by the caller).
+        private static LevelEvent StandIn(scrFloor f, MainTile t)
+        {
+            var d = new LevelEvent(0, LevelEventType.AddObject);
+            d["tag"] = Token;
+            d["objectType"] = ObjectDecorationType.Floor;
+            d["relativeTo"] = DecPlacementType.Tile;
+            d["position"] = Vector2.zero;
+            d["trackType"] = FloorDecorationType.Normal;
+            d["trackAngle"] = (float)MultitrackLayout.Norm(t.Tail - t.Facing);
+            d["rotation"] = (float)MultitrackLayout.Norm(t.Tail + 180);
+            d["scale"] = new Vector2(100f, 100f);
+            d["syncFloorDepth"] = true;
+            d["trackColorType"] = FloorDecorationColorType.Single;
+            string hex = "ffffff";
+            try { hex = ColorUtility.ToHtmlStringRGBA(f.floorRenderer.color).ToLowerInvariant(); } catch { }
+            d["trackColor"] = hex;
+            d["trackStyle"] = f.initialTrackStyle;
+            // A split hold's tile goes on top (over its straight hold path and the planets parked on
+            // it at radius 0) with the hold arrow the hidden floor had, at the same world angle.
+            if (f.floorIcon == FloorIcon.HoldArrowShort || f.floorIcon == FloorIcon.HoldArrowLong)
+            {
+                d["trackIcon"] = f.floorIcon == FloorIcon.HoldArrowShort ? CustomFloorIcon.HoldArrowShort : CustomFloorIcon.HoldArrowLong;
+                d["syncFloorDepth"] = false;
+                d["depth"] = -1;
+                try
+                {
+                    // Mesh icons turn by -_IconAngle (UV rotation); the decoration adds its own rotation.
+                    float aH = f.floorRenderer.material.GetFloat("_IconAngle");
+                    float rotH = f.floorRenderer.transform.eulerAngles.z * Mathf.Deg2Rad;
+                    float aD = (float)d["rotation"] * Mathf.Deg2Rad - rotH + aH;
+                    d["trackIconAngle"] = (float)MultitrackLayout.Norm(-aD * Mathf.Rad2Deg);
+                }
+                catch { }
+            }
+            return d;
+        }
+
+        /* Every event and decoration onto the new floor numbers: its floor takes the old floor's
+           first new floor, Tile fields go through RemapTile (a range's end takes the last). */
+        private static void Remap(scnEditor ed, int[] first, int[] last, int oldLast, int newLast)
+        {
+            foreach (var e in ed.events) RemapOne(e, first, last, oldLast, newLast);
+            foreach (var d in ed.levelData.decorations) RemapOne(d, first, last, oldLast, newLast);
+        }
+
+        private static void RemapOne(LevelEvent e, int[] first, int[] last, int oldLast, int newLast)
+        {
+            if (e == null) return;
+            int old = e.floor;
+            var data = e.Data();
+            if (data != null)
+            {
+                var keys = new List<string>();
+                foreach (var kv in data) if (kv.Value is Tuple<int, TileRelativeTo>) keys.Add(kv.Key);
+                foreach (var k in keys)
+                {
+                    var t = (Tuple<int, TileRelativeTo>)data[k];
+                    int n = MultitrackInsert.RemapTile(old, t.Item1, (int)t.Item2, k == "endTile", first, last, oldLast, newLast);
+                    if (n != t.Item1) data[k] = new Tuple<int, TileRelativeTo>(n, t.Item2);
+                }
+            }
+            if (old >= 0 && old <= oldLast) e.floor = first[old];
+        }
+
+        // ── models ─────────────────────────────────────────────────────
+
+        // After an insert every track's beats are real presses (their own hitsound goes); a removal
+        // forgets the insert. Rewrites each track at its host's new floor.
+        private static void Resign(scnEditor ed, bool inserted)
+        {
+            foreach (var en in MultitrackWriter.FindAll(ed))
+            {
+                var m = en.Model;
+                string before = m.Serialize();
+                if (inserted) { m.Hitsound = ""; m.InsertSig = Sig(ed, en); }
+                else m.InsertSig = "";
+                if (m.Serialize() != before) MultitrackWriter.Write(ed, en.Host, m);
+            }
+        }
+
+        private static List<double> HitSecs(scnEditor ed, MultitrackWriter.Entry en)
+        {
+            var list = new List<double>();
+            var floors = ADOBase.lm.listFloors;
+            if (en.Host < 0 || en.Host >= floors.Count) return list;
+            var m = en.Model;
+            double t0 = floors[en.Host].entryTime + m.StartBeat * 60.0 / MultitrackWriter.HostBpm(ed, en.Host);
+            foreach (double b in MultitrackLayout.HitBeats(MultitrackLayout.Tiles(m))) list.Add(t0 + b * 60.0 / m.Bpm);
+            return list;
+        }
+
+        // FNV-1a over the track's hit times and the marked heads' times, in ms.
+        private static string Sig(scnEditor ed, MultitrackWriter.Entry en)
+        {
+            var ms = new List<long>();
+            foreach (double s in HitSecs(ed, en)) ms.Add((long)Math.Round(s * 1000));
+            var floors = ADOBase.lm.listFloors;
+            var heads = new List<long>();
+            foreach (var e in ed.events)
+                if (Marker(e) != null && e.floor >= 0 && e.floor < floors.Count) heads.Add((long)Math.Round(floors[e.floor].entryTime * 1000));
+            heads.Sort();
+            ms.Add(-1);
+            ms.AddRange(heads);
+            uint h = 2166136261;
+            foreach (long v in ms)
+                for (int i = 0; i < 8; i++) { h ^= (byte)(v >> (8 * i)); h *= 16777619; }
+            return h.ToString("x8");
+        }
+
+        // ── helpers ────────────────────────────────────────────────────
+
+        private static List<double> ToDoubles(List<float> a)
+        {
+            var l = new List<double>(a.Count);
+            foreach (float f in a) l.Add(f);
+            return l;
+        }
+
+        private static void SetAngles(LevelData ld, List<double> a)
+        {
+            ld.angleData.Clear();
+            foreach (double v in a) ld.angleData.Add((float)v);
+        }
+
+        private static string Str(LevelEvent e, string key)
+        {
+            try { return e[key] as string; } catch { return null; }
+        }
+    }
+}

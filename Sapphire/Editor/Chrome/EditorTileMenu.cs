@@ -191,7 +191,9 @@ namespace Sapphire
                     entries.Add(Row(Loc.T("Place track segment"), EditorTrackKit.ArmPlace));
                     entries.Add(Row(Loc.T("Create multitrack here"), EditorMultitrack.CreateHere));
                     if (EditorMultitrack.HostHasOne(scnEditor.instance))
+                    {
                         entries.Add(Row(Loc.T("Edit multitrack"), EditorMultitrack.EditHere));
+                    }
                 }
                 else
                 {

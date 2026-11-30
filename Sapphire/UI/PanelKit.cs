@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -1675,6 +1676,20 @@ namespace Sapphire.UI
                 if (bgRef != null) bgRef.color = Tint(cur);
             }, false, false, TextAnchor.MiddleLeft);
             bgRef.color = Tint(cur);
+            return y - (RowH + Gap);
+        }
+
+        // [label] [current ▾] [extra] — one EditorDropdown pick; for lists too long for SegRow.
+        internal float DropRow(float y, string label, IList<string> options, int cur, Action<int> set,
+            string extraText = null, Action extra = null)
+        {
+            Label(label, Pad, y, LblW, RowH, Theme.TextMuted);
+            float x = Pad + LblW + 4f, w = W - Pad - x;
+            if (extra != null) { w -= RowH + Gap; Cell(extraText, x + w + Gap, y, RowH, RowH, extra, true); }
+            cur = Mathf.Clamp(cur, 0, options.Count - 1);
+            RoundedRectGraphic bg = null;
+            bg = Cell(options[cur] + "  ▾", x, y, w, RowH,
+                () => EditorDropdown.Open((RectTransform)bg.transform, options, cur, set), false, false, TextAnchor.MiddleLeft);
             return y - (RowH + Gap);
         }
 

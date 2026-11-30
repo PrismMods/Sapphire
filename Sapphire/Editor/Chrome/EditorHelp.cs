@@ -773,11 +773,17 @@ Needs Experimental tools on (Features tab). The tile menu adds Hide / show tile 
 A second, decorative track that two fake planets play at their own BPM. Everything it writes is ordinary decorations and events, so the level plays without the mod.
 
 <b>How to use</b>
-Right-click a tile → Create multitrack here. The tile keys now add fake tiles after the cursor ring; Backspace deletes, ←/→ move the cursor, I toggles a twirl, Esc leaves. Select any fake tile later to keep editing. Drag the first fake tile to move the whole track. The editor's direction-button ring follows the cursor; the key pointing back deletes, as on a real tile.
+Right-click a tile → Create multitrack here; it opens in the track editor (below), and Edit multitrack on the host opens it again. Clicking any of its objects opens it in the track editor too. Quick edit (tile keys) in the palette charts it with the tile keys instead: they add fake tiles after the cursor ring; Backspace deletes, ←/→ move the cursor, I toggles a twirl, Esc leaves. Position X/Y moves the whole track in one edit (dragging the first fake tile works too); Relative to Camera keeps it in one spot on screen. The editor's direction-button ring follows the cursor; the key pointing back deletes, as on a real tile.
 
 <b>Options</b>
 Fake end tile — the last fake tile shows the Portal icon of a real level's end.
 Hit event tag — events with this event tag (anywhere in the level, any timed event) are copied onto every fake hit. Keep the originals switched off; the copies are on. Rebuild refreshes the copies after you edit the originals.
+
+<b>Track editor</b>
+Swaps the multitrack in as the level itself: every game and Sapphire tool works on it (SetSpeed, Pause, pseudo, shapes, tile events), the main track stays as a dimmed still copy, and Back to main (palette, the chip at the top, or Esc with nothing selected) writes it back as one undo step. The palette stays open there; the BPM is the level's own song setting, and changing it or the start re-syncs the song. Moves, camera, screen and sound events and decorations made inside come back to the main level. Holds, free roam, a player-relative camera and RecolorTrack can't be drawn there and are counted in the message.
+
+<b>Insert hits into main track</b>
+Every multitrack's beats become real presses: each hit splits its main tile with an invisible midspin, so no main tile moves. A hit within 5 ms of a main hit becomes a chord, except a track's end tile, which is that main hit. Inserting again puts the tiles back first; the button reads Hits out of date when something moved since. Remove hits puts the main track back. Hits inside a hold keep the hold on its first key (an auto midspin carries the planet on); there, a tap pressed before the previous tap's exact moment is lost, and taps closer than the Perfect window are counted as too close. A split hold runs at orbit radius 0 (the track after it is moved back into place), so its path is one straight line, and its tile is drawn on top with its hold arrow; Mute hold sounds in tapped holds (on by default) silences the pieces' hold sounds. Hits on a midspin, Pause or free-roam tile are skipped and counted.
 
 <b>Note</b>
 Each edit touches only this track's own decorations — never the level's others. Rebuild forces one full reload if the scene ever falls out of step.");

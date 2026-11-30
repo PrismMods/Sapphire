@@ -184,6 +184,9 @@ namespace Sapphire
         // Chart helper's mischart check: how far a tile may sit from its onset before it is flagged.
         public float ChartCheckToleranceMs = 5f;
 
+        // Multitrack Insert hits: mute the hold sounds of the split pieces inside a hold.
+        public bool InsertQuietHolds = true;
+
         public void EnsureDefaults()
         {
             if (EventPresets == null) EventPresets = new List<EventPreset>();

@@ -580,16 +580,60 @@ Everything below writes ordinary game events, one undo per write.
   hidden tiles get a dotted ring while editing), *Place track segment* (move the mouse, click to
   drop; snaps to ½ tile, Alt for free, Esc cancels), and on a multi-selection *Retime…* /
   *Patterns…*.
-- **Multitrack** (tile menu · *Create multitrack here*). A decorative second track charted with
-  the normal tile keys: they add fake tiles after a cursor ring, Backspace deletes, ←/→ move,
-  **I** twirls, Esc leaves. Two fake planets play it at its own BPM, starting a set number of host
-  beats after the host tile. The palette sets BPM, start, size, colours, hiding outside the run and
-  fading passed tiles, a **fake end tile** (Portal icon on the last tile) and a **hit event tag**:
-  events carrying that event tag are copied onto every fake hit (keep the originals off). The
+- **Multitrack** (tile menu · *Create multitrack here*, then *Edit multitrack*). A decorative
+  second track. Creating or editing one, or clicking any of its objects (a fake tile or planet),
+  opens it in the track editor (below). **Quick edit (tile keys)** in its palette charts it with the
+  normal tile keys instead:
+  they add fake tiles after a cursor ring, Backspace deletes, ←/→ move, **I** twirls, Esc leaves.
+  Two fake planets play it at its own BPM, starting a set number of host beats after the host tile.
+  The palette sets BPM, start, **position X/Y** (one edit moves every fake tile, both planets and
+  the decorations made inside), **relative to** the host tile or the **camera** (the whole track
+  then stays put on screen), size, colours, hiding outside the run and fading passed tiles, a **fake end tile** (Portal icon on the last tile) and a **hit event tag**:
+  events carrying that event tag are copied onto every fake hit (keep the originals off). A
+  **hitsound** (with `▶` to listen, and its volume) plays on every fake hit, so the second track is
+  heard as well as seen. **Advanced** opens the track style, the opacity it fades in to, how many
+  beats early and how slowly it fades in, and how fast passed tiles fade. The
   editor's direction-button ring follows the cursor, and the key pointing back deletes, as on a
   real tile. Each edit touches only that track's decorations, never the level's others,
   and stays one undo step. It is saved in an editor comment on the host, so the level plays
   without the mod.
+  The **track editor** (*Edit multitrack*, or *Edit as track* in the quick palette) swaps the
+  multitrack in as the level itself, so every game and Sapphire tool works on it (SetSpeed, Pause,
+  pseudo, shapes, quick chart, tile events). The main track stays on screen as a dimmed still copy,
+  in place (not for a camera-placed track). Undo there only undoes multitrack edits, and playtest
+  plays it in sync with the song, count-in included. The palette stays on screen with the same
+  settings except BPM, which is the level's own song setting; changing the start or the BPM
+  re-syncs the song at once. *Back to main* (palette, the chip at the top, or Esc with nothing
+  selected) brings the main level
+  back and writes the edited track and its settings into it as one undo step; Quick edit, Insert
+  hits and Delete go back first.
+  The fake track is drawn from the game's own floors (SetSpeed, Pause and PositionTrack included).
+  MoveTrack becomes MoveDecorations on the fake tiles; camera, flash, filter, bloom, shake, screen,
+  background, sound and text events move to the host at the same moment in the song; decorations
+  made inside are placed next to the fake track. A camera relative to the player, RecolorTrack,
+  holds and free roam can't be drawn there and are counted in the message. Once the track has a
+  SetSpeed, Pause, Hold or PositionTrack, its BPM and tile keys in the palette say *Edit as track
+  to change this*.
+  **Insert hits into main track** (palette) makes every multitrack's beats real presses on the main
+  track: each hit splits its main tile with an invisible midspin, so no main tile moves in place or
+  time. A hit within 5 ms of a main hit becomes a chord (a second press half a degree later), except
+  a track's end tile, which is that main hit and adds no press. Split
+  tiles are hidden and drawn again by a floor decoration; inserting again first puts every tile
+  back, and the label turns to *Hits out of date* when the main track or a multitrack's beats
+  moved since. The track's own hitsound is turned off (the presses sound). Hits inside a hold keep
+  the hold on its first key: the tap runs through two invisible midspins and an auto one
+  (AutoPlayTiles) carries the planet onto the rest of the hold, so letting go of that key still
+  ends it. There, a tap pressed before the previous tap's exact moment is lost (the game drops
+  presses while the planet waits for the auto tile); the message counts taps closer than the
+  Perfect window at the hold's speed as *too close in holds*. A split hold keeps its hold arrow and
+  runs at orbit radius 0 (ScaleRadius, put back on the next tile, with a PositionTrack moving the
+  rest of the track back into place), so its path is one straight line instead of an arc broken
+  at every tap; its tile is drawn on top of that path with its hold arrow, and **Mute hold sounds in tapped holds** (palette, on by default) silences the hold sounds of
+  every piece from the first tap to the last, so only the hold's own start and end are heard. Hits
+  on a midspin, Pause or
+  free-roam tile are counted and skipped. *Remove hits* puts
+  the main track back. Both are one undo step. A RecolorTrack or MoveTrack opacity over the range
+  can show the hidden floors.
 - Keybinds for all three ship **unbound** (Keybinds tab → Experimental).
 
 ## Playback & misc tweaks

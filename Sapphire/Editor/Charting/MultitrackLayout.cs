@@ -16,6 +16,7 @@ namespace Sapphire
         public double Tail;         // back direction, where the orbiting planet starts
         public double Sweep;        // degrees orbited on this tile; 0 on a midspin and the last tile
         public double Beat;         // fake beats from tile 0's hit
+        public double Speed;        // the game floor's speed multiplier when captured; 0 = 1
     }
 
     // A planet keyframe on the host tile. Both = snap both planets (duration 0) to a tile;
@@ -35,7 +36,9 @@ namespace Sapphire
        The rules copy the real path (scrLevelMaker.InstantiateFloatFloors, verified in IL):
        Angles[i] is tile i's EXIT heading; 999 makes tile i a midspin, and the tile after it is
        placed back along tile i's entry, i.e. on top of the tile before it, hit in the same instant.
-       Spin starts clockwise, flips on a tile's own twirl and after every midspin. Geometry was
+       Spin starts clockwise and flips only on a tile's own twirl: InstantiateFloatFloors flips it
+       after a midspin too, but scnGame.ApplyEventsToFloors then resets isCCW (and times every
+       floor) from Twirls alone, so a midspin keeps the spin (game floor dump, 2026-11-30). Geometry was
        checked against Once Forgotten, Nothing Remains' hand-built fake floors (26/26 pairs). */
     internal static class MultitrackLayout
     {
@@ -73,7 +76,6 @@ namespace Sapphire
                     prevX = x; prevY = y;
                     x = nx; y = ny;
                     tail = head;    // the next tile's back points at this stub
-                    ccw = !ccw;
                     continue;
                 }
                 double exit = Norm(angles[i]);
@@ -91,8 +93,74 @@ namespace Sapphire
             }
             return t;
         }
+        // The track as drawn: the floors captured from the game at the last swap out (tile units,
+        // scaled here), else the palette's own layout.
+        internal static FakeTile[] Tiles(MultitrackModel m)
+        {
+            if (m.Captured == null || m.Captured.Count == 0) return Build(m.Angles, m.Twirls, m.Size);
+            var t = m.Captured.ToArray();
+            for (int i = 0; i < t.Length; i++) { t[i].X *= m.Size; t[i].Y *= m.Size; }
+            return t;
+        }
+
         internal static double HostOffset(double fakeBeat, double startBeat, double hostBpm, double fakeBpm)
             => 180.0 * (startBeat + fakeBeat * hostBpm / fakeBpm);
+
+        internal static double HostBeat(double fakeBeat, MultitrackModel m)
+            => HostOffset(fakeBeat, m.StartBeat, m.HostBpm, m.Bpm);
+
+        // An event's angleOffset counts its own floor's beats, which a SetSpeed shortens.
+        internal static double EventBeat(FakeTile[] t, int floor, double angleOffset)
+        {
+            var f = t[Math.Max(0, Math.Min(floor, t.Length - 1))];
+            return f.Beat + angleOffset / 180.0 / (f.Speed > 0 ? f.Speed : 1);
+        }
+
+        /* One game floor as a fake tile (tile units from floor 0). scrFloor's angles are
+           clockwise from up (exitangle = (90 − angle)·deg2rad, floor 0 enters at 270), these
+           tiles' are anticlockwise from +x. The sweep is the game's angleLength, so a Hold or
+           Pause turns the fake planet as the real one does; the last tile is the caller's. */
+        internal static FakeTile FromFloor(double x, double y, double entryDeg, double exitDeg, double sweepDeg,
+                                           double sec, double bpm, bool midspin, bool twirl, bool ccw, double tileSize)
+        {
+            double tail = Norm(90 - entryDeg);
+            var f = new FakeTile
+            {
+                X = x / tileSize, Y = y / tileSize, Tail = tail, Rotation = Norm(tail + 180),
+                Midspin = midspin, Twirl = twirl, Ccw = ccw, Beat = sec * bpm / 60.0,
+            };
+            if (midspin) return f;
+            f.TrackAngle = Norm(tail - Norm(90 - exitDeg));
+            f.Sweep = sweepDeg;
+            return f;
+        }
+
+        /* Camera placement (CameraAspect; plain Camera stretches x by the screen aspect). The game reads
+           its position in screen units, 20 to the screen height (scrDecoration.UpdateScreenClamp), so
+           one unit is ortho/10 world and ortho = 5 at zoom 100; MoveDecorations offsets still count
+           tiles (x tileSize), and lockScale keeps the sprites at their tile size at the level's zoom.
+           One tile unit is then `pos` position units and `off` offset units. */
+        internal static void CameraUnits(double camZoom, double tileSize, out double pos, out double off)
+        {
+            off = 200.0 / Math.Max(1.0, camZoom);
+            pos = off * tileSize;
+        }
+
+        // The game folds the count-in into floor 0: (ticks - 1) crotchets of the level's tempo before
+        // every later floor (CalculateFloorEntryTimes, editor and play) and, once play starts, that
+        // many more half turns of floor 0's sweep (CalculateFloorAngleLengths, Start_Rewind only).
+        // Captured beats are in that tempo.
+        internal static void StripCountIn(List<FakeTile> tiles, double ticks, bool playing)
+        {
+            double extra = ticks - 1;
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                var t = tiles[i];
+                if (i > 0) t.Beat -= extra;
+                else if (playing && !t.Midspin) t.Sweep -= 180 * extra;
+                tiles[i] = t;
+            }
+        }
 
         /* OFNR's scheme: one planet sits on the tile and the other orbits it; they never swap roles,
            both are the same colour, so the swap a real track does is invisible. A midspin tile
@@ -109,18 +177,20 @@ namespace Sapphire
                 double at = HostOffset(t[i].Beat, startBeat, hostBpm, fakeBpm);
                 keys.Add(new PlanetKey { Offset = at, Both = true, X = t[i].X, Y = t[i].Y, Rotation = t[i].Tail });
                 if (t[i].Sweep <= 0) continue;
+                // The next tile's beat, not sweep/180: a SetSpeed or Pause changes the orbit's time.
+                double beats = i + 1 < t.Length ? t[i + 1].Beat - t[i].Beat : t[i].Sweep / 180.0;
                 keys.Add(new PlanetKey
                 {
                     Offset = at,
                     Rotation = t[i].Tail + (t[i].Ccw ? t[i].Sweep : -t[i].Sweep),
-                    Duration = t[i].Sweep / 180.0 * ratio,
+                    Duration = beats * ratio,
                 });
             }
             return keys;
         }
 
-        // Fake tiles fade in two host beats before the first hit; a negative offset is not allowed.
-        internal static double RevealOffset(double startBeat) => Math.Max(0, 180.0 * (startBeat - 2));
+        // Fake tiles fade in `lead` host beats before the first hit; a negative offset is not allowed.
+        internal static double RevealOffset(double startBeat, double lead = 2) => Math.Max(0, 180.0 * (startBeat - lead));
 
         // The planet leaves tile i when tile i+1 is hit.
         internal static double LeaveOffset(FakeTile[] t, int i, double startBeat, double hostBpm, double fakeBpm)
@@ -164,7 +234,22 @@ namespace Sapphire
         public string TrackColor = "ffffff", PlanetColor = "ffffff";
         public bool HideOutside = true, FadePassed = true;
         public bool EndTile;           // Portal icon on the last fake tile, like a real level's end
+        public bool Camera;            // placed relative to the camera instead of the host tile
         public string HitTag = "";     // events tagged this are copied onto every fake hit
+        // A PlaySound on every fake hit, so the run is heard. The game's HitSound by name: this
+        // layer stays game-free for tools/multitrack-check. "" = none.
+        public string Hitsound = "";
+        public int HitVolume = 100;
+        public double Lead = 2, RevealBeats = 1, FadeBeats = 0.5; // host beats: fade-in lead, its length, passed-tile fade
+        public int Opacity = 100;      // what the track fades in to
+        public string Style = "Standard"; // the game's TrackStyle by name
+        // v2: the track as edited in a swap. Captured = the game's floors at the last swap out
+        // (tile units, size 1), the only timing source outside a swap; EventsJson = its own
+        // events (one GDMiniJSON array, kept verbatim on the comment's second line).
+        public List<FakeTile> Captured;
+        public string EventsJson = "";
+        public bool TimingLocked;      // SetSpeed / Pause inside: the palette can't re-time it
+        public string InsertSig = "";  // what the last hit insert was made from; "" = none
 
         internal string Tag => "smt" + Id;
         internal int TileCount => Angles.Count + 1;
@@ -228,7 +313,8 @@ namespace Sapphire
         internal string Serialize()
         {
             HitTag = CleanTag(HitTag);
-            var sb = new StringBuilder(Prefix).Append(" v1");
+            InsertSig = CleanTag(InsertSig);
+            var sb = new StringBuilder(Prefix).Append(" v2");
             sb.Append(" id=").Append(Id);
             sb.Append(" bpm=").Append(Bpm.ToString("R", Inv));
             sb.Append(" hb=").Append(HostBpm.ToString("R", Inv));
@@ -236,6 +322,7 @@ namespace Sapphire
             sb.Append(" size=").Append(Size.ToString("R", Inv));
             sb.Append(" ox=").Append(OriginX.ToString("R", Inv));
             sb.Append(" oy=").Append(OriginY.ToString("R", Inv));
+            if (Camera) sb.Append(" cam=1");
             var a = new List<string>();
             foreach (var v in Angles) a.Add(v.ToString("R", Inv));
             sb.Append(" a=").Append(string.Join(",", a.ToArray()));
@@ -247,15 +334,37 @@ namespace Sapphire
             sb.Append(" hide=").Append(HideOutside ? 1 : 0).Append(" fade=").Append(FadePassed ? 1 : 0);
             sb.Append(" end=").Append(EndTile ? 1 : 0);
             if (HitTag.Length > 0) sb.Append(" ht=").Append(HitTag);
+            if (Hitsound.Length > 0) sb.Append(" hs=").Append(Hitsound).Append(" hv=").Append(HitVolume.ToString(Inv));
+            sb.Append(" lead=").Append(Lead.ToString("R", Inv)).Append(" rv=").Append(RevealBeats.ToString("R", Inv));
+            sb.Append(" fb=").Append(FadeBeats.ToString("R", Inv)).Append(" op=").Append(Opacity.ToString(Inv));
+            sb.Append(" st=").Append(Style);
+            if (TimingLocked) sb.Append(" tl=1");
+            if (InsertSig.Length > 0) sb.Append(" is=").Append(InsertSig);
+            if (Captured != null && Captured.Count > 0)
+            {
+                var c = new List<string>();
+                foreach (var f in Captured)
+                {
+                    int flags = (f.Midspin ? 1 : 0) | (f.Twirl ? 2 : 0) | (f.Ccw ? 4 : 0);
+                    c.Add(string.Join(":", new[] { R(f.X), R(f.Y), R(f.Rotation), R(f.Tail), R(f.TrackAngle),
+                        R(f.Sweep), R(f.Beat), flags.ToString(Inv), R(f.Speed > 0 ? f.Speed : 1) }));
+                }
+                sb.Append(" cap=").Append(string.Join(";", c.ToArray()));
+            }
+            if (!string.IsNullOrEmpty(EventsJson)) sb.Append('\n').Append(EventsJson);
             return sb.ToString();
         }
 
-        // Null when the text is not a v1 multitrack comment. Clamps what a hand edit could break:
-        // BPM 0 divides by zero and a negative start is a negative angleOffset.
+        private static string R(double v) => v.ToString("R", Inv);
+
+        // Null when the text is not a v1/v2 multitrack comment. Clamps what a hand edit could
+        // break: BPM 0 divides by zero and a negative start is a negative angleOffset.
         internal static MultitrackModel Parse(string text)
         {
-            if (text == null || !text.StartsWith(Prefix + " v1")) return null;
+            if (text == null || !(text.StartsWith(Prefix + " v1") || text.StartsWith(Prefix + " v2"))) return null;
             var m = new MultitrackModel();
+            int nl = text.IndexOf('\n');
+            if (nl >= 0) { m.EventsJson = text.Substring(nl + 1); text = text.Substring(0, nl); }
             foreach (var part in text.Split(' '))
             {
                 int eq = part.IndexOf('=');
@@ -270,6 +379,7 @@ namespace Sapphire
                     case "size": m.Size = Num(v, 1); break;
                     case "ox": m.OriginX = Num(v, 0); break;
                     case "oy": m.OriginY = Num(v, 3); break;
+                    case "cam": m.Camera = v == "1"; break;
                     case "a": foreach (var s in v.Split(',')) if (s.Length > 0) m.Angles.Add(Num(s, 0)); break;
                     case "tw": foreach (var s in v.Split(',')) { int i; if (int.TryParse(s, NumberStyles.Integer, Inv, out i)) m.Twirls.Add(i); } break;
                     case "tc": m.TrackColor = v; break;
@@ -278,13 +388,47 @@ namespace Sapphire
                     case "fade": m.FadePassed = v == "1"; break;
                     case "end": m.EndTile = v == "1"; break;
                     case "ht": m.HitTag = v; break;
+                    case "hs": m.Hitsound = v; break;
+                    case "hv": int.TryParse(v, NumberStyles.Integer, Inv, out m.HitVolume); break;
+                    case "lead": m.Lead = Num(v, 2); break;
+                    case "rv": m.RevealBeats = Num(v, 1); break;
+                    case "fb": m.FadeBeats = Num(v, 0.5); break;
+                    case "op": int.TryParse(v, NumberStyles.Integer, Inv, out m.Opacity); break;
+                    case "st": if (v.Length > 0) m.Style = v; break;
+                    case "tl": m.TimingLocked = v == "1"; break;
+                    case "is": m.InsertSig = v; break;
+                    case "cap": m.Captured = ParseCaptured(v); break;
                 }
             }
             m.HitTag = CleanTag(m.HitTag);
             m.Bpm = Math.Max(1, m.Bpm);
             m.StartBeat = Math.Max(0, m.StartBeat);
+            m.HitVolume = Math.Max(0, Math.Min(m.HitVolume, 100));
+            m.Opacity = Math.Max(0, Math.Min(m.Opacity, 100));
+            m.Lead = Math.Max(0, m.Lead);
+            m.RevealBeats = Math.Max(0, m.RevealBeats);
+            m.FadeBeats = Math.Max(0, m.FadeBeats);
             if (m.Size <= 0) m.Size = 1;
             return m;
+        }
+
+        private static List<FakeTile> ParseCaptured(string v)
+        {
+            var list = new List<FakeTile>();
+            foreach (var item in v.Split(';'))
+            {
+                var p = item.Split(':');
+                if (p.Length < 8) continue;
+                int flags; int.TryParse(p[7], NumberStyles.Integer, Inv, out flags);
+                list.Add(new FakeTile
+                {
+                    X = Num(p[0], 0), Y = Num(p[1], 0), Rotation = Num(p[2], 0), Tail = Num(p[3], 0),
+                    TrackAngle = Num(p[4], 0), Sweep = Num(p[5], 0), Beat = Num(p[6], 0),
+                    Midspin = (flags & 1) != 0, Twirl = (flags & 2) != 0, Ccw = (flags & 4) != 0,
+                    Speed = p.Length > 8 ? Num(p[8], 1) : 1,
+                });
+            }
+            return list.Count > 0 ? list : null;
         }
 
         // One token: the saved line splits on spaces, and an eventTag is matched per token.

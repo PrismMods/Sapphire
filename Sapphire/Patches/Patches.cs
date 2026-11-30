@@ -54,6 +54,15 @@ namespace Sapphire
             private static bool Prefix() { try { return !EditorEventPanel.OwnsArrows(); } catch { return true; } }
         }
 
+        [HarmonyPatch(typeof(scrObjectDecoration), "SetFloorIcon")]
+        private static class HoldStandInIconPatch
+        {
+            private static void Postfix(scrObjectDecoration __instance, CustomFloorIcon icon)
+            {
+                try { MultitrackInsertWriter.FixHoldIcon(__instance, icon); } catch { }
+            }
+        }
+
         // Esc that closes the quick editor, the event panel's detail view or a confirm box keeps
         // the tile selected.
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.DeselectAllEditorAction), "Execute")]

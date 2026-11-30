@@ -31,15 +31,22 @@ static class T {
     // 3. A twirl turns the planet on its own tile.
     t = MultitrackLayout.Build(new List<double> { 0, 90 }, new HashSet<int> { 1 }, 1);
     Check(t[1].Ccw && Near(t[1].Sweep, 270) && Near(t[2].Beat, 2.5), "twirl on tile 1 makes 90 left a 270 sweep, got " + t[1].Sweep);
-    // 4. Midspin: no time, next tile back on the one before it, spin flips.
+    // 4. Midspin: no time, next tile back on the one before it, spin kept (only Twirls flip it).
     t = MultitrackLayout.Build(new List<double> { 0, 999, 180 }, null, 1);
     Check(t[1].Midspin && Near(t[1].X, 1), "midspin stub at x=1");
     Check(Near(t[2].X, 0) && Near(t[2].Y, 0), "tile after midspin lands on tile 0, got " + t[2].X);
     Check(Near(t[2].Beat, t[1].Beat), "midspin takes no time");
-    Check(t[2].Ccw, "spin flips after a midspin");
+    Check(!t[2].Ccw, "spin kept after a midspin");
     Check(NearDeg(t[2].Tail, 0), "back of tile 2 points at the stub, got " + t[2].Tail);
     Check(Near(t[3].X, -1) && Near(t[3].Beat, 2), "continues left, 1 beat later, got x=" + t[3].X + " beat=" + t[3].Beat);
     Check(Near(t[t.Length - 1].Sweep, 0) && NearDeg(t[t.Length - 1].TrackAngle, 180), "last tile rests, straight shape");
+    // 4b. The game's own floor timing (holdtap-early A3, 2026-11-30 dump): 120, three midspins,
+    //     60 with a Twirl, three midspins, 0 with a Twirl. The Twirl reverses the piece after the
+    //     midspins: 60, 300, 60 degrees = 1/3, 5/3, 1/3 beat.
+    t = MultitrackLayout.Build(new List<double> { 120, 999, 999, 999, 60, 999, 999, 999, 0, 0 }, new HashSet<int> { 4, 8 }, 1);
+    Check(t[4].Ccw && !t[8].Ccw, "A3 spins: piece 1 ccw, piece 2 cw");
+    Check(Near(t[4].Beat, 1 / 3.0) && Near(t[8].Beat, 2) && Near(t[9].Beat, 7 / 3.0),
+          "A3 beats 1/3, 2, 7/3 as the game times them, got " + t[4].Beat + ", " + t[8].Beat + ", " + t[9].Beat);
     // 5. Planet keys: snap both on each hit, then sweep the orbiter; durations in HOST beats.
     t = MultitrackLayout.Build(new List<double> { 0 }, null, 1);
     var k = MultitrackLayout.Planets(t, 0, 120, 240);
@@ -96,6 +103,27 @@ static class T {
     var eb = MultitrackModel.Parse(e2.Serialize());
     Check(eb != null && eb.EndTile && eb.HitTag == "kickdrum", "end tile + hit tag round trip, got " + (eb == null ? "null" : eb.HitTag));
     Check(MultitrackModel.Parse(new MultitrackModel().Serialize()).HitTag == "" && !MultitrackModel.Parse(new MultitrackModel().Serialize()).EndTile, "defaults: no tag, no end tile");
+    var cm = new MultitrackModel { Camera = true };
+    Check(MultitrackModel.Parse(cm.Serialize()).Camera && !MultitrackModel.Parse(new MultitrackModel().Serialize()).Camera, "camera placement round trip (default tile)");
+    // Camera placement: positions in screen units (20 = screen height, ortho = 5 at zoom 100, so one
+    // unit = ortho/10 world), offsets still x tileSize; one tile (tileSize world) at the level's zoom.
+    double cpos, coff;
+    MultitrackLayout.CameraUnits(100, 1.5, out cpos, out coff);
+    Check(Near(cpos * 5.0 / 10, 1.5) && Near(coff * 1.5, cpos), "camera units at zoom 100, got " + cpos + "/" + coff);
+    MultitrackLayout.CameraUnits(200, 1.5, out cpos, out coff);
+    Check(Near(cpos * 10.0 / 10, 1.5), "camera units at zoom 200 (ortho 10), got " + cpos);
+    // 10b. Hitsound + advanced fields persist and clamp; defaults keep the old 2-beat lead.
+    var hm = new MultitrackModel { Hitsound = "Kick", HitVolume = 70, Lead = 4, RevealBeats = 2, FadeBeats = 0.25, Opacity = 60, Style = "Neon" };
+    var hbk = MultitrackModel.Parse(hm.Serialize());
+    Check(hbk != null && hbk.Hitsound == "Kick" && hbk.HitVolume == 70 && Near(hbk.Lead, 4) && Near(hbk.RevealBeats, 2)
+          && Near(hbk.FadeBeats, 0.25) && hbk.Opacity == 60 && hbk.Style == "Neon", "hitsound + advanced round trip");
+    var dflt = MultitrackModel.Parse(new MultitrackModel().Serialize());
+    Check(dflt.Hitsound == "" && dflt.HitVolume == 100 && Near(dflt.Lead, 2) && dflt.Opacity == 100 && dflt.Style == "Standard", "advanced defaults");
+    var clampHv = MultitrackModel.Parse(MultitrackModel.Prefix + " v1 id=1 hs=Kick hv=400 op=-5 lead=-1");
+    Check(clampHv.HitVolume == 100 && clampHv.Opacity == 0 && Near(clampHv.Lead, 0), "volume/opacity/lead clamp");
+    var oldLine = MultitrackModel.Parse(MultitrackModel.Prefix + " v1 id=3 bpm=150");
+    Check(oldLine.Hitsound == "" && Near(oldLine.Lead, 2) && Near(oldLine.FadeBeats, 0.5), "a pre-hitsound line reads with the old behaviour");
+    Check(Near(MultitrackLayout.RevealOffset(5, 4), 180) && Near(MultitrackLayout.RevealOffset(1, 4), 0), "reveal lead is configurable, clamped at 0");
     // 11. Press mirrors the editor: the key pointing back along the entry deletes, others insert.
     var pm = new MultitrackModel(); pm.Angles.Add(0);           // tile 1 entered moving right; back = 180
     Check(pm.Press(1, 90) == 2 && pm.TileCount == 3, "a side key inserts after the cursor");
@@ -105,6 +133,100 @@ static class T {
     pm = new MultitrackModel(); pm.Angles.Add(0);
     Check(pm.Press(1, 999) == 2 && pm.Angles[1] == 999, "midspin key never deletes");
     Check(MultitrackModel.IsBack(MultitrackLayout.Build(new List<double> { 0 }, null, 1), 1, 180), "IsBack: 180 behind a rightward tile");
+    // 12. v2: captured floors, own events, timing lock and insert signature survive a round trip.
+    var v2 = new MultitrackModel { Id = 4, TimingLocked = true, InsertSig = "ab",
+      EventsJson = "[{\"floor\":1,\"eventType\":\"MoveCamera\"}]" };
+    v2.Captured = new List<FakeTile> {
+      new FakeTile { X = 0, Y = 0, Rotation = 0, Tail = 180, TrackAngle = 180, Sweep = 180, Beat = 0 },
+      new FakeTile { X = 1, Y = 0.5, Rotation = 90, Tail = 270, TrackAngle = 0, Midspin = true, Beat = 1.25 },
+      new FakeTile { X = 1, Y = 0, Rotation = 45.5, Tail = 225.5, TrackAngle = 135, Sweep = 90, Beat = 1.25, Twirl = true, Ccw = true } };
+    var v2b = MultitrackModel.Parse(v2.Serialize());
+    Check(v2b != null && v2b.Id == 4 && v2b.TimingLocked && v2b.InsertSig == "ab" && v2b.EventsJson == v2.EventsJson,
+      "v2 header + events round trip, got " + (v2b == null ? "null" : v2b.EventsJson));
+    Check(v2b != null && v2b.Captured != null && v2b.Captured.Count == 3, "v2 captured count");
+    for (int i = 0; v2b != null && v2b.Captured != null && i < 3; i++) {
+      var a = v2.Captured[i]; var b = v2b.Captured[i];
+      Check(Near(a.X, b.X) && Near(a.Y, b.Y) && Near(a.Rotation, b.Rotation) && Near(a.Tail, b.Tail) && Near(a.TrackAngle, b.TrackAngle)
+        && Near(a.Sweep, b.Sweep) && Math.Abs(a.Beat - b.Beat) < 1e-6 && a.Midspin == b.Midspin && a.Twirl == b.Twirl && a.Ccw == b.Ccw,
+        "v2 captured tile " + i);
+    }
+    // 13. A v1 line still parses: no captured floors, no events.
+    var v1 = MultitrackModel.Parse(MultitrackModel.Prefix + " v1 id=2 bpm=150 a=0,90");
+    Check(v1 != null && v1.Captured == null && v1.EventsJson == "" && !v1.TimingLocked && v1.InsertSig == "", "v1 still parses");
+    // 14. Tiles prefers the captured floors, scaled by size; without them it is Build.
+    var tm = new MultitrackModel { Size = 2 }; tm.Angles.Add(0); tm.Angles.Add(0);
+    tm.Captured = new List<FakeTile> { new FakeTile { X = 0 }, new FakeTile { X = 1, Y = 0.5, Beat = 1 } };
+    var tt = MultitrackLayout.Tiles(tm);
+    Check(tt.Length == 2 && Near(tt[1].X, 2) && Near(tt[1].Y, 1) && Near(tt[1].Beat, 1), "Tiles scales captured by size");
+    tm.Captured = null;
+    Check(MultitrackLayout.Tiles(tm).Length == 3 && Near(MultitrackLayout.Tiles(tm)[1].X, 2), "Tiles falls back to Build");
+    // 15. Orbit time comes from the next tile's beat (a SetSpeed halves a 180 sweep's tempo).
+    var slow = new[] {
+      new FakeTile { X = 0, Tail = 180, Sweep = 180, Beat = 0 },
+      new FakeTile { X = 1, Tail = 180, Sweep = 180, Beat = 2 },
+      new FakeTile { X = 2, Tail = 180, Beat = 3 } };
+    var sk = MultitrackLayout.Planets(slow, 0, 120, 120);
+    double orbit0 = -1; foreach (var kk in sk) if (!kk.Both) { orbit0 = kk.Duration; break; }
+    Check(Near(orbit0, 2), "orbit duration from beat delta, got " + orbit0);
+    var ofnrK = MultitrackLayout.Planets(MultitrackLayout.Build(ofnr, new HashSet<int>(), 1.5), 0, 100, 150);
+    var ofnrT = MultitrackLayout.Build(ofnr, new HashSet<int>(), 1.5);
+    int oi = 0; bool same = true;
+    for (int i = 0; i < ofnrT.Length; i++) {
+      if (ofnrT[i].Midspin) continue;
+      oi++;   // the snap key
+      if (ofnrT[i].Sweep <= 0) continue;
+      same &= Math.Abs(ofnrK[oi].Duration - ofnrT[i].Sweep / 180.0 * 100 / 150) < 1e-6; oi++;
+    }
+    Check(same, "OFNR orbit durations unchanged");
+    // 16. FromFloorMatchesBuild: a built track fed back as the game reports its floors (world units,
+    //     clockwise-from-up degrees, seconds) gives the same tiles.
+    var fa = new List<double>(ofnr); fa.InsertRange(3, new double[] { 999, 270 });
+    var ft = MultitrackLayout.Build(fa, new HashSet<int> { 2, 7 }, 1);
+    const double ts = 1.5, fbpm = 150;
+    bool fsame = true;
+    for (int i = 0; i < ft.Length; i++) {
+      var b = ft[i];
+      bool last = i == ft.Length - 1;
+      double exitMath = b.Midspin ? b.Tail : MultitrackLayout.Norm(b.Tail - b.TrackAngle);
+      double entryCw = MultitrackLayout.Norm(90 - b.Tail), exitCw = b.Midspin ? entryCw : MultitrackLayout.Norm(90 - exitMath);
+      var g = MultitrackLayout.FromFloor(b.X * ts, b.Y * ts, entryCw, exitCw, b.Sweep, b.Beat * 60 / fbpm, fbpm,
+                                         b.Midspin, b.Twirl, b.Ccw, ts);
+      if (last) { g.TrackAngle = 180; g.Sweep = 0; }
+      bool ok = Near(g.X, b.X) && Near(g.Y, b.Y) && NearDeg(g.Rotation, b.Rotation) && NearDeg(g.Tail, b.Tail)
+                && NearDeg(g.TrackAngle, b.TrackAngle) && Near(g.Sweep, b.Sweep) && Near(g.Beat, b.Beat)
+                && g.Midspin == b.Midspin && g.Twirl == b.Twirl;
+      if (!ok) Console.WriteLine("  tile " + i + ": rot " + g.Rotation + "/" + b.Rotation + " ta " + g.TrackAngle + "/" + b.TrackAngle);
+      fsame &= ok;
+    }
+    Check(fsame, "FromFloorMatchesBuild");
+    // 16b. The game folds a 4-tick count-in into floor 0: 3 crotchets before every later floor
+    //      (always), 3 more half turns of floor 0's sweep (only once play starts); stripped, the
+    //      capture matches the build again.
+    foreach (bool playing in new[] { false, true }) {
+      var ci = new List<FakeTile>();
+      for (int i = 0; i < ft.Length; i++) {
+        var b = ft[i];
+        double exitMath = b.Midspin ? b.Tail : MultitrackLayout.Norm(b.Tail - b.TrackAngle);
+        double entryCw = MultitrackLayout.Norm(90 - b.Tail), exitCw = b.Midspin ? entryCw : MultitrackLayout.Norm(90 - exitMath);
+        double sweep = b.Sweep + (i == 0 && playing ? 540 : 0), sec = (b.Beat + (i == 0 ? 0 : 3)) * 60 / fbpm;
+        ci.Add(MultitrackLayout.FromFloor(b.X * ts, b.Y * ts, entryCw, exitCw, sweep, sec, fbpm, b.Midspin, b.Twirl, b.Ccw, ts));
+      }
+      MultitrackLayout.StripCountIn(ci, 4, playing);
+      bool cis = true;
+      for (int i = 0; i < ft.Length - 1; i++) cis &= Near(ci[i].Sweep, ft[i].Sweep) && Near(ci[i].Beat, ft[i].Beat);
+      Check(cis, "count-in stripped (playing " + playing + "), got sweep0 " + ci[0].Sweep + "/" + ft[0].Sweep + " beat1 " + ci[1].Beat + "/" + ft[1].Beat);
+    }
+    var hbm = new MultitrackModel { StartBeat = 1, HostBpm = 100, Bpm = 200 };
+    Check(Near(MultitrackLayout.HostBeat(2, hbm), 360), "HostBeat = host angle offset, got " + MultitrackLayout.HostBeat(2, hbm));
+    // 17. A captured tile's speed survives the comment (event times need each floor's own tempo).
+    var sm = new MultitrackModel { Captured = new List<FakeTile> { new FakeTile { X = 1, Beat = 1, Speed = 2 }, new FakeTile { X = 2, Beat = 2 } } };
+    var sp = MultitrackModel.Parse(sm.Serialize());
+    Check(sp != null && sp.Captured != null && Near(sp.Captured[0].Speed, 2) && Near(sp.Captured[1].Speed, 1), "captured speed round trip (unset = 1)");
+    // 18. An event's angleOffset is in its own floor's beats: at speed 2, 180 degrees is half a base beat.
+    var evb = new[] { new FakeTile { Beat = 0, Speed = 1 }, new FakeTile { Beat = 1, Speed = 2 }, new FakeTile { Beat = 1.5 } };
+    Check(Near(MultitrackLayout.EventBeat(evb, 1, 180), 1.5), "EventBeat at speed 2, got " + MultitrackLayout.EventBeat(evb, 1, 180));
+    Check(Near(MultitrackLayout.EventBeat(evb, 0, 90), 0.5), "EventBeat at speed 1");
+    Check(Near(MultitrackLayout.EventBeat(evb, 2, 180), 2.5), "EventBeat unset speed = 1");
     Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
     Environment.Exit(fails == 0 ? 0 : 1);
   }

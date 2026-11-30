@@ -201,8 +201,14 @@
         <Compile Include="Editor\Charting\EditorShapeLibrary.cs" />
         <Compile Include="Editor\Charting\PseudoBuild.cs" />
         <Compile Include="Editor\Charting\MultitrackLayout.cs" />
+        <Compile Include="Editor\Charting\HoldHits.cs" />
         <Compile Include="Editor\Charting\MultitrackWriter.cs" />
+        <Compile Include="Editor\Charting\MultitrackBake.cs" />
+        <Compile Include="Editor\Charting\MultitrackInsert.cs" />
+        <Compile Include="Editor\Charting\MultitrackInsertWriter.cs" />
         <Compile Include="Editor\Charting\EditorMultitrack.cs" />
+        <Compile Include="Editor\Charting\MultitrackGhost.cs" />
+        <Compile Include="Editor\Charting\MultitrackSwap.cs" />
         <Compile Include="Editor\Charting\GhostPreview.cs" />
         <Compile Include="Editor\Level\EditorLevelMenu.cs" />
         <Compile Include="Editor\Level\LevelVars.cs" />
@@ -218,6 +224,7 @@
         <Compile Include="Editor\Level\DecoPreview.cs" />
         <Compile Include="Editor\Level\EditorArtistPicker.cs" />
         <Compile Include="Patches\Patches.cs" />
+        <Compile Include="Patches\MultitrackSwapPatches.cs" />
         <Compile Include="Properties\AssemblyInfo.cs" />
     </ItemGroup>
     <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

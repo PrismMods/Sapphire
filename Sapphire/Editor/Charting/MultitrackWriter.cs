@@ -76,6 +76,20 @@ namespace Sapphire
             return -1;
         }
 
+        // The multitrack a decoration belongs to (its bare "smt<id>" token), or -1.
+        internal static int IdOf(LevelEvent deco)
+        {
+            string tags = null;
+            try { tags = deco["tag"] as string; } catch { }
+            if (string.IsNullOrEmpty(tags)) return -1;
+            foreach (var tok in tags.Split(' '))
+            {
+                int a;
+                if (tok.StartsWith("smt") && int.TryParse(tok.Substring(3), out a)) return a;
+            }
+            return -1;
+        }
+
         internal static LevelEvent FloorDeco(scnEditor ed, MultitrackModel m, int k)
         {
             string tok = m.Tag + "f" + k;
@@ -90,19 +104,23 @@ namespace Sapphire
             catch { return null; }
         }
 
-        internal static void Write(scnEditor ed, int host, MultitrackModel m)
+        internal static BakeReport Write(scnEditor ed, int host, MultitrackModel m)
         {
-            var tiles = MultitrackLayout.Build(m.Angles, m.Twirls, m.Size);
+            var tiles = MultitrackLayout.Tiles(m);
             double hostBpm = HostBpm(ed, host);
             m.HostBpm = hostBpm;
+            Units(ed, m, out PosUnit, out OffUnit);
+            BakeReport report;
             using (new SaveStateScope(ed))
             {
                 ReadBackOrigin(ed, m);
                 SyncFloors(ed, host, m, tiles);
                 SyncPlanets(ed, host, m);
                 ReplaceEvents(ed, host, m, tiles, hostBpm);
+                report = MultitrackBake.ConvertEvents(ed, host, m, tiles);
                 WriteComment(ed, host, m);
             }
+            return report;
         }
 
         internal static void Delete(scnEditor ed, int host, MultitrackModel m)
@@ -111,7 +129,7 @@ namespace Sapphire
             {
                 var mine = new List<LevelEvent>();
                 foreach (var d in ed.levelData.decorations)
-                    if (d != null && MultitrackLayout.HasToken(Str(d, "tag"), m.Tag)) mine.Add(d);
+                    if (d != null && Own(d, m)) mine.Add(d);
                 bool sel = false;
                 for (int i = mine.Count - 1; i >= 0; i--) sel |= RemoveDecoration(ed, mine[i]);
                 if (mine.Count > 0) AfterRemovals(ed, sel);
@@ -121,13 +139,39 @@ namespace Sapphire
 
         // ── decorations ────────────────────────────────────────────────
 
-        // Dragging fake tile 0 in the editor moves the whole track.
+        // Dragging fake tile 0 in the editor moves the whole track. Only a drag: tile 0 still where
+        // the last write put it means the model's own origin (the Position rows) wins.
         private static void ReadBackOrigin(scnEditor ed, MultitrackModel m)
         {
             var d0 = FloorDeco(ed, m, 0);
             if (d0 == null) return;
-            try { var p = (Vector2)d0["position"]; m.OriginX = p.x; m.OriginY = p.y; } catch { }
+            var was = Find(ed, m.Id)?.Model ?? m;
+            try
+            {
+                // Written in another placement (a build before CameraAspect): nothing to read back.
+                if (!Equals(d0["relativeTo"], Place(was))) return;
+                float u, _;
+                Units(ed, was, out u, out _);
+                var p = (Vector2)d0["position"] / u;
+                if (Math.Abs(p.x - was.OriginX) < 1e-4 && Math.Abs(p.y - was.OriginY) < 1e-4) return;
+                m.OriginX = p.x; m.OriginY = p.y;
+            }
+            catch { }
         }
+
+        // Tile units to placement units for the write in progress (MultitrackLayout.CameraUnits).
+        internal static float PosUnit = 1f, OffUnit = 1f;
+
+        private static void Units(scnEditor ed, MultitrackModel m, out float pos, out float off)
+        {
+            pos = off = 1f;
+            if (!m.Camera) return;
+            double p, o;
+            MultitrackLayout.CameraUnits(ed.levelData.camZoom, scrController.instance.tileSize, out p, out o);
+            pos = (float)p; off = (float)o;
+        }
+
+        internal static DecPlacementType Place(MultitrackModel m) => m.Camera ? DecPlacementType.CameraAspect : DecPlacementType.Tile;
 
         private static void SyncFloors(scnEditor ed, int host, MultitrackModel m, FakeTile[] tiles)
         {
@@ -149,7 +193,6 @@ namespace Sapphire
                 d = new LevelEvent(host, LevelEventType.AddObject);
                 d["tag"] = m.Tag + " " + m.Tag + "f" + k;
                 d["objectType"] = ObjectDecorationType.Floor;
-                d["relativeTo"] = DecPlacementType.Tile;
                 ApplyFloor(d, m, tiles[k], k == tiles.Length - 1);
                 ed.AddDecoration(d, InsertIndex(ed, m));
             }
@@ -165,14 +208,20 @@ namespace Sapphire
         private static bool ApplyFloor(LevelEvent d, MultitrackModel m, FakeTile t, bool last)
         {
             bool ch = false;
+            Set(d, "relativeTo", Place(m), ref ch);
+            Set(d, "lockScale", m.Camera, ref ch);
             Set(d, "trackType", t.Midspin ? FloorDecorationType.Midspin : FloorDecorationType.Normal, ref ch);
             Set(d, "trackAngle", (float)t.TrackAngle, ref ch);
             Set(d, "rotation", (float)t.Rotation, ref ch);
-            Set(d, "position", new Vector2((float)(m.OriginX + t.X), (float)(m.OriginY + t.Y)), ref ch);
+            Set(d, "position", new Vector2((float)(m.OriginX + t.X), (float)(m.OriginY + t.Y)) * PosUnit, ref ch);
             Set(d, "scale", new Vector2((float)(100 * m.Size), (float)(100 * m.Size)), ref ch);
             Set(d, "trackColorType", TrackColorType.Single, ref ch);
             Set(d, "trackColor", m.TrackColor, ref ch);
-            Set(d, "trackStyle", TrackStyle.Standard, ref ch);
+            TrackStyle style;
+            if (!Enum.TryParse(m.Style, out style)) style = TrackStyle.Standard;
+            Set(d, "trackStyle", style, ref ch);
+            // Shown without the fade-in, a track sits at its own opacity; hidden, the reveal sets it.
+            if (!m.HideOutside) Set(d, "opacity", (float)m.Opacity, ref ch);
             // The end tile is the game's own Portal icon, like a real level's last tile.
             var icon = last && m.EndTile ? CustomFloorIcon.Portal : t.Twirl ? CustomFloorIcon.Swirl : CustomFloorIcon.None;
             Set(d, "trackIcon", icon, ref ch);
@@ -201,15 +250,22 @@ namespace Sapphire
                     d = new LevelEvent(host, LevelEventType.AddObject);
                     d["tag"] = m.Tag + " " + tok;
                     d["objectType"] = ObjectDecorationType.Planet;
-                    d["relativeTo"] = DecPlacementType.Tile;
                     d["planetColorType"] = PlanetDecorationColorType.Custom;
                     d["depth"] = -2;
                 }
                 bool ch = false;
                 // Base rotation 0: the MoveDecorations rotationOffsets are absolute headings.
                 Set(d, "rotation", 0f, ref ch);
-                Set(d, "position", new Vector2((float)m.OriginX, (float)m.OriginY), ref ch);
-                Set(d, "pivotOffset", new Vector2(p == 1 ? 1f : 0f, 0f), ref ch);
+                Set(d, "relativeTo", Place(m), ref ch);
+                Set(d, "lockScale", m.Camera, ref ch);
+                /* The orbit pivot: on a camera placement it is in screen units instead of tiles (not
+                   x tileSize, scrDecoration.Setup) AND shifts the decoration's screen spot by itself
+                   (UpdateScreenClamp adds it unrotated), so the position takes that back. */
+                float pivot = p == 1 ? (m.Camera ? scrController.instance.tileSize : 1f) : 0f;
+                var at = new Vector2((float)m.OriginX, (float)m.OriginY) * PosUnit;
+                if (m.Camera) at.x -= pivot;
+                Set(d, "position", at, ref ch);
+                Set(d, "pivotOffset", new Vector2(pivot, 0f), ref ch);
                 Set(d, "scale", new Vector2((float)(100 * m.Size), (float)(100 * m.Size)), ref ch);
                 Set(d, "planetColor", m.PlanetColor + "ff", ref ch);
                 Set(d, "planetTailColor", m.PlanetColor + "00", ref ch);
@@ -220,7 +276,7 @@ namespace Sapphire
 
         // Just after the multitrack's last decoration, so the track stays grouped in the list.
         // AddDecoration inserts at index + 1; -1 appends.
-        private static int InsertIndex(scnEditor ed, MultitrackModel m)
+        internal static int InsertIndex(scnEditor ed, MultitrackModel m)
         {
             var list = ed.levelData.decorations;
             for (int i = list.Count - 1; i >= 0; i--)
@@ -233,7 +289,7 @@ namespace Sapphire
            same index. Fake floors and planets are object decorations, so the private texture cache
            (visual decorations only) never held them. Returns true when it was selected; the caller
            then runs AfterRemovals once for the batch. */
-        private static bool RemoveDecoration(scnEditor ed, LevelEvent e)
+        internal static bool RemoveDecoration(scnEditor ed, LevelEvent e)
         {
             var list = ed.levelData.decorations;
             int idx = list.IndexOf(e);
@@ -257,7 +313,7 @@ namespace Sapphire
            decoration list only on Add/Insert, so a removal leaves a stale row whose click selects a
            shifted index; and a removed selected decoration leaves the gizmo and inspector on an
            orphan LevelEvent. */
-        private static void AfterRemovals(scnEditor ed, bool selectionChanged)
+        internal static void AfterRemovals(scnEditor ed, bool selectionChanged)
         {
             try { ed.propertyControlDecorationsList.OnDecorationUpdate(); } catch { }
             if (!selectionChanged) return;
@@ -288,22 +344,35 @@ namespace Sapphire
             {
                 // OFNR's own trick: opacity 0 at level start, so the editor still shows the track.
                 Add(ed, Move(0, m, m.Tag, 0, 0, Ease.Linear, "opacity", 0f));
-                Add(ed, Move(host, m, m.Tag, MultitrackLayout.RevealOffset(m.StartBeat), 1, Ease.OutSine, "opacity", 100f));
-                Add(ed, Move(host, m, m.Tag, MultitrackLayout.EndOffset(t, m.StartBeat, hostBpm, m.Bpm), 1, Ease.OutSine, "opacity", 0f));
+                Add(ed, Move(host, m, m.Tag, MultitrackLayout.RevealOffset(m.StartBeat, m.Lead), m.RevealBeats, Ease.OutSine, "opacity", (float)m.Opacity));
+                Add(ed, Move(host, m, m.Tag, MultitrackLayout.EndOffset(t, m.StartBeat, hostBpm, m.Bpm), m.RevealBeats, Ease.OutSine, "opacity", 0f));
             }
             foreach (var k in MultitrackLayout.Planets(t, m.StartBeat, hostBpm, m.Bpm))
             {
                 if (k.Both)
                     Add(ed, Move(host, m, both, k.Offset, 0, Ease.Linear,
-                        "positionOffset", new Vector2((float)k.X, (float)k.Y), "rotationOffset", (float)k.Rotation));
+                        "positionOffset", new Vector2((float)k.X, (float)k.Y) * OffUnit, "rotationOffset", (float)k.Rotation));
                 else
                     Add(ed, Move(host, m, orbit, k.Offset, k.Duration, Ease.Linear, "rotationOffset", (float)k.Rotation));
             }
             if (m.HitTag.Length > 0) CopyHitEvents(ed, host, m, t, hostBpm);
+            HitSound hs;
+            if (m.Hitsound.Length > 0 && Enum.TryParse(m.Hitsound, out hs) && hs != HitSound.None)
+                foreach (double beat in MultitrackLayout.HitBeats(t))
+                {
+                    var s = new LevelEvent(host, LevelEventType.PlaySound);
+                    // A string field: scnGame.ReloadCustomSounds reads it with GetString, and an enum
+                    // there reads as null and throws in Enum.IsDefined, so Play never starts.
+                    s["hitsound"] = hs.ToString();
+                    s["hitsoundVolume"] = m.HitVolume;
+                    s["angleOffset"] = (float)MultitrackLayout.HostOffset(beat, m.StartBeat, hostBpm, m.Bpm);
+                    s["eventTag"] = m.Tag;
+                    Add(ed, s);
+                }
             if (m.FadePassed)
                 for (int i = 0; i < t.Length - 1; i++)
                     Add(ed, Move(host, m, m.Tag + "f" + i, MultitrackLayout.LeaveOffset(t, i, m.StartBeat, hostBpm, m.Bpm),
-                        0.5, Ease.OutSine, "opacity", 0f));
+                        m.FadeBeats, Ease.OutSine, "opacity", 0f));
         }
 
         /* "Trigger on hit": every event tagged m.HitTag is copied onto the host at each fake hit,
@@ -344,7 +413,7 @@ namespace Sapphire
         }
 
         // A MoveDecorations with ONLY the named fields enabled; every other optional field off.
-        private static LevelEvent Move(int floor, MultitrackModel m, string target, double offset, double duration,
+        internal static LevelEvent Move(int floor, MultitrackModel m, string target, double offset, double duration,
                                        Ease ease, params object[] kv)
         {
             var e = new LevelEvent(floor, LevelEventType.MoveDecorations);
@@ -384,6 +453,13 @@ namespace Sapphire
             if (Equals(cur, v)) return;
             e[key] = v;
             changed = true;
+        }
+
+        // The track's tiles and planets, and decorations baked from the swap.
+        internal static bool Own(LevelEvent d, MultitrackModel m)
+        {
+            string tag = Str(d, "tag");
+            return MultitrackLayout.HasToken(tag, m.Tag) || MultitrackLayout.HasToken(tag, MultitrackBake.Marker(m));
         }
 
         private static string Str(LevelEvent e, string key)

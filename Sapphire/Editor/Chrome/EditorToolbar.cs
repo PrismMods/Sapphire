@@ -3482,7 +3482,7 @@ namespace Sapphire
 
         // Returns whether a floor was actually added, so builders can stop instead of silently
         // chaining onto a tile that never appeared.
-        private static bool AppendAbs(scnEditor ed, double abs)
+        internal static bool AppendAbs(scnEditor ed, double abs)
         {
             int before = -1;
             try { before = ed.floors.Count; } catch { }
@@ -3521,7 +3521,7 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("Toolbar: add SetSpeed failed: " + ex.Message); }
         }
 
-        private static void AppendMidspin(scnEditor ed)
+        internal static void AppendMidspin(scnEditor ed)
         {
             ed.CreateFloorWithCharOrAngle(MidspinAngle, '!', false, true);
         }
