@@ -795,6 +795,7 @@ namespace Sapphire
             ["Hitsounds off"] = "히트사운드 끔",
             ["Hitsounds on"] = "히트사운드 켬",
             ["Listen"] = "듣기",
+            ["Minimize"] = "최소화",
             ["Autoplay"] = "자동플레이",
             ["These are the game's own editor settings; changing them here changes them in the game's settings too."] = "게임 자체의 에디터 설정입니다. 여기서 바꾸면 게임 설정에도 그대로 반영됩니다.",
             ["Pauses and resumes autoplay while you play-test in the editor. Its key is on the Keybinds tab."] = "에디터에서 플레이 테스트하는 동안 자동플레이를 일시정지하고 다시 재생합니다. 키는 단축키 탭에 있습니다.",

@@ -83,7 +83,7 @@ play controls stay on screen) and these keys are live
 | `Shift+R` | **Move tile** — prompt beats + X/Y → MoveTrack event on the selected tile. |
 | `Shift+O` | **Hold** — prompt duration → Hold event. |
 | `U` | **Edit** the selected tile's event: one event opens its parameters; several open a numbered list previewing every parameter (pick with `1`–`9` or a click). `Enter` applies and closes, `Esc` closes, `Tab` moves between fields. |
-| `Shift+G` | **Angle pad** — a floating field that appends a whole run of tiles. |
+| `Shift+G` | **Angle pad** — a floating field that appends a whole run of tiles. `▴` in its header folds it to the title bar. |
 | `Shift+K` | Toggle quick chart mode itself (works while the mode is off). |
 | `Shift+F` | **Hz tool** — charting by frequency (see below); works with the mode off too. |
 

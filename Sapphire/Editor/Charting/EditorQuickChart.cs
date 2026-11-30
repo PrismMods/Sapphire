@@ -240,6 +240,10 @@ namespace Sapphire
                 if (edit == null) return;
                 using (new SaveStateScope(edit))
                 {
+                    // Hold is one of the game's solo types: rewrite the tile's own, never stack. A
+                    // midspin tile takes it too (the game adds the turns and draws no hold bar).
+                    var old = FindEvent(edit, seq, ADOFAI.LevelEventType.Hold);
+                    if (old != null) edit.events.Remove(old);
                     var ev = new ADOFAI.LevelEvent(seq, ADOFAI.LevelEventType.Hold);
                     if (!SetNum(ev, "duration", vals[0])) LogKeys("Hold", ev);   // int: rounds
                     Enable(ev, "duration");
@@ -713,6 +717,36 @@ namespace Sapphire
             internal RectTransform RepsRect;    // hover target for the stepper
             internal TextMeshProUGUI Hint;
             internal GameObject Badge;          // "1".."9" overlay, shown only while picking
+            internal bool Minimized;
+            internal float RestoreH;
+            internal readonly List<GameObject> Folded = new List<GameObject>();   // body children hidden by Minimize
+            internal TextMeshProUGUI MinGlyph;
+        }
+
+        /* Minimize folds the pad to its header (drag, buttons and Enter-to-place keep working);
+           only the children that were showing are hidden and brought back, so the hover stepper
+           and pick badge keep their own state. The resize grips fold with the body. */
+        private static void ToggleMinimize(Pad pw)
+        {
+            if (pw?.Root == null) return;
+            var rr = (RectTransform)pw.Root.transform;
+            if (!pw.Minimized)
+            {
+                pw.RestoreH = rr.sizeDelta.y;
+                pw.Folded.Clear();
+                foreach (Transform ch in pw.Root.transform)
+                    if (ch.name != "Header" && ch.gameObject.activeSelf) { ch.gameObject.SetActive(false); pw.Folded.Add(ch.gameObject); }
+                rr.sizeDelta = new Vector2(rr.sizeDelta.x, 28f);
+                pw.Minimized = true;
+            }
+            else
+            {
+                foreach (var go in pw.Folded) if (go != null) go.SetActive(true);
+                pw.Folded.Clear();
+                rr.sizeDelta = new Vector2(rr.sizeDelta.x, Mathf.Max(pw.RestoreH, 150f));
+                pw.Minimized = false;
+            }
+            if (pw.MinGlyph != null) pw.MinGlyph.text = pw.Minimized ? "▾" : "▴";
         }
 
         private const int MaxReps = 999;
@@ -891,7 +925,7 @@ namespace Sapphire
             titleGo.transform.SetParent(header.transform, false);
             var tr = (RectTransform)titleGo.transform;
             tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(pad, 0f); tr.offsetMax = new Vector2(-142f, 0f);
+            tr.offsetMin = new Vector2(pad, 0f); tr.offsetMax = new Vector2(-170f, 0f);
             var title = UIBuilder.Tmp(titleGo, Loc.T("Angle pad"), 12.5f, TextAnchor.MiddleLeft, Theme.Text);
             title.raycastTarget = false;
 
@@ -902,6 +936,8 @@ namespace Sapphire
                is drawn, not typed: the user's fonts have no spiral glyph. */
             // Drawn, not a glyph: "×" already means close on this very header, so clear needs a
             // shape of its own — a bin reads as "empty this" at 24px where a letter would not.
+            MakeGlyphBtn(header, "▴", -146f, 24f, Loc.T("Minimize"), () => ToggleMinimize(pw));
+            pw.MinGlyph = header.transform.GetChild(header.transform.childCount - 1).GetComponentInChildren<TextMeshProUGUI>();
             MakeIconBtn(header, -118f, 24f, Loc.T("Clear"), DrawClearIcon, () =>
             {
                 if (pw.Field != null) pw.Field.text = "";
