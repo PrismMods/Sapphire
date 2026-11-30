@@ -179,6 +179,7 @@
         <Compile Include="Editor\Charting\ShapeLibrary.cs" />
         <Compile Include="Editor\Charting\ShapeStore.cs" />
         <Compile Include="Editor\Events\EditorPresets.cs" />
+        <Compile Include="Editor\Events\StockPresets.cs" />
         <Compile Include="Editor\Events\EditorEventTray.cs" />
         <Compile Include="Editor\Timeline\EditorEasePicker.cs" />
         <Compile Include="Editor\Timeline\EditorBezier.cs" />

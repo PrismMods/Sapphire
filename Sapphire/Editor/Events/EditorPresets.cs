@@ -156,6 +156,21 @@ namespace Sapphire
             SyncTints();
         }
 
+        private static void LoadStock(StockPresets.Stock sp)
+        {
+            List<ADOFAI.LevelEvent> evs = null;
+            try { evs = sp.Build(); }
+            catch (Exception ex) { SapphireLog.Log("Presets: stock " + sp.Name + " failed: " + ex.Message); }
+            if (evs == null || evs.Count == 0) return;
+            EditorToolbar.LoadInspectorBuffer(evs);
+            EditorToolbar.ArmInspector();
+            _loadedIdx = -1;
+            _loadedVersion = EditorToolbar.InspectorVersion;
+            SyncTints();
+            try { scnEditor.instance.ShowNotification(Loc.T("Loaded") + " · " + Loc.T(sp.Name) + " — " + Loc.T("right-click tiles to stamp"), null, 1.6f); }
+            catch { }
+        }
+
         private static void SyncTints()
         {
             for (int i = 0; i < _rowBgs.Count; i++)
@@ -227,6 +242,19 @@ namespace Sapphire
 
             MakeButton(Loc.T("+ Save capture"), pad, y, w, rowH, SaveCurrent);
             y -= rowH + gap;
+
+            // Built-in effects: read-only, rebuilt from code on each click, so a game update that
+            // adds a field just gets its default.
+            y -= gap;
+            MakeLabel(Loc.T("Stock effects"), pad, y, w, 18f);
+            y -= 18f + gap;
+            for (int i = 0; i < StockPresets.All.Length; i++)
+            {
+                var sp = StockPresets.All[i];
+                var go = MakeButton(Loc.T(sp.Name), pad, y, w, rowH, () => LoadStock(sp));
+                UI.HoverTip.Attach(go, Loc.T(sp.Description));
+                y -= rowH + gap;
+            }
             _content.sizeDelta = new Vector2(0f, -y + pad);
             SyncTints();
             ClampScroll();
@@ -356,7 +384,7 @@ namespace Sapphire
             lbl.raycastTarget = false;
         }
 
-        private static void MakeButton(string text, float x, float y, float w, float h, Action onClick)
+        private static GameObject MakeButton(string text, float x, float y, float w, float h, Action onClick)
         {
             var go = new GameObject("Btn", typeof(RectTransform));
             go.transform.SetParent(_content, false);
@@ -379,6 +407,7 @@ namespace Sapphire
             var lbl = UIBuilder.Tmp(lblGo, text, 13f, TextAnchor.MiddleCenter, Theme.Text);
             lbl.raycastTarget = false;
             UI.ClickHandler.Attach(go, onClick);
+            return go;
         }
     }
 }

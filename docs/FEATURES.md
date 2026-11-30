@@ -47,6 +47,12 @@ Other QoL tools:
 - **Filter browser** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable,
   category-organized browser (chip rides the game's event panel).
 - **Event presets** — save named bundles of events (via the Inspector) and stamp them back.
+  **Stock effects** below your own presets are ready-made camera, screen and track effects
+  distilled from charts that build them by hand: zoom kick, kick sway, zoom breathe, elastic tilt
+  settle, wind-up release, freeze-frame tile lock, flash zoom-out drop, impact, section drop, filter
+  kick loop, approach blink + streak, twist reveal and exit trail. A click loads one into the
+  Inspector; right-click tiles to stamp it. Timing rides on each event's angle offset, so an effect
+  keeps its rhythm on any tile; zooms assume the default camera (100%).
 
 ---
 
