@@ -21,6 +21,7 @@ namespace Sapphire
         QcSwirl, QcSetSpeed, QcSpeedDown, QcSpeedUp, QcPause, QcLocate, QcAnglePad, QcMoveTrack, QcHold, QcEdit,
         ToolPrev, ToolSlot, ToolSlotSave, HzTool,
         ExPatterns, ExHideTile, ExPlaceSegment,
+        DeleteTileEvents,
     }
 
     /* Sapphire's rebindable keys.
@@ -77,6 +78,9 @@ namespace Sapphire
             new Def(Bind.ExPatterns,     "Experimental", "Patterns panel",          KeyCode.None, false),
             new Def(Bind.ExHideTile,     "Experimental", "Hide / show tile",        KeyCode.None, false),
             new Def(Bind.ExPlaceSegment, "Experimental", "Place track segment",     KeyCode.None, false),
+
+            // The game binds bare/Ctrl Backspace to deleting tiles; Alt+Backspace is unbound.
+            new Def(Bind.DeleteTileEvents, "Events",   "Delete events on tile",     KeyCode.Backspace, false, true),
         };
 
         // Bumped on every change. Per-frame consumers (the key-hint card) fold this into their
@@ -165,7 +169,12 @@ namespace Sapphire
         private static void Ensure()
         {
             if (_loaded) return;
-            for (int i = 0; i < All.Length; i++) { _key[i] = All[i].Key; _shift[i] = All[i].Shift; _alt[i] = All[i].Alt; }
+            for (int i = 0; i < All.Length; i++)
+            {
+                // Down() indexes by enum value; a def out of enum order silently fires another bind.
+                if ((int)All[i].Id != i) SapphireLog.Log("Keybinds: table out of enum order at " + All[i].Id);
+                _key[i] = All[i].Key; _shift[i] = All[i].Shift; _alt[i] = All[i].Alt;
+            }
             var s = MainClass.Settings;
             // Don't latch on defaults if a tick beats settings loading — retry next call, or a
             // user's saved binds would be invisible for the rest of the session.

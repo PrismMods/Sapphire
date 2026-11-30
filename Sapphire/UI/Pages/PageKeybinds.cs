@@ -55,6 +55,7 @@ namespace Sapphire.UI.Pages
             FixedRow(content, "1-0", s.RemoveToolbarShortcuts
                 ? Loc.T("pick dock event")
                 : Loc.T("Select tool") + " / " + Loc.T("pick dock event"));
+            FixedRow(content, "[ / ]", Loc.T("Previous / next event group"));
             FixedRow(content, "Alt", Loc.T("Hold: free-angle aim"));
             FixedRow(content, "WASD", Loc.T("Pan camera"));
 

@@ -11,18 +11,33 @@ namespace Sapphire.UI
     internal static class ConfirmBox
     {
         private static GameObject _go;
+        private static Action _onYes;
+        private static int _closedFrame = -1;
         private const float CardW = 400f, CardH = 158f, BtnH = 32f, BtnW = 118f, Pad = 16f;
 
         internal static bool IsOpen => _go != null;
 
+        // Open, or closed by a key this frame: Enter/Esc readers ticked after the box must not
+        // also act on the press that answered it (Enter stamps an event, Esc deselects).
+        internal static bool OwnsKeys => _go != null || _closedFrame == Time.frameCount;
+
         internal static void Close()
         {
-            if (_go != null) { UnityEngine.Object.Destroy(_go); _go = null; }
+            if (_go != null) { UnityEngine.Object.Destroy(_go); _go = null; _closedFrame = Time.frameCount; }
+            _onYes = null;
+        }
+
+        private static void Yes()
+        {
+            var a = _onYes;
+            Close();
+            a?.Invoke();
         }
 
         internal static void Ask(string message, string confirmLabel, Action onYes, bool danger = true)
         {
             Close();
+            _onYes = onYes;
             _go = new GameObject("SapphireConfirm", typeof(RectTransform));
             UnityEngine.Object.DontDestroyOnLoad(_go);
             var canvas = _go.AddComponent<Canvas>();
@@ -69,7 +84,7 @@ namespace Sapphire.UI
 
             Button(cr, Loc.T("Cancel"), Pad, -(CardH - Pad - BtnH), BtnW, Close, false);
             Button(cr, confirmLabel, CardW - Pad - BtnW, -(CardH - Pad - BtnH), BtnW,
-                () => { Close(); onYes?.Invoke(); }, danger);
+                Yes, danger);
         }
 
         private static void Button(RectTransform parent, string label, float x, float y, float w,
@@ -97,10 +112,14 @@ namespace Sapphire.UI
             ClickHandler.Attach(go, onClick);
         }
 
-        // The box owns no Tick — it lives and dies with its own canvas, so ESC rides along on it.
+        // The box owns no Tick — it lives and dies with its own canvas, so its keys ride along on it.
         private class EscClose : MonoBehaviour
         {
-            private void Update() { if (Input.GetKeyDown(KeyCode.Escape)) Close(); }
+            private void Update()
+            {
+                if (Input.GetKeyDown(KeyCode.Escape)) Close();
+                else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) Yes();
+            }
         }
     }
 }

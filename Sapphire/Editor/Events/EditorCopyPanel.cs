@@ -226,25 +226,52 @@ namespace Sapphire
         private static void DoCut()
         {
             DoCopy();
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            if (ed == null || !_eventsMaster) return;
+            DoDelete();
+        }
+
+        // The checked-type events on the selected tiles (decorations are not tile events).
+        private static List<ADOFAI.LevelEvent> Checked(scnEditor ed)
+        {
+            var doomed = new List<ADOFAI.LevelEvent>();
+            if (ed == null || !_eventsMaster) return doomed;
             var sel = new HashSet<int>();
             try { foreach (var f in ed.selectedFloors) if (f != null) sel.Add(f.seqID); } catch { }
-            if (sel.Count == 0) return;
+            if (sel.Count == 0) return doomed;
+            try
+            {
+                foreach (var e in ed.events)
+                    if (e != null && sel.Contains(e.floor) && _on.Contains((int)e.eventType)) doomed.Add(e);
+            }
+            catch { }
+            return doomed;
+        }
+
+        private static void DoDelete()
+        {
+            scnEditor ed = null;
+            try { ed = scnEditor.instance; } catch { }
+            var doomed = Checked(ed);
+            if (doomed.Count == 0) return;
             try
             {
                 using (new SaveStateScope(ed))
                 {
-                    var doomed = new List<ADOFAI.LevelEvent>();
-                    foreach (var e in ed.events)
-                        if (e != null && sel.Contains(e.floor) && _on.Contains((int)e.eventType)) doomed.Add(e);
                     foreach (var e in doomed) ed.events.Remove(e);
                     ed.ApplyEventsToFloors();
                     ed.RemakePath(true, true);
                 }
             }
-            catch (Exception ex) { SapphireLog.Log("CopyPanel: cut failed: " + ex.Message); }
+            catch (Exception ex) { SapphireLog.Log("CopyPanel: delete failed: " + ex.Message); }
+        }
+
+        private static void AskDelete()
+        {
+            scnEditor ed = null;
+            try { ed = scnEditor.instance; } catch { }
+            int n = Checked(ed).Count;
+            if (n == 0) return;
+            ConfirmBox.Ask(Loc.T("Delete the checked events on the selected tiles?") + "\n" + n,
+                Loc.T("Delete"), DoDelete);
         }
 
         private static readonly string[] PosKeys = { "position", "positionOffset" };
@@ -383,7 +410,12 @@ namespace Sapphire
                     Cell(Loc.T("Cancel"), Pad + w2 + Gap, y, w2, RowH + 2f,
                         () => { _oneShot = false; }, false);
                 }
-                else Cell(Loc.T("Copy"), (PanelW - copyW) * 0.5f, y, copyW, RowH + 2f, DoCopy, true);
+                else
+                {
+                    Cell(Loc.T("Copy"), PanelW * 0.5f - Gap * 0.5f - copyW, y, copyW, RowH + 2f, DoCopy, true);
+                    Cell(Loc.T("Delete"), PanelW * 0.5f + Gap * 0.5f, y, copyW, RowH + 2f, AskDelete, true)
+                        .color = new Color(0.80f, 0.22f, 0.26f, 0.4f);
+                }
                 y -= RowH + 2f + Pad;
             }
             else

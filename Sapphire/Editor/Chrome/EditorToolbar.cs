@@ -154,7 +154,8 @@ namespace Sapphire
             // play mode must not leak here, or every armed tool dies on returning to edit.
             bool justLeftPlay = _wasPlayMode;
             _wasPlayMode = false;
-            if (Input.GetKeyDown(KeyCode.Escape) && !justLeftPlay)
+            if (Input.GetKeyDown(KeyCode.Escape) && !justLeftPlay
+                && !EditorEventPanel.SwallowsEsc && !UI.ConfirmBox.OwnsKeys)
             {
                 if (_dialogGo != null) CloseDialog();
                 if (_freeAngleTool) DeactivateFreeAngle();
@@ -1744,6 +1745,11 @@ namespace Sapphire
                     ed.SelectFloor(floor, false);
                     ed.AddEventAtSelected((ADOFAI.LevelEventType)_eventTool);
                 }
+                // Select what landed (or the tile's existing one, when the game refused a second).
+                ADOFAI.LevelEvent made = null;
+                foreach (var e in ed.events)
+                    if (e != null && e.floor == floor.seqID && (int)e.eventType == _eventTool) made = e;
+                EditorEventPanel.Focus(made);
             }
             catch (Exception ex) { SapphireLog.Log("Event tool: place failed: " + ex.Message); }
         }

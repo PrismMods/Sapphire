@@ -92,7 +92,7 @@ namespace Sapphire
             /* Enter places from the pads without one being focused — DoPlace hands focus back to
                the tile, so "nothing focused" is the normal state between runs. A focused field
                never reaches here (Typing above), so its own onSubmit still handles Enter. */
-            if (_pads.Count > 0 && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
+            if (_pads.Count > 0 && !ConfirmBox.OwnsKeys && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
             {
                 if (_pads.Count == 1) DoPlace(_pads[0]);
                 else BeginPick();

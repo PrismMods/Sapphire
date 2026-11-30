@@ -54,11 +54,16 @@ namespace Sapphire
             private static bool Prefix() { try { return !EditorEventPanel.OwnsArrows(); } catch { return true; } }
         }
 
-        // Esc that closes the quick editor keeps the tile selected.
+        // Esc that closes the quick editor, the event panel's detail view or a confirm box keeps
+        // the tile selected.
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.DeselectAllEditorAction), "Execute")]
         private static class QuickEditEscPatch
         {
-            private static bool Prefix() { try { return !EditorQuickEdit.SwallowsEsc; } catch { return true; } }
+            private static bool Prefix()
+            {
+                try { return !(EditorQuickEdit.SwallowsEsc || EditorEventPanel.SwallowsEsc || UI.ConfirmBox.OwnsKeys); }
+                catch { return true; }
+            }
         }
 
         [HarmonyPatch(typeof(scnEditor), "Play")]
@@ -259,18 +264,27 @@ namespace Sapphire
         }
 
         // Quick-chart owns [ and ] to halve/double the selected tile's SetSpeed — but only when
-        // that tile HAS a SetSpeed. Suppress the game's event-page nav (ShowPrevious/NextEventPage,
-        // the bare [ / ] binds) for exactly those frames so the two don't both fire.
+        // that tile HAS a SetSpeed — and the event selector owns them to walk its groups. Suppress
+        // the game's event-page nav (ShowPrevious/NextEventPage, the bare [ / ] binds) for those
+        // frames so the two don't both fire.
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.ShowPreviousEventPageEditorAction), "Execute")]
         private static class BracketPrevGuardPatch
         {
-            private static bool Prefix() { try { return !EditorQuickChart.BracketSpeedActive(); } catch { return true; } }
+            private static bool Prefix()
+            {
+                try { return !(EditorQuickChart.BracketSpeedActive() || EditorEventSelector.OwnsBrackets); }
+                catch { return true; }
+            }
         }
 
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.ShowNextEventPageEditorAction), "Execute")]
         private static class BracketNextGuardPatch
         {
-            private static bool Prefix() { try { return !EditorQuickChart.BracketSpeedActive(); } catch { return true; } }
+            private static bool Prefix()
+            {
+                try { return !(EditorQuickChart.BracketSpeedActive() || EditorEventSelector.OwnsBrackets); }
+                catch { return true; }
+            }
         }
 
         // The editor's A shortcut toggles autoplay — while A is a PAN key (no selection),

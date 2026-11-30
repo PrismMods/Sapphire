@@ -787,6 +787,12 @@ namespace Sapphire
             ["error"] = "오류",
             ["field"] = "개 입력란",
             ["fields"] = "개 입력란",
+            ["Back"] = "뒤로",
+            ["Back to the event list"] = "이벤트 목록으로",
+            ["Delete events on tile"] = "타일의 이벤트 삭제",
+            ["Deleted events"] = "이벤트 삭제됨",
+            ["Delete the checked events on the selected tiles?"] = "선택한 타일에서 체크한 이벤트를 삭제할까요?",
+            ["Previous / next event group"] = "이전 / 다음 이벤트 그룹",
         };
 
         // Help topics: whole bodies mapped EN→KO (fallback = English). Kept beside the short

@@ -508,11 +508,35 @@ namespace Sapphire
             EditorFilterPicker.Open(filt, floor);
         }
 
-        // ── keys: digits arm the nth visible event, Enter stamps ────────────
+        // ── keys: digits pick/insert the nth visible event, [ ] change group, Enter stamps ──
+
+        private static int _keysFrame = -10;
+
+        // The Harmony guards stand the game's [ / ] category nav down while these keys are ours.
+        internal static bool OwnsBrackets =>
+            Time.frameCount - _keysFrame <= 1 && !EditorQuickChart.BracketSpeedActive();
 
         private static void TickKeys(scnEditor ed)
         {
-            if (UI.FieldNav.Typing || EditorQuickEdit.Picking) return;
+            _keysFrame = Time.frameCount;
+            if (UI.FieldNav.Typing || EditorQuickEdit.Picking || ConfirmBox.OwnsKeys) return;
+            bool mod = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                    || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)
+                    || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+
+            // [ / ] walk the groups like the game's event pages (Shift = first / last), unless
+            // quick chart is using them on this tile's SetSpeed.
+            bool prev = Input.GetKeyDown(KeyCode.LeftBracket), next = Input.GetKeyDown(KeyCode.RightBracket);
+            if ((prev || next) && !mod && _catIds.Count > 0 && !EditorQuickChart.BracketSpeedActive())
+            {
+                int n = _catIds.Count;
+                _cat = shift ? (prev ? 0 : n - 1) : ((_cat + (next ? 1 : -1)) % n + n) % n;
+                _scroll = 0f;
+                _search = "";
+                if (_searchField != null) _searchField.SetTextWithoutNotify("");
+                _listDirty = true;
+            }
 
             try
             {
@@ -520,16 +544,38 @@ namespace Sapphire
             }
             catch { return; }
 
-            for (int d = 0; d < 9 && d < _visible.Count; d++)
-            {
-                if (!Input.GetKeyDown(KeyCode.Alpha1 + d)) continue;
-                EditorToolbar.SelectEventTool(_visible[d], TypeName(_visible[d]));
-                _listDirty = true;
-                break;
-            }
+            /* Digits follow the game (insert the nth event and select it), with one guard: a
+               digit for an event that isn't the picked one only switches to it — the tile's own
+               event of that type opens in the panel — and the next press inserts. */
+            if (!mod && !shift)
+                for (int d = 0; d < 9 && d < _visible.Count; d++)
+                {
+                    if (!Input.GetKeyDown(KeyCode.Alpha1 + d)) continue;
+                    int t = _visible[d];
+                    if (EditorToolbar.CurrentEventTool != t)
+                    {
+                        EditorToolbar.SelectEventTool(t, TypeName(t));
+                        FocusOnTile(ed, t);
+                    }
+                    else EditorToolbar.StampOnSelectedTile();
+                    _listDirty = true;
+                    break;
+                }
             if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
                 && !ArbitraryAngleInputOpen(ed))
                 EditorToolbar.StampOnSelectedTile();
+        }
+
+        private static void FocusOnTile(scnEditor ed, int type)
+        {
+            try
+            {
+                if (!ed.SelectionIsSingle()) return;
+                int seq = ed.selectedFloors[0].seqID;
+                foreach (var e in ed.events)
+                    if (e != null && e.floor == seq && (int)e.eventType == type) { EditorEventPanel.Focus(e); return; }
+            }
+            catch { }
         }
 
         private static bool ArbitraryAngleInputOpen(scnEditor ed)

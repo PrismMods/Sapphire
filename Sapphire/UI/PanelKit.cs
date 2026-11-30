@@ -1485,9 +1485,22 @@ namespace Sapphire.UI
                     new Vector2(stroke, Mathf.Max(0.1f, foot.y - bodyTop)), 0f);
         }
 
+        /* Trash can (U+1F5D1 is outside the font, like the padlock): lid bar with a handle over an
+           outlined body with two ribs, all in `color` — the event panel draws it red. */
+        internal static void DrawTrash(GameObject cell, Color color)
+        {
+            const float stroke = 1.1f;
+            IconRect(cell, new Vector2(0f, 6.1f), new Vector2(4f, 2.4f), 0.8f, stroke, color);   // handle
+            IconBar(cell, new Vector2(0f, 4.6f), new Vector2(11f, 1.4f), 0f, color);             // lid
+            IconRect(cell, new Vector2(0f, -1.2f), new Vector2(8f, 9f), 1.4f, stroke, color);    // body
+            IconBar(cell, new Vector2(-1.6f, -1.2f), new Vector2(0.9f, 5.2f), 0f, color);         // ribs
+            IconBar(cell, new Vector2(1.6f, -1.2f), new Vector2(0.9f, 5.2f), 0f, color);
+        }
+
         // ── minimal icon primitives (rounded rect, rotated bar, chorded arc) ──
         // stroke 0 = filled; > 0 = outline at that width.
-        private static void IconRect(GameObject parent, Vector2 pos, Vector2 size, float radius, float stroke = 0f)
+        private static void IconRect(GameObject parent, Vector2 pos, Vector2 size, float radius, float stroke = 0f,
+                                     Color? color = null)
         {
             var g = new GameObject("I", typeof(RectTransform));
             g.transform.SetParent(parent.transform, false);
@@ -1502,13 +1515,13 @@ namespace Sapphire.UI
             {
                 gr.color = new Color(0f, 0f, 0f, 0f);
                 gr.BorderWidth = stroke;
-                gr.BorderColor = Theme.Text;
+                gr.BorderColor = color ?? Theme.Text;
             }
-            else gr.color = Theme.Text;
+            else gr.color = color ?? Theme.Text;
             gr.raycastTarget = false;
         }
 
-        private static void IconBar(GameObject parent, Vector2 pos, Vector2 size, float rot)
+        private static void IconBar(GameObject parent, Vector2 pos, Vector2 size, float rot, Color? color = null)
         {
             var g = new GameObject("I", typeof(RectTransform));
             g.transform.SetParent(parent.transform, false);
@@ -1520,7 +1533,7 @@ namespace Sapphire.UI
             rt.localRotation = Quaternion.Euler(0f, 0f, rot);
             var gr = g.AddComponent<RoundedRectGraphic>();
             gr.Radius = Mathf.Min(size.x, size.y) * 0.5f;
-            gr.color = Theme.Text;
+            gr.color = color ?? Theme.Text;
             gr.raycastTarget = false;
         }
 

@@ -71,6 +71,10 @@ namespace Sapphire
         // Last row the user touched — mirrored onto the hidden game panel so ITS hotkeys act on
         // the same event (see SyncGameSelection).
         private static ADOFAI.LevelEvent _gameSel;
+        /* Detail view: a picked event's fields replace the list (Esc back, Up/Down step through
+           the tile's events). Null = the list. */
+        private static ADOFAI.LevelEvent _detail;
+        private static int _escFrame = -1;
         private static bool _userHidden;       // × collapsed the panel to the chip (tile stays selected)
         private static GameObject _chipGo;     // reopen chip while collapsed
         private static TextMeshProUGUI _chipLabel;
@@ -95,6 +99,20 @@ namespace Sapphire
         // Values changed under the panel (a variable edit): redraw so formula fields show them.
         internal static void Refresh() => _sig = 0;
 
+        // Esc that leaves the detail view keeps the tile selected (DeselectAll guard) and leaves
+        // armed tools alone.
+        internal static bool SwallowsEsc =>
+            (_detail != null && Time.frameCount - _shownFrame <= 1) || _escFrame == Time.frameCount;
+
+        // Select one event and open its details (a fresh insert, a number-key switch).
+        internal static void Focus(ADOFAI.LevelEvent evt)
+        {
+            if (evt == null) return;
+            _sel.Clear(); _sel.Add(evt); _anchor = evt; _gameSel = evt;
+            _detail = evt;
+            _sig = 0;
+        }
+
         internal static void Tick()
         {
             var s = MainClass.Settings;
@@ -113,6 +131,11 @@ namespace Sapphire
                 }
                 catch { }
             }
+
+            if (active && Keybinds.Down(Bind.DeleteTileEvents) && !UI.FieldNav.Typing && !ConfirmBox.OwnsKeys
+                && !(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                     || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)))
+                DeleteSelectedTilesEvents(ed);
 
             // Sapphire owns the decoration inspector now (EditorDecoInspector) — a selected
             // decoration must not resurrect the game's panel behind it (SelectDecoration sets
@@ -144,7 +167,7 @@ namespace Sapphire
             if (floorChanged)
             {
                 _floor = floor; SeedExpansion(); _scroll = 0f; _dirty = true; _animList = true;
-                _sel.Clear(); _anchor = null; _gameSel = null;   // selection is per-tile
+                _sel.Clear(); _anchor = null; _gameSel = null; _detail = null;   // selection is per-tile
             }
             if (_sig == 0) _dirty = true;                       // an edit / tab click asked to redraw
             if (--_scanCd <= 0) { _scanCd = 12; _dirty = true; } // ~1/12-frame external-change catch
@@ -182,6 +205,11 @@ namespace Sapphire
             TickMotion();
             K.Show(true);
             _shownFrame = Time.frameCount;
+            if (_detail != null && Input.GetKeyDown(KeyCode.Escape) && !UI.FieldNav.Typing && !ConfirmBox.OwnsKeys)
+            {
+                CloseDetail();
+                _escFrame = Time.frameCount;
+            }
             TickArrows();
             ClampIntoView();
             TickScroll();
@@ -363,6 +391,7 @@ namespace Sapphire
             h = h * 31 + floor;
             foreach (var t in _expandedTypes) h += (t + 1) * 733;   // commutative — set order varies
             foreach (var k in _expandedInst) h += (k + 1) * 977;
+            if (_detail != null) h += 7919L * (System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_detail) + 1L);
             foreach (var e in events)
             {
                 h = h * 31 + (int)e.eventType;
@@ -384,8 +413,8 @@ namespace Sapphire
         private static void SeedSelection(List<ADOFAI.LevelEvent> events)
         {
             var first = events[0];   // events[0] is also the first row: groups keep first-seen order
-            if (events.Count == 1) _expandedTypes.Add((int)first.eventType);
             _sel.Clear(); _sel.Add(first); _anchor = first; _gameSel = first;
+            if (events.Count == 1) _detail = first;
             _cursorKey = _rowAnchorKey = -1L - (int)first.eventType;
         }
 
@@ -478,11 +507,16 @@ namespace Sapphire
             foreach (var t in order) _flat.AddRange(groups[t]);
             _sel.RemoveWhere(e => !_flat.Contains(e));   // deleted/undone events drop out
             if (_gameSel != null && !_flat.Contains(_gameSel)) _gameSel = null;
+            if (_detail != null && !_flat.Contains(_detail)) _detail = null;
 
             float y = -Gap;   // uniform: every row owns Gap above it, including the first
-            y = TopBar(ed, events, y);
-            foreach (var t in order)
-                y = TypeSection(ed, t, groups[t], y);
+            if (_detail != null) y = DetailView(ed, y);
+            else
+            {
+                y = TopBar(ed, events, y);
+                foreach (var t in order)
+                    y = TypeSection(ed, t, groups[t], y);
+            }
             _content.sizeDelta = new Vector2(0f, -y + 6f);
             ClampScroll();
         }
@@ -517,13 +551,13 @@ namespace Sapphire
             head.color = RowTint(list, tExp, 0.4f, single ? 0.06f : 0.11f);
             head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(list);   // into the tray / onto a tile
             var group = list;
-            var delGroup = EventRows.Cell(_content, "×", pw - Pad - DelW, y, DelW, RowH, () =>
+            var delGroup = EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () =>
             {
                 if (single) { DeleteEvent(ed, group[0]); return; }
                 // Deleting a whole group is the one destructive action here that isn't one row.
                 ConfirmBox.Ask(Loc.T("Delete this event group?") + "\n" + EventTitle(group[0]) + " · " + group.Count,
                     Loc.T("Delete"), () => DeleteEvents(ed, group));
-            }, true);
+            });
             UI.HoverTip.Attach(delGroup.gameObject, Loc.T(single ? "Delete event" : "Delete all events in this group"));
             y -= RowH + Gap;
             if (!tExp) return y;
@@ -552,7 +586,7 @@ namespace Sapphire
                 sub.color = _sel.Contains(evt) ? SelTint
                     : iExp ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.25f)
                            : new Color(1f, 1f, 1f, 0.04f);
-                UI.HoverTip.Attach(EventRows.Cell(_content, "×", pw - Pad - DelW, y, DelW, RowH, () => DeleteEvent(ed, evt), true).gameObject,
+                UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () => DeleteEvent(ed, evt)).gameObject,
                     Loc.T("Delete event"));
                 y -= RowH + Gap;
                 if (iExp) y = InstanceBody(ed, evt, y);
@@ -649,6 +683,7 @@ namespace Sapphire
             foreach (var e in rowEvents) _sel.Add(e);
             _anchor = rowEvents[rowEvents.Count - 1];
             _gameSel = rowEvents[0];   // hand the game's hotkeys the row's first event
+            _detail = rowEvents[0];
             _sig = 0;
         }
 
@@ -660,7 +695,7 @@ namespace Sapphire
         // Also read by the Harmony guards that stand the game's own Up/Down actions down.
         internal static bool OwnsArrows()
         {
-            if (Time.frameCount - _shownFrame > 1 || _rows.Count == 0 || UI.FieldNav.Typing) return false;
+            if (Time.frameCount - _shownFrame > 1 || (_rows.Count == 0 && _detail == null) || UI.FieldNav.Typing) return false;
             if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
                 || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)
                 || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) return false;
@@ -672,6 +707,13 @@ namespace Sapphire
         {
             bool up = Input.GetKeyDown(KeyCode.UpArrow), down = Input.GetKeyDown(KeyCode.DownArrow);
             if ((!up && !down) || !OwnsArrows()) return;
+            if (_detail != null)
+            {
+                int at = _flat.IndexOf(_detail);
+                int to = Mathf.Clamp(at + (down ? 1 : -1), 0, _flat.Count - 1);
+                if (at >= 0 && to != at) { Focus(_flat[to]); _scroll = 0f; }
+                return;
+            }
             int cur = _rowKeys.IndexOf(_cursorKey);
             int next = cur < 0 ? 0 : Mathf.Clamp(cur + (down ? 1 : -1), 0, _rows.Count - 1);
             if (next == cur) return;
@@ -732,6 +774,59 @@ namespace Sapphire
             }
             _sig = 0;
             return true;
+        }
+
+        private static void CloseDetail()
+        {
+            var d = _detail;
+            _detail = null;
+            if (d != null) { _cursorKey = _rowAnchorKey = KeyOf(d); _revealCursor = true; }
+            _scroll = 0f;
+            _sig = 0;
+        }
+
+        // The list row that holds this event: its group header when alone, else its instance row.
+        private static long KeyOf(ADOFAI.LevelEvent evt)
+        {
+            int t = (int)evt.eventType, idx = 0, n = 0;
+            foreach (var e in _flat)
+            {
+                if ((int)e.eventType != t) continue;
+                if (ReferenceEquals(e, evt)) idx = n;
+                n++;
+            }
+            return n <= 1 ? -1L - t : t * 1000L + idx;
+        }
+
+        private static float DetailView(scnEditor ed, float y)
+        {
+            var evt = _detail;
+            float pw = _size.x, w = pw - Pad * 2f;
+            const float backW = 64f, stepW = 26f;
+            int at = _flat.IndexOf(evt);
+            UI.HoverTip.Attach(EventRows.Cell(_content, "‹ " + Loc.T("Back"), Pad, y, backW, RowH, CloseDetail, true).gameObject,
+                Loc.T("Back to the event list") + " (Esc)");
+            EventRows.Cell(_content, "▲", Pad + backW + Gap, y, stepW, RowH,
+                () => { if (at > 0) Focus(_flat[at - 1]); }, at > 0);
+            EventRows.Cell(_content, "▼", Pad + backW + Gap + stepW + Gap, y, stepW, RowH,
+                () => { if (at < _flat.Count - 1) Focus(_flat[at + 1]); }, at < _flat.Count - 1);
+            float tx = Pad + backW + stepW * 2f + Gap * 3f;
+            EventRows.Label(_content, (at + 1) + " / " + _flat.Count, tx, y, pw - Pad - DelW - ActGap - tx, RowH, Theme.TextMuted);
+            UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () =>
+            {
+                // Stay in the detail view on a neighbour, so deleting down a tile is one key-free walk.
+                var next = at + 1 < _flat.Count ? _flat[at + 1] : at - 1 >= 0 ? _flat[at - 1] : null;
+                DeleteEvent(ed, evt);
+                if (next != null) Focus(next);
+            }).gameObject, Loc.T("Delete event"));
+            y -= RowH + Gap;
+
+            var head = HeaderCell(EventTitle(evt) + TagSuffix(evt), Preview(evt), Pad, y, w, true,
+                EditorEventSelector.TypeIcon((int)evt.eventType), () => { }, CloseDetail);
+            head.color = SelTint;
+            head.gameObject.AddComponent<EventDragSource>().Events = () => new List<ADOFAI.LevelEvent> { evt };
+            y -= RowH + Gap;
+            return InstanceBody(ed, evt, y);
         }
 
         /* Tile-wide actions + the batch bar for the current selection. Delete-all is always
@@ -980,6 +1075,20 @@ namespace Sapphire
             _expandedInst.Clear(); // instance indices shifted; keep the type nodes open
             _sel.Remove(evt);
             _sig = 0;
+        }
+
+        // Alt+Backspace: every event on the selected tile(s), the tiles themselves stay.
+        private static void DeleteSelectedTilesEvents(scnEditor ed)
+        {
+            var seqs = new HashSet<int>();
+            try { foreach (var f in ed.selectedFloors) if (f != null) seqs.Add(f.seqID); } catch { }
+            if (seqs.Count == 0) return;
+            var list = new List<ADOFAI.LevelEvent>();
+            try { foreach (var e in ed.events) if (e != null && seqs.Contains(e.floor)) list.Add(e); } catch { }
+            if (list.Count == 0) return;
+            DeleteEvents(ed, list);
+            _detail = null;
+            try { ed.ShowNotification(Loc.T("Deleted events") + " · " + list.Count, null, 1.25f); } catch { }
         }
 
         // Batch delete (selection or whole tile): one SaveStateScope, one path remake — deleting

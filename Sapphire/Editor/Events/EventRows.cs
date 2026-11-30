@@ -610,6 +610,14 @@ namespace Sapphire
             return bg;
         }
 
+        // A delete button: red trash can in place of a "×" label.
+        internal static RoundedRectGraphic TrashCell(RectTransform content, float x, float y, float w, float h, Action onClick)
+        {
+            var bg = Cell(content, "", x, y, w, h, onClick, true);
+            PanelKit.DrawTrash(bg.gameObject, Theme.DangerText);
+            return bg;
+        }
+
         internal static TMP_InputField InputRow(RectTransform content, float x, float y, float w, string value, Action<string> commit,
                                                 int lines = 1)
         {

@@ -38,6 +38,10 @@ An Adobe-style toolbar replaces the event palette. Digit keys
 Other QoL tools:
 
 - **Selective copy + mirror** panel (multi-select, top-right) — copy multiple tiles, mirror geometry.
+  Its `Delete` button removes the checked event types from every selected tile in one undo step.
+- **Event panel** — clicking an event opens its settings in a view of their own: `Esc` (or `‹ Back`)
+  returns to the list, `↑` / `↓` step through the tile's events while no text field has the keyboard.
+  `Alt+Backspace` deletes every event on the selected tile(s) and keeps the tiles.
 - **Filter browser** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable,
   category-organized browser (chip rides the game's event panel).
 - **Event presets** — save named bundles of events (via the Inspector) and stamp them back.
@@ -580,7 +584,9 @@ Everything below writes ordinary game events, one undo per write.
 |---|---|---|
 | `Ctrl+E` | anywhere | Open settings |
 | `digits` | no tool/selection | Pick toolbar tool |
-| `digits` | tile selected | Pick nth event of the dock category; `Enter` stamps |
+| `digits` | tile selected | Nth event of the dock category: switches to it if it isn't the picked one, else inserts it; `Enter` stamps |
+| `[` / `]` | tile selected | Previous / next event category (`Shift` = first / last) |
+| `Alt+Backspace` | tile selected | Delete every event on the selected tile(s) |
 | `,` / `.` | editor | Previous tool / saved slot (`Shift+.` saves slot) |
 | `Shift+K` | editor | Toggle Quick chart mode (the toolbar `Q` cell does the same) |
 | `Shift+F` | editor | Toggle the Hz tool |
