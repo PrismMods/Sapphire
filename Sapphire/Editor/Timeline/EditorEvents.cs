@@ -521,20 +521,20 @@ namespace Sapphire
                     // Always up while editing (open game panels included) and play-testing
                     // (the playhead follows the run); only the fold arrow hides it (ESC kept
                     // colliding with the game's own ESC behaviors — dropped July 11).
-                    // Quick-chart mode hides the whole strip for a clean charting screen.
+                    // Quick-chart mode hides the strip for a clean charting screen; the mode
+                    // chips stay, and the game's play controls come back (below).
                     bool qc = s.FeatQuickChart;
                     wantTl = (inEditor || playing) && s.EditorTimeline && !_tlUserHidden && !qc;
                     wantFold = (inEditor || playing) && s.EditorTimeline && !qc;
-                    wantModes = wantFold;
+                    wantModes = (inEditor || playing) && s.EditorTimeline;
                 }
             }
             catch { }
-            // The GAME's own play/rewind cluster is redundant while Sapphire owns the transport
-            // (FeatTimeline), and must ALSO stay hidden in quick-chart mode (clean charting screen)
-            // even though the Sapphire strip is gone. Decoupled from the strip's visibility so it
-            // never reappears when the strip hides; un-fades when the suite is off / editor left.
+            // The GAME's own play/rewind cluster is redundant only while Sapphire's transport is
+            // actually on screen: with the strip folded or in quick-chart mode it is the only
+            // play control left, so it comes back.
             bool fadeGamePlay = ed != null && s != null && MainClass.EditorSuiteOn
-                && (s.EditorTransport || s.FeatQuickChart);
+                && s.EditorTransport && wantTl;
             FadePlayCluster(fadeGamePlay ? ed : null, fadeGamePlay);
             // Outside the master gate: the arrow has its OWN canvas, so it must be told to
             // hide when the suite is switched off — it used to linger.

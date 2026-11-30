@@ -3503,6 +3503,15 @@ namespace Sapphire
         {
             try
             {
+                // One SetSpeed per tile: fold into the tile's existing one. Stacked SetSpeeds
+                // apply in order, so ×multiplier after it keeps the timing identical.
+                var old = ed.events.Find(e => e != null && e.floor == floorSeq && e.eventType == ADOFAI.LevelEventType.SetSpeed);
+                if (old != null)
+                {
+                    string key = old["speedType"] is SpeedType st && st == SpeedType.Bpm ? "beatsPerMinute" : "bpmMultiplier";
+                    old[key] = (float)(Convert.ToDouble(old[key]) * multiplier);
+                    return;
+                }
                 var ev = new ADOFAI.LevelEvent(floorSeq, ADOFAI.LevelEventType.SetSpeed);
                 ev["speedType"] = SpeedType.Multiplier;
                 ev["bpmMultiplier"] = (float)multiplier;

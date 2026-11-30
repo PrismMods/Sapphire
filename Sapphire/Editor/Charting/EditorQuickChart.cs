@@ -343,7 +343,10 @@ namespace Sapphire
                 if (edit == null) return;
                 using (new SaveStateScope(edit))
                 {
-                    var ev = new ADOFAI.LevelEvent(seq, ADOFAI.LevelEventType.SetSpeed);
+                    // One SetSpeed per tile: rewrite the tile's own instead of stacking a second.
+                    var ev = FindEvent(edit, seq, ADOFAI.LevelEventType.SetSpeed);
+                    if (ev != null) edit.events.Remove(ev);
+                    ev = new ADOFAI.LevelEvent(seq, ADOFAI.LevelEventType.SetSpeed);
                     if (isBpm) { ev["speedType"] = SpeedType.Bpm; if (!SetNum(ev, "beatsPerMinute", v)) LogKeys("SetSpeed", ev); Enable(ev, "beatsPerMinute"); }
                     else { ev["speedType"] = SpeedType.Multiplier; if (!SetNum(ev, "bpmMultiplier", v)) LogKeys("SetSpeed", ev); Enable(ev, "bpmMultiplier"); }
                     edit.events.Add(ev);

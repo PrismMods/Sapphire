@@ -42,6 +42,8 @@ Other QoL tools:
 - **Event panel** — clicking an event opens its settings in a view of their own: `Esc` (or `‹ Back`)
   returns to the list, `↑` / `↓` step through the tile's events while no text field has the keyboard.
   `Alt+Backspace` deletes every event on the selected tile(s) and keeps the tiles.
+- **One SetSpeed per tile** — adding a second one selects the existing one instead, a paste keeps
+  the pasted one, and Sapphire's tools fold their speed change into the tile's own.
 - **Filter browser** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable,
   category-organized browser (chip rides the game's event panel).
 - **Event presets** — save named bundles of events (via the Inspector) and stamp them back.
@@ -67,7 +69,8 @@ zoom, transport controls, and a mode cluster.
 
 ## Quick chart mode (`Q`)
 
-A fast, tool-less charting mode. While on, the timeline hides and these keys are live
+A fast, tool-less charting mode. While on, the timeline hides (the mode chips and the game's own
+play controls stay on screen) and these keys are live
 (gated to the editor, not typing). **Every key below is rebindable** — settings ▸ Keybinds:
 
 | Key | Action |

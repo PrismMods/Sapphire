@@ -287,6 +287,58 @@ namespace Sapphire
             }
         }
 
+        /* SetSpeed is not in EditorConstants.soloTypes, so the game stacks them and two on one
+           tile silently compound. Keep one per tile: adding another selects the existing one,
+           and a paste keeps the pasted one. */
+        [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.AddEventAtSelected))]
+        private static class OneSetSpeedAddPatch
+        {
+            private static bool Prefix(scnEditor __instance, ADOFAI.LevelEventType eventType)
+            {
+                try
+                {
+                    if (eventType != ADOFAI.LevelEventType.SetSpeed || !__instance.SelectionIsSingle()) return true;
+                    if (__instance.GetSelectedFloorEvents(eventType).Count == 0) return true;
+                    __instance.levelEventsPanel.ShowPanel(eventType, 0);
+                    return false;
+                }
+                catch { return true; }
+            }
+        }
+
+        [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.PasteEvents))]
+        private static class OneSetSpeedPastePatch
+        {
+            private static void Prefix(scnEditor __instance, out HashSet<ADOFAI.LevelEvent> __state)
+            {
+                __state = new HashSet<ADOFAI.LevelEvent>();
+                try
+                {
+                    foreach (var e in __instance.events)
+                        if (e != null && e.eventType == ADOFAI.LevelEventType.SetSpeed) __state.Add(e);
+                }
+                catch { }
+            }
+
+            // Only tiles the paste wrote to: an old level's existing stacks are left as they are.
+            private static void Postfix(scnEditor __instance, HashSet<ADOFAI.LevelEvent> __state)
+            {
+                try
+                {
+                    var pasted = new HashSet<int>();
+                    foreach (var e in __instance.events)
+                        if (e != null && e.eventType == ADOFAI.LevelEventType.SetSpeed && !__state.Contains(e)) pasted.Add(e.floor);
+                    if (pasted.Count == 0) return;
+                    var drop = new List<ADOFAI.LevelEvent>();
+                    foreach (var e in __state) if (pasted.Contains(e.floor)) drop.Add(e);
+                    if (drop.Count == 0) return;
+                    foreach (var e in drop) __instance.events.Remove(e);
+                    __instance.ApplyEventsToFloors();
+                }
+                catch (Exception ex) { SapphireLog.Log("OneSetSpeedPaste: " + ex.Message); }
+            }
+        }
+
         // The editor's A shortcut toggles autoplay — while A is a PAN key (no selection),
         // swallow the toggle entirely (its lambda fires on key-repeat, so post-hoc restores lose).
         /* A playtest is for LISTENING, not charting: the editor keeps its tile verbs live while
