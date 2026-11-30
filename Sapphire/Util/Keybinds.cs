@@ -22,6 +22,7 @@ namespace Sapphire
         ToolPrev, ToolSlot, ToolSlotSave, HzTool,
         ExPatterns, ExHideTile, ExPlaceSegment,
         DeleteTileEvents, HitsoundToggle,
+        ChartHelper,
     }
 
     /* Sapphire's rebindable keys.
@@ -83,6 +84,10 @@ namespace Sapphire
             new Def(Bind.DeleteTileEvents, "Events",   "Delete events on tile",     KeyCode.Backspace, false, true),
             // Alt+letter is free except Alt+A/B/F/N.
             new Def(Bind.HitsoundToggle, "Playback",   "Hitsounds on/off",          KeyCode.H, false, true),
+
+            // Appended last: Down() indexes by enum value, so the enum and this table share order.
+            // U is not a tile key and the game binds only Ctrl+U, so Shift+U is clear.
+            new Def(Bind.ChartHelper,    "Tools",        "Chart helper",            KeyCode.U, true),
         };
 
         // Bumped on every change. Per-frame consumers (the key-hint card) fold this into their

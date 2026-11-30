@@ -156,6 +156,7 @@
         <Compile Include="Util\PanelLayout.cs" />
         <Compile Include="Util\Tweaks.cs" />
         <Compile Include="Util\AudioAnalysis.cs" />
+        <Compile Include="Util\AudioOnsets.cs" />
         <Compile Include="Util\OffsetSuggest.cs" />
         <Compile Include="Util\ExprEval.cs" />
         <Compile Include="Util\SemVer.cs" />
@@ -211,6 +212,7 @@
         <Compile Include="Editor\Level\EditorScript.cs" />
         <Compile Include="Editor\Level\EditorDecoMenu.cs" />
         <Compile Include="Editor\Level\EditorChartAnalysis.cs" />
+        <Compile Include="Editor\Level\EditorChartHelper.cs" />
         <Compile Include="Editor\Level\EditorVisualizer.cs" />
         <Compile Include="Editor\Level\EditorDecoInspector.cs" />
         <Compile Include="Editor\Level\DecoPreview.cs" />

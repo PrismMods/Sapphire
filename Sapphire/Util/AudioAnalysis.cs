@@ -4,20 +4,20 @@ using UnityEngine.Networking;
 
 namespace Sapphire
 {
-    /* Sample-level reads of the loaded song: a peak envelope for the timeline's waveform and a
-       first-onset time for the offset suggestion.
-
-       Both come from ONE chunked pass. A three-minute stereo track is ~16M floats; pulling that
-       into a single array to look at it would cost 64 MB, so the pass reads a second at a time
-       and folds each chunk into fixed-size buckets. The result is cached per clip — the analysis
-       is idempotent and nothing about a loaded clip changes underneath it.
+    /* Sample-level reads of the loaded song: a peak envelope for the timeline's waveform, a
+       first-onset time for the offset suggestion, every onset in the song (AudioOnsets), the
+       global tempo and the tempo curve.
 
        The conductor's own clip is usually NOT readable: AudioManager loads level songs through
        UnityWebRequestMultimedia with streamAudio set, and a streaming clip returns false from
        GetData no matter what. So the samples come from our own decode of the song FILE, loaded
        once per level with streamAudio off, and the conductor's clip is only used when it happens
-       to be readable. That decode is a coroutine, which is why callers get a Status rather than
-       a blocking answer. */
+       to be readable. The decoded clip is kept, so a re-analysis skips the decode.
+
+       Two halves. GetData is main-thread only, so a coroutine copies the samples out a few ms
+       per frame, folding the waveform buckets and the 10 ms envelope as it goes and keeping one
+       decimated mono copy. Everything after that — flux, onsets, tempo, curve — is plain math
+       and runs on a worker thread; Get() polls for it. Nothing in the analysis blocks a frame. */
     internal static class AudioAnalysis
     {
         internal const int Buckets = 2048;      // envelope resolution across the whole song
@@ -28,10 +28,13 @@ namespace Sapphire
             internal float Length;              // seconds
             internal float[] Peak;              // Buckets, 0..1
             internal float[] Rms;               // Buckets, 0..1
-            internal float[] Env;               // short-window RMS over the analysed head
+            internal float[] Env;               // 10 ms RMS over the whole song
             internal float Hop;                 // seconds per Env frame
+            internal float[] Flux;              // LogFlux(Env), computed once
+            internal Onset[] Onsets;            // every onset, by time (AudioOnsets)
             internal float Onset = -1f;         // seconds; <0 = not found
-            internal float Tempo = -1f;         // BPM; <0 = not computed yet
+            internal float Tempo = -1f;         // BPM, sharpened and band-folded; <0 = none
+            internal float TempoRough;          // the whole-song sweep, before Sharpen/ToBand
             internal float TempoConf;           // 0..1 phase concentration at Tempo
             internal float[] Curve;             // local BPM per CurveStep seconds; 0 = no reading
             internal float[] CurveConf;         // concentration behind each Curve point
@@ -113,15 +116,12 @@ namespace Sapphire
         internal static void Recurve()
         {
             var res = _cache;
-            if (res == null || res.Env == null || res.Hop <= 0f) return;
+            if (res == null || res.Flux == null || res.Hop <= 0f) return;
             if (res.CurveRunning) return;
             if (res.EmitKey != EmitKeyNow()) res.Emit = null;   // geometry moved: rebuild it
             res.Curve = null;
             res.Sharpened = false;
-            var runner = MainClass.Runner;
-            if (runner == null) return;
-            res.CurveRunning = true;
-            runner.StartCoroutine(CurveJob(res));
+            StartCurve(res);
         }
 
         // True when a curve exists and the tunables have moved away from what produced it.
@@ -150,8 +150,15 @@ namespace Sapphire
         internal static void Request()
         {
             Requested = true;
-            _cache = null; _decoded = null; _wantKey = null;
-            Status = State.Idle; StatusNote = null;
+            Reset();
+        }
+
+        // Drops the result, never the decoded clip: Begin() reuses that when it is the same file.
+        private static void Reset()
+        {
+            _job++;
+            _cache = null; _wantKey = null; _pendingCurve = null;
+            Status = State.Idle; StatusNote = null; _progress = 0f; _analysing = false;
         }
 
         /* Tunables, surfaced in the Audio window rather than buried here. The defaults are what
@@ -159,7 +166,7 @@ namespace Sapphire
            to turn a knob instead of filing a bug. */
         internal static float CurveWindowSec = 8f, CurveStepSec = 3f;
         internal static float CurveLambda = 12f;     // transition cost per unit |log ratio|
-        internal static float CurveOctCost = 36f;    // surcharge beyond the knee — see CurveJob
+        internal static float CurveOctCost = 36f;    // surcharge beyond the knee — see RunCurve
         internal static int CurveBins = 448;   // 448 over 60-480 keeps the 0.47% grid step
         // The mean every song's emission matrix is scaled to — the typical raw concentration,
         // so the lambda above keeps the units it was tuned in.
@@ -174,16 +181,34 @@ namespace Sapphire
         internal enum State { Idle, Loading, Ready, Failed }
         internal static State Status { get; private set; }
         internal static string StatusNote { get; private set; }
+        internal static float Progress { get { return _progress; } }   // 0..1 while Loading
 
         private static Result _cache;
         private static string _wantKey;      // level path + song name the cache belongs to
         private static AudioClip _decoded;   // our own non-streaming copy, kept for the preview
+        private static string _decodedKey;   // Stamp() of the file _decoded came from
+        private static volatile int _job;    // bumped by every reset; a stale worker's answer is dropped
+        private static volatile float _progress;
+        private static volatile bool _analysing;   // past the decode, into samples and math
+        private static volatile CurveRun _pendingCurve;   // a finished worker's answer, until Poll takes it
 
         /* AudioClip.GetData has both a float[] and a Span<float> overload in this Unity, and the
            Mono compiler binds the Span one — against a Span that mscorlib here does not define.
-           Pin the array overload by reflection instead; it is one call per second of audio. */
-        private static readonly System.Reflection.MethodInfo GetDataArray =
-            typeof(AudioClip).GetMethod("GetData", new[] { typeof(float[]), typeof(int) });
+           Pin the array overload by reflection, once, as an open delegate: a MethodInfo.Invoke per
+           chunk boxed its arguments every call. */
+        private static readonly System.Func<AudioClip, float[], int, bool> GetDataArray = BindGetData();
+
+        private static System.Func<AudioClip, float[], int, bool> BindGetData()
+        {
+            try
+            {
+                var m = typeof(AudioClip).GetMethod("GetData", new[] { typeof(float[]), typeof(int) });
+                if (m == null) return null;
+                return (System.Func<AudioClip, float[], int, bool>)System.Delegate.CreateDelegate(
+                    typeof(System.Func<AudioClip, float[], int, bool>), m, false);
+            }
+            catch { return null; }
+        }
 
         // The decoded copy only. Playback needs a clip we own: the conductor's is streaming and
         // already in use by the game's own source.
@@ -199,8 +224,8 @@ namespace Sapphire
             bool dead;
             try { dead = _decoded.loadState != AudioDataLoadState.Loaded; } catch { dead = true; }
             if (!dead) return _decoded;
-            _decoded = null; _cache = null; _wantKey = null;
-            Status = State.Idle; StatusNote = null;
+            _decoded = null; _decodedKey = null;
+            Reset();
             return null;
         }
 
@@ -246,8 +271,8 @@ namespace Sapphire
             return AudioType.OGGVORBIS;
         }
 
-        /* null until the answer exists — Status says whether that is "still decoding" or "gave
-           up". Callers poll; nothing here blocks the frame on a file read. */
+        /* null until the answer exists — Status says whether that is "still working" or "gave
+           up". Callers poll; this is also where a finished worker's answer is taken in. */
         internal static Result Get(bool force = false)
         {
             string key = SongPath() ?? "";
@@ -257,55 +282,110 @@ namespace Sapphire
                that clip (the preview player, most visibly) was left pointing at nothing. An empty
                key means "ask again later", never "new song". */
             if (!Requested) return null;          // nothing happens until the charter asks
+            Poll();
             if (key.Length == 0 && _cache != null) return _cache;
             if (force || (key.Length > 0 && key != _wantKey))
             {
+                Reset();
                 _wantKey = key;
-                _cache = null;
-                _decoded = null;
-                Status = State.Idle;
-                StatusNote = null;
+                if (force) { _decoded = null; _decodedKey = null; }
             }
             if (_cache != null) return _cache;
-            if (Status == State.Loading || Status == State.Failed) return null;
-
-            /* Fast path: if the conductor's clip happens to be readable, no decode is needed —
-               and it is then playable too, so record it as the preview's clip. Leaving _decoded
-               null here left the play button permanently dead on any level where this path hit,
-               since PlayableClip had nothing to hand back. */
-            var clip = Clip();
-            if (clip != null && clip.loadState == AudioDataLoadState.Loaded)
+            if (Status == State.Loading)
             {
-                var r = Analyse(clip);
-                if (r != null) { _decoded = clip; _cache = r; Status = State.Ready; return r; }
+                if (_analysing) StatusNote = Loc.T("Analysing…") + " " + Mathf.RoundToInt(_progress * 100f) + "%";
+                return null;
             }
-            BeginDecode();
+            if (Status == State.Failed) return null;
+            Begin();
             return null;
         }
 
         internal static void Invalidate()
         {
-            _cache = null; _decoded = null; _wantKey = null;
-            Status = State.Idle; StatusNote = null;
+            _decoded = null; _decodedKey = null;
+            Reset();
+        }
+
+        // Main thread: apply whatever a worker has finished, if it still belongs to this request.
+        private static void Poll()
+        {
+            var run = _pendingCurve;
+            if (run == null) return;
+            _pendingCurve = null;
+            if (run.Job != _job) return;
+            if (run.Failed)
+            {
+                run.Res.CurveRunning = false;
+                if (run.Fresh) Fail(Loc.T("Analysis failed."));
+                return;
+            }
+            ApplyCurve(run);
+            if (run.Fresh)
+            {
+                _cache = run.Res;
+                Status = State.Ready; StatusNote = null; _analysing = false; _progress = 1f;
+            }
+        }
+
+        private static void Fail(string note)
+        {
+            Status = State.Failed; StatusNote = note; _analysing = false;
+        }
+
+        // Identifies a song file's CONTENT, so re-analysis reuses the decode only for the same bytes.
+        private static string Stamp(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            try
+            {
+                var fi = new System.IO.FileInfo(path);
+                return path + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
+            }
+            catch { return path; }
+        }
+
+        private static void Begin()
+        {
+            var runner = MainClass.Runner;
+            if (runner == null) { Fail(Loc.T("Song samples unavailable.")); return; }
+            Status = State.Loading; StatusNote = Loc.T("Reading the song…"); _progress = 0f;
+
+            // Not PlayableClip(): its reset on a dead clip would cancel this very request.
+            var dec = _decoded;
+            bool live = false;
+            if (dec != null) { try { live = dec.loadState == AudioDataLoadState.Loaded; } catch { } }
+            if (live && _decodedKey != null && _decodedKey == Stamp(SongPath()))
+            {
+                runner.StartCoroutine(Read(dec, _job, false));
+                return;
+            }
+            _decoded = null; _decodedKey = null;
+            /* Fast path: if the conductor's clip happens to be readable, no decode is needed —
+               and it is then playable too, so Read records it as the preview's clip. Leaving
+               _decoded null here left the play button permanently dead on any level where this
+               path hit, since PlayableClip had nothing to hand back. */
+            var clip = Clip();
+            if (clip != null && clip.loadState == AudioDataLoadState.Loaded)
+            {
+                runner.StartCoroutine(Read(clip, _job, true));
+                return;
+            }
+            BeginDecode();
         }
 
         private static void BeginDecode()
         {
             string path = SongPath();
-            if (path == null)
-            {
-                Status = State.Failed;
-                StatusNote = Loc.T("Song file not found.");
-                return;
-            }
+            if (path == null) { Fail(Loc.T("Song file not found.")); return; }
             var runner = MainClass.Runner;
-            if (runner == null) { Status = State.Failed; StatusNote = Loc.T("Song samples unavailable."); return; }
+            if (runner == null) { Fail(Loc.T("Song samples unavailable.")); return; }
             Status = State.Loading;
             StatusNote = Loc.T("Reading the song…");
-            runner.StartCoroutine(Decode(path));
+            runner.StartCoroutine(Decode(path, _job));
         }
 
-        private static IEnumerator Decode(string path)
+        private static IEnumerator Decode(string path, int job)
         {
             string uri = new System.Uri(path).AbsoluteUri;
             using (var req = UnityWebRequestMultimedia.GetAudioClip(uri, TypeOf(path)))
@@ -313,63 +393,73 @@ namespace Sapphire
                 var dh = req.downloadHandler as DownloadHandlerAudioClip;
                 if (dh != null) dh.streamAudio = false;   // the whole point: streaming clips cannot be read
                 yield return req.SendWebRequest();
+                if (job != _job) yield break;
                 AudioClip clip = null;
                 try { if (!req.isNetworkError && !req.isHttpError) clip = DownloadHandlerAudioClip.GetContent(req); }
                 catch { clip = null; }
-                if (clip == null)
-                {
-                    Status = State.Failed;
-                    StatusNote = Loc.T("Could not decode the song.");
-                    yield break;
-                }
+                if (clip == null) { Fail(Loc.T("Could not decode the song.")); yield break; }
                 // Loading can still be in flight when GetContent returns.
                 while (clip.loadState == AudioDataLoadState.Loading) yield return null;
+                if (job != _job) yield break;
                 _decoded = clip;
-                var res = Analyse(clip);
-                if (res == null)
-                {
-                    Status = State.Failed;
-                    StatusNote = Loc.T("Song samples unavailable.");
-                    yield break;
-                }
-                _cache = res;
-                Status = State.Ready;
-                StatusNote = null;
+                _decodedKey = Stamp(path);
             }
+            yield return Read(_decoded, job, false);
         }
 
-        private static Result Analyse(AudioClip clip)
+        /* Main thread, because GetData is: copy the samples out a ~4 ms slice per frame, folding
+           the waveform buckets and the 10 ms envelope on the way and keeping one mono copy for
+           the worker, decimated as AudioOnsets would decimate it anyway.
+
+           ponytail: the mono copy is the whole song in memory — ~22k floats a second, so 5 MB a
+           minute, ~50 MB for a ten-minute track while the worker runs. Streaming it into the
+           worker in blocks would cap that, at the price of an overlap-aware onset pass. */
+        private static IEnumerator Read(AudioClip clip, int job, bool fastPath)
         {
+            if (clip == null) { Fail(Loc.T("Song samples unavailable.")); yield break; }
             int ch = Mathf.Max(1, clip.channels);
-            int frames = clip.samples;
-            if (frames <= 0) return null;
+            int frames = clip.samples, rate = clip.frequency;
+            if (frames <= 0 || rate <= 0 || GetDataArray == null)
+            {
+                if (fastPath) BeginDecode(); else Fail(Loc.T("Song samples unavailable."));
+                yield break;
+            }
+            _analysing = true;
+            StatusNote = Loc.T("Analysing…");
 
             var res = new Result { ClipName = clip.name, Length = clip.length };
+            var run = Snapshot(res);          // the tunables as they were when the charter asked
+            run.Fresh = true;
             var peak = new float[Buckets];
             var sum = new float[Buckets];
             var cnt = new int[Buckets];
+            /* 10 ms is the hop the onset tuning settled on — 8 to 24 ms all work, and coarser
+               than that costs accuracy on the attack. */
+            int Win = Mathf.Max(64, rate / 100);
+            var winRms = new System.Collections.Generic.List<float>(frames / Win + 1);
+            int D = Mathf.Max(1, rate / 22050);
+            var mono = new float[frames / D];
+            int mi = 0, dn = 0; float dacc = 0f;
 
-            /* Onset detection rides the same pass over short windows. 10 ms is the hop the
-               tuning settled on — 8 to 24 ms all work, and coarser than that costs accuracy on
-               the attack. */
-            int Win = Mathf.Max(64, clip.frequency / 100);
-            /* The envelope now covers the WHOLE song — the tempo curve needs it, and at a 10ms
-               hop five minutes is 30k floats. Everything that only wants the head (onset, beat
-               phase, global tempo) bounds itself by seconds instead. */
-            var winRms = new System.Collections.Generic.List<float>(4096);
-
-            int chunkFrames = Mathf.Max(Win, clip.frequency);                 // ~1s per read
+            int chunkFrames = Mathf.Max(Win, rate / 4);
             var buf = new float[chunkFrames * ch];
             double acc = 0.0; int accN = 0;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
 
             for (int off = 0; off < frames; off += chunkFrames)
             {
                 int want = Mathf.Min(chunkFrames, frames - off);
                 if (want < chunkFrames) buf = new float[want * ch];
                 bool ok;
-                try { ok = GetDataArray != null && (bool)GetDataArray.Invoke(clip, new object[] { buf, off }); }
+                try { ok = GetDataArray(clip, buf, off); }
                 catch { ok = false; }
-                if (!ok) return null;                  // streaming clip: nothing to read
+                if (!ok)
+                {
+                    _analysing = false;
+                    // A streaming conductor clip refuses its very first read; decode the file instead.
+                    if (fastPath && off == 0) BeginDecode(); else Fail(Loc.T("Song samples unavailable."));
+                    yield break;
+                }
 
                 for (int i = 0; i < want; i++)
                 {
@@ -390,6 +480,16 @@ namespace Sapphire
                         winRms.Add(Mathf.Sqrt((float)(acc / accN)));
                         acc = 0.0; accN = 0;
                     }
+                    dacc += v;
+                    if (++dn == D) { if (mi < mono.Length) mono[mi++] = dacc / D; dacc = 0f; dn = 0; }
+                }
+
+                if (sw.ElapsedMilliseconds >= 4)
+                {
+                    _progress = 0.3f * off / frames;
+                    yield return null;
+                    if (job != _job) yield break;
+                    sw.Reset(); sw.Start();
                 }
             }
 
@@ -398,9 +498,49 @@ namespace Sapphire
             for (int i = 0; i < Buckets; i++)
                 res.Rms[i] = cnt[i] > 0 ? Mathf.Sqrt(sum[i] / cnt[i]) : 0f;
             res.Env = winRms.ToArray();
-            res.Hop = Win / (float)clip.frequency;
-            res.Onset = FindOnset(res.Env, res.Hop);
-            return res;
+            res.Hop = Win / (float)rate;
+            if (fastPath) { _decoded = clip; _decodedKey = Stamp(SongPath()); }
+            _progress = 0.3f;
+            int sr = rate / D;
+            Spawn(run, r => Work(r, mono, sr));
+        }
+
+        // Runs work on a background thread and hands the run back to Poll. A throw here would be
+        // as silent as anywhere else in this game, so it is caught and logged.
+        private static void Spawn(CurveRun run, System.Action<CurveRun> work)
+        {
+            var t = new System.Threading.Thread(() =>
+            {
+                try { work(run); }
+                catch (System.Exception e)
+                {
+                    run.Failed = true;
+                    SapphireLog.Log("AudioAnalysis worker: " + e);
+                }
+                if (run.Job == _job) _pendingCurve = run;
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        // Worker thread. No Unity calls and no Loc.T past this point — Mathf's math is plain C#.
+        private static void Work(CurveRun run, float[] mono, int sr)
+        {
+            var res = run.Res;
+            res.Flux = LogFlux(res.Env, res.Hop, 0.012f);
+            res.Onset = FindOnset(res.Env, res.Flux, res.Hop);
+            int job = run.Job;
+            if (job == _job) _progress = 0.32f;
+            res.Onsets = AudioOnsets.Detect(mono, sr, p => { if (job == _job) _progress = 0.32f + 0.45f * p; });
+            if (job != _job) return;
+            // The 10 ms walk-back is good to ~10 ms; a precise onset beside it is good to ~2.
+            int k = NearestOnset(res.Onsets, res.Onset, 0.015f, true);
+            if (k >= 0) res.Onset = res.Onsets[k].Time;
+            float conf;
+            res.TempoRough = GlobalTempo(res.Flux, res.Hop, out conf);
+            res.TempoConf = conf;
+            if (job == _job) _progress = 0.85f;
+            RunCurve(run);
         }
 
         /* Onset detection, tuned against 115 published levels.
@@ -456,7 +596,7 @@ namespace Sapphire
             return outv;
         }
 
-        private static float FindOnset(float[] env, float hop)
+        private static float FindOnset(float[] env, float[] fl, float hop)
         {
             int n = Mathf.Min(env.Length, Mathf.RoundToInt(OnsetWindowSec / hop));
             if (n < 16 || hop <= 0f) return -1f;
@@ -464,7 +604,6 @@ namespace Sapphire
             for (int i = 0; i < n; i++) if (env[i] > peak) peak = env[i];
             if (peak <= 1e-6f) return -1f;
 
-            var fl = LogFlux(env, hop, 0.012f);
             var med = RunningMedian(fl, Mathf.Max(4, Mathf.RoundToInt(1f / hop)));
             int sus = Mathf.Max(1, Mathf.RoundToInt(0.08f / hop));
             float lvl = peak * LevelFrac;
@@ -519,27 +658,23 @@ namespace Sapphire
         internal static float Tempo(Result res, out float confidence)
         {
             confidence = 0f;
-            if (res == null || res.Env == null || res.Hop <= 0f) return -1f;
-            if (res.Tempo > 0f)
-            {
-                confidence = res.TempoConf;
-                /* Sharpen once, after the curve lands — it is what says whether the tempo is
-                   steady enough for a whole-song fold to mean anything. */
-                if (!res.Sharpened && res.Curve != null)
-                {
-                    res.Sharpened = true;
-                    float better = Sharpen(res, res.Tempo);
-                    if (better > 0f) res.Tempo = better;
-                    res.Tempo = ToBand(res.Tempo);
-                    AlignCurve(res);
-                }
-                return res.Tempo;
-            }
+            if (res == null || res.Tempo <= 0f) return -1f;
+            confidence = res.TempoConf;
+            return res.Tempo;
+        }
 
-            float hop = res.Hop;
-            int n = Mathf.Min(res.Env.Length, Mathf.RoundToInt(40f / hop));
-            if (n < 64) return -1f;
-            var fl = LogFlux(res.Env, hop, 0.012f);
+        /* Worker side of Tempo. The numbers quoted above were measured on the 40 s head version;
+           this one reads the whole song. The autocorrelation simply runs over all of it, and the
+           fine sweep pools 30 s windows (WindowConc) rather than folding the song once, so a
+           tempo that wanders by a hair still folds tightly inside each window — one whole-song
+           fold is Sharpen's job, and only for a steady curve. Pooling keeps the score in the
+           same units as a single 30 s concentration, so the 0.30/0.10 gates still mean what they
+           meant. */
+        private static float GlobalTempo(float[] fl, float hop, out float confidence)
+        {
+            confidence = 0f;
+            int n = fl != null ? fl.Length : 0;
+            if (n < 64 || hop <= 0f) return -1f;
 
             float mean = 0f;
             for (int i = 0; i < n; i++) mean += fl[i];
@@ -578,13 +713,28 @@ namespace Sapphire
                 if (baseBpm < 30f || baseBpm > 600f) continue;
                 for (float b = baseBpm * 0.94f; b <= baseBpm * 1.06f; b *= 1.0005f)
                 {
-                    float c = Concentration(fl, hop, b);
+                    float c = WindowConc(fl, hop, b);
                     if (c > bestConc) { bestConc = c; bestBpm = b; }
                 }
             }
-            res.Tempo = bestBpm; res.TempoConf = bestConc;
             confidence = bestConc;
             return bestBpm;
+        }
+
+        // Concentration pooled over 30 s windows: summed resultants over summed mass.
+        private static float WindowConc(float[] fl, float hop, float bpm)
+        {
+            int W = Mathf.Max(64, Mathf.RoundToInt(30f / hop));
+            float r = 0f, m = 0f;
+            for (int a = 0; a < fl.Length; a += W)
+            {
+                int b = Mathf.Min(fl.Length, a + W);
+                if (a > 0 && b - a < W / 3) break;    // a short tail adds noise, not evidence
+                float mass;
+                r += Resultant(fl, hop, bpm, a, b, out mass);
+                m += mass;
+            }
+            return m > 0f ? r / m : 0f;
         }
 
         // Resultant length of the onset strengths folded onto one beat: 1 = perfectly locked,
@@ -592,27 +742,34 @@ namespace Sapphire
         private static float Concentration(float[] fl, float hop, float bpm, float windowSec = 30f,
             int from = 0, int to = -1)
         {
+            int n = to >= 0 ? Mathf.Min(fl.Length, to) : Mathf.Min(fl.Length, Mathf.RoundToInt(windowSec / hop));
+            float mass;
+            float r = Resultant(fl, hop, bpm, from, n, out mass);
+            return mass > 0f ? r / mass : 0f;
+        }
+
+        private static float Resultant(float[] fl, float hop, float bpm, int from, int to, out float mass)
+        {
             const int Bins = 64;
+            mass = 0f;
             float cr = 60f / bpm;
             if (cr <= hop) return 0f;
-            int n = to >= 0 ? Mathf.Min(fl.Length, to) : Mathf.Min(fl.Length, Mathf.RoundToInt(windowSec / hop));
             var h = new float[Bins];
-            float tot = 0f;
-            for (int i = Mathf.Max(1, from); i < n; i++)
+            for (int i = Mathf.Max(1, from); i < to; i++)
             {
                 float f = fl[i];
                 if (f <= 0f) continue;
                 int b = Mathf.Clamp((int)(Mathf.Repeat(i * hop, cr) / cr * Bins), 0, Bins - 1);
-                h[b] += f; tot += f;
+                h[b] += f; mass += f;
             }
-            if (tot <= 0f) return 0f;
+            if (mass <= 0f) return 0f;
             float cs = 0f, sn = 0f;
             for (int b = 0; b < Bins; b++)
             {
                 float a = 2f * Mathf.PI * b / Bins;
                 cs += h[b] * Mathf.Cos(a); sn += h[b] * Mathf.Sin(a);
             }
-            return Mathf.Sqrt(cs * cs + sn * sn) / tot;
+            return Mathf.Sqrt(cs * cs + sn * sn);
         }
 
         /* Autocorrelation of a window's onset flux at each candidate period, harmonics summed.
@@ -698,24 +855,76 @@ namespace Sapphire
            songs even where the reading is good. The lane shades by it rather than gating on it —
            dim means "moving or unclear here", not "wrong".
 
-           Run as a coroutine: roughly 35M float operations for a three-minute song. */
+           Runs on the worker thread: roughly 35M float operations for a three-minute song. */
 
 
         internal static void BeginCurve(Result res)
         {
-            if (res == null || res.Env == null || res.Hop <= 0f) return;
+            if (res == null || res.Flux == null || res.Hop <= 0f) return;
             if (res.Curve != null || res.CurveRunning) return;
-            var runner = MainClass.Runner;
-            if (runner == null) return;
-            res.CurveRunning = true;
-            runner.StartCoroutine(CurveJob(res));
+            StartCurve(res);
         }
 
-        private static IEnumerator CurveJob(Result res)
+        /* One curve job: the tunables it was started with, snapshotted on the main thread so a
+           knob turned mid-run cannot tear it, and everything it produced, applied by Poll in one
+           go. The worker never writes a live Result — only a fresh one nothing else can see yet. */
+        private sealed class CurveRun
         {
+            internal int Job;
+            internal Result Res;
+            internal bool Fresh;                // a whole analysis, not a curve rerun
+            internal float Window, Step, Lambda, OctCost;
+            internal int Bins;
+            internal bool Auto;
+            internal string EmitKey, DecodeKey;
+            internal float[][] Reuse;           // the emission to reuse, or null to rebuild
+            internal float[] Path, Conf;
+            internal float[][] Emit;
+            internal float Lo, Hi, Median, Spread, Tempo, Picked;
+            internal bool Sharpened, Failed;
+        }
+
+        private static CurveRun Snapshot(Result res)
+        {
+            string ek = EmitKeyNow();
+            return new CurveRun
+            {
+                Job = _job, Res = res,
+                Window = CurveWindowSec, Step = CurveStepSec, Lambda = Mathf.Max(0f, CurveLambda),
+                OctCost = Mathf.Max(0f, CurveOctCost), Bins = Mathf.Clamp(CurveBins, 24, 1024),
+                Auto = AutoTune, EmitKey = ek, DecodeKey = DecodeKeyNow(),
+                Reuse = res.EmitKey == ek ? res.Emit : null,
+            };
+        }
+
+        private static void StartCurve(Result res)
+        {
+            res.CurveRunning = true;
+            Spawn(Snapshot(res), RunCurve);
+        }
+
+        private static void ApplyCurve(CurveRun run)
+        {
+            var res = run.Res;
+            res.Curve = run.Path; res.CurveConf = run.Conf;
+            res.CurveLo = run.Lo; res.CurveHi = run.Hi;
+            res.CurveMedian = run.Median; res.CurveSpread = run.Spread;
+            res.Emit = run.Emit; res.EmitKey = run.EmitKey;
+            if (run.Tempo > 0f) res.Tempo = run.Tempo;
+            res.Sharpened = run.Sharpened;
+            res.CurveVersion++;
+            res.CurveRunning = false;
+            if (run.Auto) { CurveLambda = run.Picked; _decodeKey = DecodeKeyNow(); }
+            else _decodeKey = run.DecodeKey;
+        }
+
+        // Worker thread.
+        private static void RunCurve(CurveRun run)
+        {
+            var res = run.Res;
             float hop = res.Hop;
-            var fl = LogFlux(res.Env, hop, 0.012f);
-            int W = Mathf.RoundToInt(CurveWindowSec / hop), S = Mathf.RoundToInt(CurveStepSec / hop);
+            var fl = res.Flux;
+            int W = Mathf.RoundToInt(run.Window / hop), S = Mathf.RoundToInt(run.Step / hop);
             int count = Mathf.Max(1, (fl.Length - W) / Mathf.Max(1, S));
 
             /* A log-spaced tempo axis, scored densely, then decoded as a PATH.
@@ -743,7 +952,7 @@ namespace Sapphire
                grid. Concentration is not parabolic at this spacing, so the fit chases noise in
                the neighbouring bins and reintroduces exactly the per-window jitter the path
                decode exists to remove. */
-            int Bins = Mathf.Clamp(CurveBins, 24, 1024);
+            int Bins = run.Bins;
             /* Up to 480, not 360. Parallel Universe Shifter holds 440 BPM for forty-five
                seconds, and a tempo the grid cannot represent is not merely missed — the decode
                spends that stretch somewhere wrong and drags the path either side of it along.
@@ -753,8 +962,6 @@ namespace Sapphire
                200 can now also be read at 400 — but the number actually displayed, after the
                band fold, is unchanged at 70.0% against 70.3%. */
             const float TempoLo = 60f, TempoHi = 480f;
-            float Lambda = Mathf.Max(0f, CurveLambda);
-            float OctCost = Mathf.Max(0f, CurveOctCost);
             var grid = new float[Bins];
             var lg = new float[Bins];
             float k = Mathf.Log(TempoHi / TempoLo) / (Bins - 1);
@@ -764,32 +971,27 @@ namespace Sapphire
                cost here; the path over it is milliseconds. Keeping it is what lets the smoothness
                and octave cost be changed and seen immediately rather than through a re-analysis
                that re-reads the song. */
-            float[][] emit;
-            bool reused = res.Emit != null && res.Emit.Length == count
-                       && res.EmitKey == EmitKeyNow()
-                       && res.Emit[0] != null && res.Emit[0].Length == Bins;
-            if (reused) emit = res.Emit;
-            else
+            float[][] emit = run.Reuse;
+            bool reused = emit != null && emit.Length == count && emit[0] != null && emit[0].Length == Bins;
+            if (!reused)
             {
                 emit = new float[count][];
                 for (int t = 0; t < count; t++)
                 {
+                    if (run.Job != _job) return;
                     int a0 = t * S, b0 = Mathf.Min(fl.Length, a0 + W);
                     var row = AcfHarm(fl, hop, grid, a0, b0);
-                    for (int i = 0; i < Bins; i++) row[i] *= Concentration(fl, hop, grid[i], CurveWindowSec, a0, b0);
+                    for (int i = 0; i < Bins; i++) row[i] *= Concentration(fl, hop, grid[i], run.Window, a0, b0);
                     emit[t] = row;
-                    if ((t & 1) == 0) yield return null;
+                    if (run.Fresh && (t & 7) == 0) _progress = 0.85f + 0.15f * t / count;
                 }
-            }
 
-            /* Scale the whole matrix so its MEAN is fixed. The transition cost is an absolute
-               number of emission units, so without this one lambda means a different stiffness
-               on every song — a track whose onsets barely concentrate gets a path frozen solid
-               while a sharply percussive one wanders. Measured across 124 charted songs the
-               normalisation is what let the cost be tuned at all: at a scale-free lambda of 64
-               agreement rises to 88.3%, against 79.4% at the best scale-dependent setting. */
-            if (!reused)
-            {
+                /* Scale the whole matrix so its MEAN is fixed. The transition cost is an absolute
+                   number of emission units, so without this one lambda means a different stiffness
+                   on every song — a track whose onsets barely concentrate gets a path frozen solid
+                   while a sharply percussive one wanders. Measured across 124 charted songs the
+                   normalisation is what let the cost be tuned at all: at a scale-free lambda of 64
+                   agreement rises to 88.3%, against 79.4% at the best scale-dependent setting. */
                 double mu = 0.0;
                 for (int t = 0; t < count; t++) { var r = emit[t]; for (int i = 0; i < Bins; i++) mu += r[i]; }
                 mu /= (double)count * Bins;
@@ -798,33 +1000,30 @@ namespace Sapphire
                     float k2 = (float)(EmitMean / mu);
                     for (int t = 0; t < count; t++) { var r = emit[t]; for (int i = 0; i < Bins; i++) r[i] *= k2; }
                 }
-                res.Emit = emit; res.EmitKey = EmitKeyNow();
             }
-            _decodeKey = DecodeKeyNow();
+            run.Emit = emit;
 
             float[] path, conf;
-            if (AutoTune)
+            if (run.Auto)
             {
                 /* Choose the smoothness by model selection rather than leaving it to be guessed.
                    Each candidate is scored by the emission it collects along its own path minus a
                    charge per change it makes; too free wins the emission and pays for hundreds of
                    changes, too stiff makes none and collects little. */
-                float bestScore = float.NegativeInfinity, bestLam = Lambda;
+                float bestScore = float.NegativeInfinity, bestLam = run.Lambda;
                 float[] bestPath = null, bestConf = null;
                 for (int c = 0; c < AutoLambdas.Length; c++)
                 {
                     float[] p2, c2;
-                    Decode(emit, grid, lg, count, Bins, AutoLambdas[c], OctCost, out p2, out c2);
+                    Decode(emit, grid, lg, count, Bins, AutoLambdas[c], run.OctCost, out p2, out c2);
                     int changes;
                     float sc = PathScore(emit, p2, lg, grid, out changes) - ChangeCost * changes;
                     if (sc > bestScore) { bestScore = sc; bestLam = AutoLambdas[c]; bestPath = p2; bestConf = c2; }
-                    yield return null;
                 }
-                CurveLambda = bestLam;
-                _decodeKey = DecodeKeyNow();
+                run.Picked = bestLam;
                 path = bestPath; conf = bestConf;
             }
-            else Decode(emit, grid, lg, count, Bins, Lambda, OctCost, out path, out conf);
+            else Decode(emit, grid, lg, count, Bins, run.Lambda, run.OctCost, out path, out conf);
 
             /* The path is NOT folded point by point against the global estimate any more.
                Folding each reading into the global's octave sounds harmless — it only ever
@@ -854,16 +1053,28 @@ namespace Sapphire
                 if (path[t] < lo) lo = path[t];
                 if (path[t] > hi) hi = path[t];
             }
-            res.CurveLo = lo == float.MaxValue ? 0f : lo;
-            res.CurveHi = hi;
+            run.Lo = lo == float.MaxValue ? 0f : lo;
+            run.Hi = hi;
             var sorted = new System.Collections.Generic.List<float>(count);
             for (int t = 0; t < count; t++) if (path[t] > 0f) sorted.Add(path[t]);
             sorted.Sort();
-            res.CurveMedian = sorted.Count > 0 ? sorted[sorted.Count / 2] : 0f;
-            res.CurveSpread = res.CurveMedian > 0f ? (res.CurveHi - res.CurveLo) / res.CurveMedian : 1f;
-            res.CurveConf = conf;
-            res.Curve = path;
-            res.CurveRunning = false;
+            run.Median = sorted.Count > 0 ? sorted[sorted.Count / 2] : 0f;
+            run.Spread = run.Median > 0f ? (run.Hi - run.Lo) / run.Median : 1f;
+            run.Conf = conf;
+            run.Path = path;
+
+            /* Sharpen once the curve says whether the tempo is steady enough for a whole-song
+               fold to mean anything, then band-fold, then align the curve onto that number. */
+            float tempo = res.TempoRough;
+            bool steady = run.Median > 0f && run.Spread <= 0.02f;
+            if (tempo > 0f)
+            {
+                if (steady) tempo = Sharpen(fl, hop, tempo);
+                run.Sharpened = true;
+                tempo = ToBand(tempo);
+                if (steady) AlignCurve(run, tempo);
+            }
+            run.Tempo = tempo;
         }
 
         /* One Viterbi pass over a GIVEN emission matrix. Split out so the auto-tuner can run
@@ -1000,20 +1211,25 @@ namespace Sapphire
             return b;
         }
 
-        internal static float BeatPhase(Result res, float bpm, float windowSec = 30f)
+        /* Beat phase from a 30 s window centred on `center` (clamped inside the song; the
+           default is the song's first 30 s, which is what the offset measurements used). LOCAL
+           on purpose: a tempo off by 0.01% drifts 18 ms over three minutes, so a phase folded
+           from the whole song is wrong at both ends; measured near where it is used, it is not. */
+        internal static float BeatPhase(Result res, float bpm, float center = 15f)
         {
-            if (res == null || res.Env == null || res.Hop <= 0f || bpm <= 0f) return -1f;
-            var env = res.Env; float hop = res.Hop;
+            if (res == null || res.Flux == null || res.Hop <= 0f || bpm <= 0f) return -1f;
+            var fl = res.Flux; float hop = res.Hop;
             float cr = 60f / bpm;
             if (cr <= hop) return -1f;
-            int n = Mathf.Min(env.Length, Mathf.RoundToInt(windowSec / hop));
-            if (n < 32) return -1f;
+            int span = Mathf.RoundToInt(30f / hop);
+            int a = Mathf.Clamp(Mathf.RoundToInt((center - 15f) / hop), 0, Mathf.Max(0, fl.Length - span));
+            int n = Mathf.Min(fl.Length, a + span);
+            if (n - a < 32) return -1f;
 
             const int Bins = 96;
-            var fl = LogFlux(env, hop, 0.012f);
             var h = new float[Bins];
             float total = 0f;
-            for (int i = 1; i < n; i++)
+            for (int i = Mathf.Max(1, a); i < n; i++)
             {
                 float f = fl[i];
                 if (f <= 0f) continue;
@@ -1108,13 +1324,11 @@ namespace Sapphire
            The nearest of them sits 0.070% from an integer (115.08), so the snap tolerance is
            0.04% — half that margin, and still four times the 0.016% a full-song fold leaves on a
            song charted at 250. */
-        private static float Sharpen(Result res, float rough)
+        // Caller checks the curve is steady.
+        private static float Sharpen(float[] fl, float hop, float rough)
         {
-            if (res == null || res.Env == null || res.Hop <= 0f || rough <= 0f) return rough;
-            if (res.Curve == null || res.CurveMedian <= 0f || res.CurveSpread > 0.02f) return rough;
-
-            var fl = LogFlux(res.Env, res.Hop, 0.012f);
-            float songSec = res.Env.Length * res.Hop;
+            if (fl == null || hop <= 0f || rough <= 0f) return rough;
+            float songSec = fl.Length * hop;
             const int Steps = 121;
             float bestBpm = rough, best = -1f;
             int bi = -1;
@@ -1123,7 +1337,7 @@ namespace Sapphire
             for (int i = 0; i < Steps; i++)
             {
                 float x = rough * (0.996f + 0.008f * i / (Steps - 1));
-                float v = Concentration(fl, res.Hop, x, songSec);
+                float v = Concentration(fl, hop, x, songSec);
                 xs[i] = x; vs[i] = v;
                 if (v > best) { best = v; bestBpm = x; bi = i; }
             }
@@ -1161,16 +1375,15 @@ namespace Sapphire
            curve is rescaled onto it — by one shared factor, which moves the line without touching
            a single relative change. On a song whose tempo moves there is no single correct scale
            and no blended global estimate worth imposing, so this leaves it alone. */
-        private static void AlignCurve(Result res)
+        // Caller checks the curve is steady.
+        private static void AlignCurve(CurveRun run, float tempo)
         {
-            if (res == null || res.Curve == null || res.Tempo <= 0f) return;
-            if (res.CurveMedian <= 0f || res.CurveSpread > 0.02f) return;
-            float k = res.Tempo / res.CurveMedian;
+            if (run.Path == null || tempo <= 0f || run.Median <= 0f) return;
+            float k = tempo / run.Median;
             if (k < 0.9f || k > 1.12f) return;      // a different octave is not a scale error
             if (Mathf.Abs(k - 1f) < 1e-4f) return;
-            for (int i = 0; i < res.Curve.Length; i++) res.Curve[i] *= k;
-            res.CurveLo *= k; res.CurveHi *= k; res.CurveMedian *= k;
-            res.CurveVersion++;
+            for (int i = 0; i < run.Path.Length; i++) run.Path[i] *= k;
+            run.Lo *= k; run.Hi *= k; run.Median *= k;
         }
 
         /* Is the tempo reading worth acting on?
@@ -1226,16 +1439,17 @@ namespace Sapphire
            answer there is a correction, and a level charted three minutes into a long song must
            not be dragged back to the song's first sound. Among the strong peaks in the window
            the NEAREST wins, not the loudest — the loudest is as likely to be the next beat.
-           Measured the same way: median 7ms, 74% within 30ms. */
+           Measured the same way: median 7ms, 74% within 30ms. The 10 ms answer is then moved
+           onto a precise onset when one sits within 12 ms of it. */
         internal static float OnsetNear(Result res, float t0, float window = 0.20f)
         {
-            if (res == null || res.Env == null || res.Hop <= 0f) return -1f;
+            if (res == null || res.Env == null || res.Flux == null || res.Hop <= 0f) return -1f;
             var env = res.Env; float hop = res.Hop;
             int n = env.Length;
             int a = Mathf.Max(1, Mathf.RoundToInt((t0 - window) / hop));
             int b = Mathf.Min(n - 2, Mathf.RoundToInt((t0 + window) / hop));
             if (b <= a) return -1f;
-            var fl = LogFlux(env, hop, 0.012f);
+            var fl = res.Flux;
             float best = 0f;
             for (int i = a; i < b; i++) if (fl[i] > best) best = fl[i];
             if (best <= 0.05f) return -1f;
@@ -1247,7 +1461,46 @@ namespace Sapphire
                 if (d < pickDist) { pickDist = d; pick = i; }
             }
             if (pick < 0) return -1f;
-            return WalkBack(env, pick, Mathf.Max(1, Mathf.RoundToInt(0.08f / hop))) * hop;
+            float t = WalkBack(env, pick, Mathf.Max(1, Mathf.RoundToInt(0.08f / hop))) * hop;
+            int k = NearestOnset(res.Onsets, t, 0.012f, true);
+            return k >= 0 ? res.Onsets[k].Time : t;
+        }
+
+        // Index of the onset nearest t within ±tol, or -1.
+        internal static int NearestOnset(Onset[] on, float t, float tol, bool preciseOnly)
+        {
+            if (on == null || on.Length == 0 || t < 0f) return -1;
+            int best = -1; float bd = tol;
+            for (int i = AudioOnsets.LowerBound(on, t - tol); i < on.Length && on[i].Time <= t + tol; i++)
+            {
+                if (preciseOnly && !on[i].Precise) continue;
+                float d = Mathf.Abs(on[i].Time - t);
+                if (d <= bd) { bd = d; best = i; }
+            }
+            return best;
+        }
+
+        /* Chart time to song-file time: songTime = scrFloor.entryTime + SongShift. From the
+           conductor's IL (StartMusicCo, ScrubMusicToTile): the song is scheduled so chart time
+           zero lands at addoffset = offset/1000, and a level with separateCountdownTime plays
+           its count-in BEFORE the song starts, so the song file runs that many crotchets behind
+           chart time. Pitch scales both sides alike and cancels. */
+        internal static double SongShift(ADOFAI.LevelData ld)
+        {
+            if (ld == null) return 0.0;
+            double s = ld.offset / 1000.0;
+            try
+            {
+                if (ld.separateCountdownTime && ld.bpm > 0f)
+                {
+                    var c = scrConductor.instance;
+                    float ticks = c != null ? c.adjustedCountdownTicks : ld.countdownTicks;
+                    s -= 60.0 / ld.bpm * ticks;
+                }
+            }
+            catch { }
+            return s;
         }
     }
 }
+

@@ -100,7 +100,7 @@ namespace Sapphire
             {
                 var ld = ed.levelData;
                 if (ld == null) return;
-                baseBpm = ld.bpm; offset = ld.offset / 1000f;
+                baseBpm = ld.bpm; offset = (float)AudioAnalysis.SongShift(ld);
             }
             catch { return; }
             if (baseBpm <= 0f) return;

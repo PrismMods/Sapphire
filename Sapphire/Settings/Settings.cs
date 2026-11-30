@@ -181,6 +181,9 @@ namespace Sapphire
         public float UiPanelWidth = 840f;
         public float UiPanelHeight = 540f;
 
+        // Chart helper's mischart check: how far a tile may sit from its onset before it is flagged.
+        public float ChartCheckToleranceMs = 5f;
+
         public void EnsureDefaults()
         {
             if (EventPresets == null) EventPresets = new List<EventPreset>();

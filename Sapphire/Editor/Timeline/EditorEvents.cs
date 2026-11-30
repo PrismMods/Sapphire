@@ -2054,8 +2054,8 @@ namespace Sapphire
            The texture is the WHOLE song at a fixed bucket count, built once per clip, and the
            view is expressed as a uvRect — so panning and zooming cost two floats rather than a
            re-render. The axis conversion is the offset relation from the game's own timing:
-           audio time = chart time + offset/1000, so a chart fraction f maps to
-           (f * totalTime + offset) / clipLength. */
+           audio time = chart time + AudioAnalysis.SongShift (offset/1000, minus the count-in
+           when separateCountdownTime), so a chart fraction f maps to (f * totalTime + shift) / clipLength. */
         /* Whether the track has anything to show — the layout pass reserves its band on this, so
            a level with an unreadable song loses no strip height to an empty row. */
         private static bool _waveReady;
@@ -2077,11 +2077,7 @@ namespace Sapphire
             if (!_waveReady) return;
 
             double off = 0.0;
-            try
-            {
-                var ld = scnGame.instance != null ? scnGame.instance.levelData : null;
-                if (ld != null) off = ld.offset / 1000.0;
-            }
+            try { off = AudioAnalysis.SongShift(scnGame.instance != null ? scnGame.instance.levelData : null); }
             catch { }
             double t0 = _viewStart * _totalTime + off;
             double span = viewSpanF * _totalTime;

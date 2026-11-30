@@ -270,10 +270,20 @@ right sidebar works the same way; it just starts with no tabs on it.
 - **Audio window** — the `Audio` button beside the song offset opens it. Nothing is analysed
   until you press **Analyse**: a full decode and tempo pass on every level open is felt as the
   editor being slow to open, and most sessions never need one. Until then the window is just that
-  button; afterwards it becomes `Re-analyse` and the rest appears. **Advanced** exposes the
+  button; afterwards it becomes `Re-analyse` and the rest appears. The analysis never stalls the
+  editor: the samples are copied out a few milliseconds per frame (Unity only hands them over on
+  the main thread) and everything after that runs on a background thread, with the button counting
+  up a percentage. `Re-analyse` reuses the decoded song unless the file changed on disk, so it
+  skips the decode. **Advanced** exposes the
   analysis parameters — window, step, smoothness λ and tempo bins — for a song that defeats the
   defaults. The waveform: drag the
   scrub anywhere on it, read the position in milliseconds, and press ▶ to audition from there.
+  A strip along its top marks every **onset** in the song, taller for stronger ones. They come
+  from log-magnitude spectral flux, so a soft note under a loud mix still registers. Each is then
+  timed by a 1 ms attack search instead of the 46 ms FFT frame, which lands within 5 ms on the
+  offline check (`tools/onset-check`), and each carries a pitch where there is one. Faint ticks
+  are the ones that could only be timed from the frame. The tempo readout also shows the level's
+  **pitch** %, since the analysis reads the unpitched song file.
   Under the waveform is a **tempo curve** for the whole song, on the same time axis and the same
   zoom, so acceleration, deceleration and base-BPM shifts are visible where they happen and the
   readout shows the tempo under the scrub. Every tempo is scored in every window and the line is then
@@ -302,7 +312,9 @@ right sidebar works the same way; it just starts with no tabs on it.
 
   The window also reports a single global **tempo** — autocorrelation of the onset flux for the
   period, then a fine sweep that maximises how tightly the onsets fold onto one beat, which is
-  what makes it precise enough for a chart. It never writes on its own: the buttons apply it, and only while the
+  what makes it precise enough for a chart. Both run over the whole song. The sweep is pooled
+  over 30 s windows, so a tempo that wanders by a hair still folds tightly inside each one. (The
+  figures below were measured when both read only the first 40 s.) It never writes on its own: the buttons apply it, and only while the
   readout says *confident* or *steady*. Concentration alone was too strict a gate — it measures
   how peaked the onset histogram is, a property of the music's texture rather than of whether the
   tempo is right, so a song holding 250 BPM end to end was read as 249.90 and still called
@@ -349,8 +361,10 @@ right sidebar works the same way; it just starts with no tabs on it.
   lines sit on the transients, it is right. `Suggest offset` lives here too. On a level with no
   offset yet it finds the song's first onset (marked on the waveform) and writes it; on one that
   already has an offset it gives a **correction** from two estimators at once: the nearest attack
-  and the beat grid *measured from the audio* (every onset in the first 30 s votes on where the
-  grid sits). Whether they agree is the tell — within 25 ms of each other means the attack was
+  and the beat grid *measured from the audio* (every onset within 15 s either side of the
+  current offset votes on where the grid sits, so a grid measured at the far end of the song
+  cannot drift into it). It works anywhere in the song, not just the first 40 s, and the attack is
+  moved onto a precisely timed onset when one sits within 12 ms. Whether they agree is the tell — within 25 ms of each other means the attack was
   the right one and its precision is taken, otherwise the grid is the safer answer. Measured on
   115 levels and again on a held-out 317, the pair beats either alone on both, landing within
   30 ms 88% and 76% of the time —
@@ -388,7 +402,25 @@ right sidebar works the same way; it just starts with no tabs on it.
   your attention are the disagreements — a base change where the song is steady, or a steady
   chart where the song moves. `Showing: to check` filters to exactly those. It reads
   `scrFloor.speed` and `scrFloor.entryTime`, which the game has already folded every SetSpeed
-  into, so it cannot drift from the game's own semantics.
+  into, so it cannot drift from the game's own semantics. A level with *separate countdown time*
+  is shifted back by its count-in, as the game shifts it.
+- **Chart helper** — the `Helper` button in the Audio window (or `Shift+U`) opens it, and it
+  reads the analysed onsets against the chart, starting from the selected tile:
+  - **Next tile.** This is the charter angle that puts a new tile on the next onset. A tile is
+    struck `charter/180 + pause + 2·hold` beats after the one before it, so the angle is solved
+    from the gap. It is then snapped to the coarsest of ½, ⅓, ¼, ⅙, ⅛ or 1⁄12 beat that lands
+    within about 12 ms. The raw and snapped angles are both shown, a ghost tile previews it, and
+    `Place` builds it with the angle pad's builder, so it follows the tile's spin and twirls. After
+    a midspin, and with three or more planets, it says why it cannot answer instead of guessing.
+  - **Onsets after this tile.** This is a short transcription of the next few beats: each onset's
+    distance in ms and beats, the angle that would reach it, its note name, and its strength.
+    `♩` and `♪` mark onsets on the beat and the half beat. Clicking a row makes that onset the
+    target.
+  - **Mischart check.** Every tile's song time is compared with the nearest precisely timed
+    onset. A sliding median over 17 tiles separates a **stretch** that sits off, which points to
+    a BPM or offset error, from a **single tile** that does, which points to a mis-set angle. The
+    tolerance (default 5 ms) is editable in the window and saved. Clicking a finding selects that
+    tile and moves the camera to it. The check never edits the level.
 - **Seed from the song** — `Seed` in the Audio window writes BPM *and* offset from the audio
   alone, for a level that has neither: the tempo estimate never looks at the chart, and feeding
   it back into the phase fold gives the grid too.
@@ -601,6 +633,7 @@ Everything below writes ordinary game events, one undo per write.
 | `,` / `.` | editor | Previous tool / saved slot (`Shift+.` saves slot) |
 | `Shift+K` | editor | Toggle Quick chart mode (the toolbar `Q` cell does the same) |
 | `Shift+F` | editor | Toggle the Hz tool |
+| `Shift+U` | editor | Toggle the chart helper |
 | `I` `O` `[` `]` | Quick chart | Swirl / set speed / halve / double |
 | `Shift+P` `Shift+L` `Shift+R` `Shift+O` `Shift+G` `U` | Quick chart | Pause / location / move tile / hold / angle pad / edit |
 

@@ -126,7 +126,8 @@ namespace Sapphire
             SetAnalysedVisible(ready);
             if (_analyzeLbl != null)
             {
-                string a = AudioAnalysis.Status == AudioAnalysis.State.Loading ? Loc.T("Analysing…")
+                string a = AudioAnalysis.Status == AudioAnalysis.State.Loading
+                             ? Loc.T("Analysing…") + " " + Mathf.RoundToInt(AudioAnalysis.Progress * 100f) + "%"
                          : ready ? Loc.T("Re-analyse") : Loc.T("Analyse");
                 if (_analyzeLbl.text != a) _analyzeLbl.text = a;
             }
@@ -393,6 +394,9 @@ namespace Sapphire
             // The chart-side counterpart: what the level's own speed changes mean against this.
             Row(K.Cell(Loc.T("Chart"), bx, y, 52f, RowH,
                 () => { EditorChartAnalysis.Open(); EditorChartAnalysis.Kit.BringToFront(); }, true));
+            bx += 52f + Gap;
+            Row(K.Cell(Loc.T("Helper"), bx, y, 60f, RowH,
+                () => { EditorChartHelper.Open(); EditorChartHelper.Kit.BringToFront(); }, true));
             y -= RowH + Gap;
 
             // Levels for the two things playing at once: the song, and the click over it. Judging
@@ -682,9 +686,8 @@ namespace Sapphire
             System.Array.Sort(sample);
             _waveNorm = Mathf.Max(1e-4f, sample[Mathf.Clamp((int)(sample.Length * 0.98f), 0, sample.Length - 1)]);
 
-            const int H = 64;
             if (_tex != null) UnityEngine.Object.Destroy(_tex);
-            _tex = new Texture2D(ViewTexW, H, TextureFormat.RGBA32, false)
+            _tex = new Texture2D(ViewTexW, WaveBodyH + TickH, TextureFormat.RGBA32, false)
             { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point };
             if (_waveImg != null)
             {
@@ -706,13 +709,16 @@ namespace Sapphire
            makes a waveform readable: the outline shows transients, the body shows level. When a
            column covers less than one frame (deep zoom) the envelope is interpolated instead, so
            the shape stays smooth rather than turning into steps. */
+        // The texture is the waveform body with a strip above it for the onset ticks.
+        private const int WaveBodyH = 64, TickH = 8;
+
         private static void RenderWaveView(AudioAnalysis.Result res)
         {
             if (_tex == null || res == null || res.Env == null) return;
             _wT0 = _viewT0; _wSpan = _viewSpan;
             var env = res.Env; float hop = res.Hop;
-            int n = env.Length, H = _tex.height;
-            var px = new Color32[ViewTexW * H];
+            int n = env.Length, H = WaveBodyH;
+            var px = new Color32[ViewTexW * _tex.height];
             var body = new Color32(255, 255, 255, 235);
             var edge = new Color32(255, 255, 255, 90);
             var clear = new Color32(255, 255, 255, 0);
@@ -734,6 +740,23 @@ namespace Sapphire
                     int y0 = H / 2 - d, y1 = H / 2 + d;
                     if (y0 >= 0) px[y0 * ViewTexW + x] = c;
                     if (y1 < H) px[y1 * ViewTexW + x] = c;
+                }
+            }
+            /* Onset ticks, height by strength; the imprecise ones (timed from the FFT frame
+               only) drawn faint, since they are the ones not to line a tile up against. */
+            var on = res.Onsets;
+            if (on != null && _tex.height >= H + TickH)
+            {
+                var sharp = new Color32(255, 255, 255, 255);
+                var soft = new Color32(255, 255, 255, 110);
+                for (int i = AudioOnsets.LowerBound(on, _viewT0); i < on.Length; i++)
+                {
+                    int x = Mathf.FloorToInt((on[i].Time - _viewT0) / dt);
+                    if (x >= ViewTexW) break;
+                    if (x < 0) continue;
+                    int h = Mathf.Clamp(Mathf.RoundToInt(2f + on[i].Strength * 5f), 2, TickH);
+                    var c = on[i].Precise ? sharp : soft;
+                    for (int d = 0; d < h; d++) px[(H + TickH - 1 - d) * ViewTexW + x] = c;
                 }
             }
             _tex.SetPixels32(px);
@@ -1343,8 +1366,23 @@ namespace Sapphire
                     }
                     else if (res.CurveRunning) t += "   ·  " + Loc.T("mapping tempo…");
                 }
+                /* The analysis reads the song FILE, which a level's pitch speeds up or slows
+                   down; the level's BPM is written in that same unpitched time, so the two
+                   compare directly — the pitch is shown so nobody multiplies it in twice. */
+                int pitch = LevelPitch();
+                if (pitch > 0) t += string.Format("   ·  {0} {1}%", Loc.T("pitch"), pitch);
             }
             if (_bpmLbl.text != t) _bpmLbl.text = t;
+        }
+
+        private static int LevelPitch()
+        {
+            try
+            {
+                var ed = scnEditor.instance;
+                return ed != null && ed.levelData != null ? ed.levelData.pitch : 0;
+            }
+            catch { return 0; }
         }
 
         /* Chart-free start: BPM and offset from the audio alone, for a level that has neither.
@@ -1364,8 +1402,8 @@ namespace Sapphire
 
             // Offset from the DETECTED tempo's grid, anchored on the first onset so the count-in
             // lands on the same beat a charter would pick.
-            float phase = AudioAnalysis.BeatPhase(res, bpm);
             float t = res.Onset >= 0f ? res.Onset : 0f;
+            float phase = AudioAnalysis.BeatPhase(res, bpm, t);
             if (phase >= 0f) t = AudioAnalysis.SnapToBeat(t, phase, bpm);
             if (t < 0f) t = 0f;
             int ms = Mathf.RoundToInt(t * 1000f);

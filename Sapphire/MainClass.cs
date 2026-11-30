@@ -313,6 +313,7 @@ namespace Sapphire
                 EditorDecoMenu.Tick();
                 EditorVisualizer.Tick();
                 EditorChartAnalysis.Tick();
+                EditorChartHelper.Tick();
                 EditorDecoInspector.Tick();
                 EditorArtistPicker.Tick();
                 EditorGameSettings.Tick(); Acc(12);
@@ -375,6 +376,9 @@ namespace Sapphire
                         UI.PanelKit.RegisterTabbable(EditorChartAnalysis.Kit, Loc.T("Chart analysis"),
                             EditorChartAnalysis.TabAvailable,
                             () => EditorChartAnalysis.IsOpen, EditorChartAnalysis.SetOpen);
+                        UI.PanelKit.RegisterTabbable(EditorChartHelper.Kit, Loc.T("Chart helper"),
+                            EditorChartHelper.TabAvailable,
+                            () => EditorChartHelper.IsOpen, EditorChartHelper.SetOpen);
                         UI.PanelKit.RegisterTabbable(EditorShapeLibrary.Kit, Loc.T("Shape library"), null,
                             () => EditorShapeLibrary.IsOpen, EditorShapeLibrary.SetOpen);
                         UI.PanelKit.RegisterTabbable(EditorMagicShape.Kit, Loc.T("Magic Shape"), null,
@@ -513,6 +517,7 @@ namespace Sapphire
             EditorDecoMenu.Dispose();
             EditorVisualizer.Dispose();
             EditorChartAnalysis.Dispose();
+            EditorChartHelper.Dispose();
             UI.ColorWheel.Dispose();
             EditorDecoInspector.Dispose();
             EditorArtistPicker.Dispose();

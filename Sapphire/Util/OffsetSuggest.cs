@@ -36,19 +36,16 @@ namespace Sapphire
             }
 
             int current = CurrentOffset(ed);
-            /* Refine, when there is something to refine and it is inside the analysed head. Past
-               that the envelope simply has not been read, so a correction is not available and
-               the cold answer would be worse than leaving the value alone. */
+            /* Refine, when there is something to refine. The envelope covers the whole song, so
+               any offset inside it can be corrected; one outside it (or negative) gets no answer
+               rather than the cold one, which would drag a chart three minutes into a long song
+               back to the song's opening sound. */
             if (current != 0)
             {
                 float t0 = current / 1000f;
-                if (t0 <= 0f || t0 >= AudioAnalysis.OnsetWindowSec - 0.5f)
+                if (t0 <= 0f || t0 >= res.Length - 0.25f)
                 {
-                    /* Past the analysed head there is no envelope to correct against, and the
-                       cold answer would be catastrophically wrong for exactly the levels that
-                       land here — a chart three minutes into a long song would have its offset
-                       replaced by the song's opening sound. Refuse instead. */
-                    LastNote = Loc.T("Offset is past the analysed head — no suggestion.");
+                    LastNote = Loc.T("Offset is outside the song — no suggestion.");
                     return null;
                 }
                 /* TWO estimators, and which one to trust depends on whether they agree.
@@ -68,7 +65,7 @@ namespace Sapphire
                 float grid = -1f;
                 if (bpm > 0f)
                 {
-                    float phase = AudioAnalysis.BeatPhase(res, bpm);
+                    float phase = AudioAnalysis.BeatPhase(res, bpm, t0);
                     if (phase >= 0f) grid = AudioAnalysis.SnapToBeat(t0, phase, bpm);
                 }
                 if (near < 0f && grid < 0f)
