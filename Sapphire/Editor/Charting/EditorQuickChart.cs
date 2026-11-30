@@ -117,6 +117,7 @@ namespace Sapphire
             else if (Keybinds.Down(Bind.QcLocate)) OpenLocatePrompt(ed);
             else if (Keybinds.Down(Bind.QcMoveTrack)) OpenMoveTrackPrompt(ed);
             else if (Keybinds.Down(Bind.QcHold)) OpenHoldPrompt(ed);
+            else if (Keybinds.Down(Bind.QcHoldHits)) OpenHoldHitsPrompt(ed);
             else if (Keybinds.Down(Bind.QcAnglePad)) SpawnPad(null, "");
         }
 
@@ -252,6 +253,66 @@ namespace Sapphire
                 }
                 Notify(edit, "Hold · " + Trim(Math.Round(vals[0])));
             });
+        }
+
+        /* Hold + extra hits: one hold cut at each extra hit into a chain of Hold tiles (see
+           HoldHits for why that plays as one hold). Lane 1 also draws the hits on a multitrack
+           lane hosted on the first hit's tile, so they read as taps beside the hold. */
+        private static void OpenHoldHitsPrompt(scnEditor ed)
+        {
+            int seq = SelectedSeq(ed);
+            if (seq < 0) { Notify(ed, Loc.T("Hold + hits: select a tile")); return; }
+            ShowPrompt("Hold + extra hits", new[] { "Hold", "First hit", "Every", "Lane" },
+                new[] { "4", "1", "1", "0" }, vals =>
+            {
+                var edit = SafeEditor();
+                if (edit == null) return;
+                var hits = HoldHits.Hits(vals[0], vals[1], vals[2]);
+                var segs = HoldHits.Plan(vals[0], hits);
+                if (segs.Count == 0) { Notify(edit, Loc.T("Hold + hits: the hold needs a length")); return; }
+                bool lane = vals[3] >= 0.5 && hits.Count > 0;
+                var laneAngles = lane ? HoldHits.LaneAngles(hits) : null;
+                using (new SaveStateScope(edit))
+                {
+                    // PseudoBuild appends after the selection; the prompt may have moved it.
+                    try
+                    {
+                        if (SelectedSeq(edit) != seq && seq < edit.floors.Count)
+                        { edit.DeselectFloors(); edit.SelectFloor(edit.floors[seq], false); }
+                    }
+                    catch { }
+                    var unit = new PseudoStep[segs.Count];
+                    for (int i = 0; i < segs.Count; i++) unit[i] = new PseudoStep(segs[i].Angle);
+                    int placed = PseudoBuild.Build(edit, unit, new PseudoContext { Fixed = false, RepeatN = 1 });
+                    if (placed < segs.Count) { Notify(edit, Loc.T("Hold + hits: tiles could not be placed")); return; }
+                    for (int i = 0; i < segs.Count; i++)
+                    {
+                        var old = FindEvent(edit, seq + i, ADOFAI.LevelEventType.Hold);
+                        if (old != null) edit.events.Remove(old);
+                        var ev = new ADOFAI.LevelEvent(seq + i, ADOFAI.LevelEventType.Hold);
+                        if (!SetNum(ev, "duration", segs[i].Turns)) LogKeys("Hold", ev);
+                        Enable(ev, "duration");
+                        edit.events.Add(ev);
+                    }
+                    ApplyAndRemake(edit);
+                    if (laneAngles != null) AddHitsLane(edit, seq + 1, laneAngles);
+                }
+                string msg = Loc.T("Hold + hits") + " · " + Trim(vals[0]) + " · " + hits.Count + " " + Loc.T("hits");
+                if (lane && laneAngles == null) msg += " · " + Loc.T("no lane: hits over 2 beats apart");
+                Notify(edit, msg);
+            });
+        }
+
+        private static void AddHitsLane(scnEditor ed, int host, List<double> angles)
+        {
+            try
+            {
+                var m = new MultitrackModel { Id = MultitrackWriter.NextId(ed) };
+                m.Bpm = Math.Round(MultitrackWriter.HostBpm(ed, host), 3);
+                m.Angles.AddRange(angles);
+                MultitrackWriter.Write(ed, host, m);
+            }
+            catch (Exception ex) { SapphireLog.Log("QuickChart: hold + hits lane failed: " + ex); }
         }
 
         // ── set speed (bare O) + halve/double ([ / ]) ──────────────────────────

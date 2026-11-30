@@ -532,17 +532,19 @@ namespace Sapphire
                 foreach (var f in ed.selectedFloors)
                     if (f != null) sum += (float)(f.angleLength * Mathf.Rad2Deg);
             }
-            /* The tile's own pulse (speed × base bpm) and the rate it is actually hit at. The
-               timeline already angle-adjusts the second one — multiplying by 180/angle here too
-               squared the factor, which is what made the plain bpm read like the effective one.
+            /* The tile's own pulse (speed × level bpm) and the rate it is actually hit at
+               (pulse × 180/angle), both read off the floor itself. The timeline's per-tile table
+               is missing while the timeline is off and stale right after an angle edit, and its
+               fallback (the level bpm for both) read 60° at 100 BPM as "100 eff BPM".
                A midspin sweeps no angle, so it gets no rate. */
             string eff = "";
             try
             {
                 if (s.EditorEffectiveBpm && deg > 0.01f)
                 {
-                    double bpm = EditorEvents.TileBpmAt(fl.seqID);
-                    double hit = EditorEvents.EffBpmAt(fl.seqID);
+                    var ld = scnGame.instance != null ? scnGame.instance.levelData : null;
+                    double bpm = (ld != null && ld.bpm > 1f ? ld.bpm : 100.0) * fl.speed;
+                    double hit = bpm * System.Math.PI / fl.angleLength;
                     if (bpm > 0.0 && hit > 0.0 && hit < 1e6) eff = $" at {bpm:0.#} BPM ({hit:0.#} eff BPM)";
                 }
             }

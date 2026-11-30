@@ -88,6 +88,7 @@ play controls stay on screen) and these keys are live
 | `Shift+L` | **Tile location** — prompt X/Y → PositionTrack event. |
 | `Shift+R` | **Move tile** — prompt beats + X/Y → MoveTrack event on the selected tile. |
 | `Shift+O` | **Hold** — prompt duration → Hold event. |
+| `Shift+I` | **Hold + extra hits** — prompt hold length, first hit, spacing and lane (beats). The hold is cut at each extra hit into a chain of Hold tiles after the selected one: each extra hit is a fresh press that carries the hold on, so letting go of the earlier key is safe. Lane `1` also draws the hits on a multitrack lane beside the hold (gaps up to 2 beats). |
 | `U` | **Edit** the selected tile's event: one event opens its parameters; several open a numbered list previewing every parameter (pick with `1`–`9` or a click). `Enter` applies and closes, `Esc` closes, `Tab` moves between fields. |
 | `Shift+G` | **Angle pad** — a floating field that appends a whole run of tiles. `▴` in its header folds it to the title bar. |
 | `Shift+K` | Toggle quick chart mode itself (works while the mode is off). |
@@ -685,7 +686,7 @@ Everything below writes ordinary game events, one undo per write.
 | `Shift+F` | editor | Toggle the Hz tool |
 | `Shift+U` | editor | Toggle the chart helper |
 | `I` `O` `[` `]` | Quick chart | Swirl / set speed / halve / double |
-| `Shift+P` `Shift+L` `Shift+R` `Shift+O` `Shift+G` `U` | Quick chart | Pause / location / move tile / hold / angle pad / edit |
+| `Shift+P` `Shift+L` `Shift+R` `Shift+O` `Shift+I` `Shift+G` `U` | Quick chart | Pause / location / move tile / hold / hold + extra hits / angle pad / edit |
 
 The quick-chart and tool-slot rows above are **defaults**; rebind them in settings ▸ Keybinds. Defaults avoid the editor's 17 tile-placement letters (`a b c d e h j m n q s t v w
 x y z`), which the game binds with **and** without `Shift` — so a bind on one of those steals

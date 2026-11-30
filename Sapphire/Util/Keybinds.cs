@@ -18,7 +18,7 @@ namespace Sapphire
     internal enum Bind
     {
         QuickChart,
-        QcSwirl, QcSetSpeed, QcSpeedDown, QcSpeedUp, QcPause, QcLocate, QcAnglePad, QcMoveTrack, QcHold, QcEdit,
+        QcSwirl, QcSetSpeed, QcSpeedDown, QcSpeedUp, QcPause, QcLocate, QcAnglePad, QcMoveTrack, QcHold, QcHoldHits, QcEdit,
         ToolPrev, ToolSlot, ToolSlotSave, HzTool,
         ExPatterns, ExHideTile, ExPlaceSegment,
         DeleteTileEvents, HitsoundToggle,
@@ -66,6 +66,8 @@ namespace Sapphire
             // Shift+H/M/T are tile keys, so these sit on free letters.
             new Def(Bind.QcMoveTrack,  "Quick chart", "Move tile event",            KeyCode.R, true),
             new Def(Bind.QcHold,       "Quick chart", "Hold event",                 KeyCode.O, true),
+            // Bare I is the swirl toggle; Shift+I is free (i is not a tile key).
+            new Def(Bind.QcHoldHits,   "Quick chart", "Hold + extra hits",          KeyCode.I, true),
             // U: not a tile key and unbound in the game (only Ctrl+U), so no modifier is needed.
             new Def(Bind.QcEdit,       "Quick chart", "Edit this tile's event",     KeyCode.U, false),
 
