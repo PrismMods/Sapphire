@@ -17,17 +17,62 @@ namespace Sapphire
         public double Sweep;        // degrees orbited on this tile; 0 on a midspin and the last tile
         public double Beat;         // fake beats from tile 0's hit
         public double Speed;        // the game floor's speed multiplier when captured; 0 = 1
+        public int Hold;            // the game's hold arrow/release icon as a CustomFloorIcon (7–10); 0 none
+        public double IconAngle;    // that icon's world angle less the floor's own rotation, degrees
     }
 
     // A planet keyframe on the host tile. Both = snap both planets (duration 0) to a tile;
+    // Slide = move both planets' positionOffset to X,Y over Duration (riding a moving tile);
     // otherwise sweep only the orbiting planet's rotationOffset to Rotation over Duration.
     internal struct PlanetKey
     {
         public double Offset;       // host angleOffset, degrees
-        public bool Both;
-        public double X, Y;         // snap: positionOffset from tile 0, tile units
+        public bool Both, Slide;
+        public double X, Y;         // positionOffset from tile 0, tile units (NaN: axis unchanged)
         public double Rotation;     // rotationOffset target (absolute, may leave 0..360)
         public double Duration;     // host beats
+        public int Tile;            // snap: the fake tile landed on
+        public int Move;            // slide: the TileMove whose ease it uses; -1 = linear
+    }
+
+    // The position part of a MoveTrack on one fake tile, in host time. X,Y: offset from the tile's
+    // own spot in tile units, NaN = that axis left alone. Curve: eased progress for 0..1 of the time.
+    internal struct TileMove
+    {
+        public int Tile;
+        public double Offset;       // host angleOffset, degrees
+        public double Beats;        // host beats
+        public double X, Y;
+        public int Ease;            // DOTween Ease, for the writer
+        public bool Linear;
+        public Func<double, double> Curve;
+    }
+
+    // The game's AnimateTrack as one tile takes it: appear type (TrackAnimationType), disappear type
+    // (TrackAnimationType2), and its lead / trail in that tile's own beats.
+    internal struct TileAnim
+    {
+        public int In, Out;
+        public double Ahead, Behind;
+    }
+
+    // One move on one fake tile copying the game's own tile appear / disappear (ffxFloorAppearPlus,
+    // ffxFloorDisappearPlus). Start: its pose from level start, instant. Null fields stay as they are.
+    internal sealed class AnimMove
+    {
+        public int Tile;
+        public bool Start, Appear;
+        public double Offset, Beats;            // host angleOffset (degrees), host beats
+        public string Ease = "Linear";          // DOTween Ease by name, for the writer
+        public double? Opacity, Scale, Spin;    // 0..1 of the track's opacity, % of its size, degrees
+        public double[] Pos;                    // offset from its spot, in tiles of the host (Size applied)
+    }
+
+    // One track in the decoration stack (MultitrackLayout.Depths).
+    internal sealed class StackItem
+    {
+        public int Id, Layer, Count;   // Count: its fake tiles
+        public bool Over;              // over the main track
     }
 
     /* Pure geometry, timing and planet keyframes for a decoration-built fake track. No Unity or
@@ -103,6 +148,42 @@ namespace Sapphire
             return t;
         }
 
+        internal sealed class PickTrack
+        {
+            public List<double> Angles = new List<double>();
+            public HashSet<int> Twirls = new HashSet<int>();
+            public List<double> Bpm = new List<double>();   // per tile: the tempo that lands the next tile on time
+            public double LeadSec;                           // tile 0's sweep at the lead tempo
+            public FakeTile[] Tiles;                          // Beat in lead-tempo beats; Speed = tile tempo / lead
+        }
+
+        /* Main-track hits (picked tiles, in time order) as a track hit at each. Tile 0 leads in, entering
+           the first pick the way the main track does (tails: each pick's back direction); pick k is tile
+           k+1 and leaves the way its main tile leaves (exits), turning its way (ccw). Each tile runs at
+           the tempo that lands the next pick on its time, so scattered picks keep their timing. */
+        internal static PickTrack FromPicks(IList<double> secs, IList<double> tails, IList<double> exits, IList<bool> ccw, double leadBpm)
+        {
+            var p = new PickTrack();
+            int n = secs.Count;
+            p.Angles.Add(Norm(tails[0] + 180));
+            for (int k = 0; k + 1 < n; k++) p.Angles.Add(Norm(exits[k]));
+            bool was = false;
+            for (int k = 0; k < n; k++) { if (ccw[k] != was) p.Twirls.Add(k + 1); was = ccw[k]; }
+            var t = Build(p.Angles, p.Twirls, 1);
+            p.LeadSec = t[0].Sweep / 180.0 * 60.0 / leadBpm;
+            p.Bpm.Add(leadBpm);
+            for (int k = 1; k < n; k++) p.Bpm.Add(t[k].Sweep / 180.0 * 60.0 / Math.Max(1e-6, secs[k] - secs[k - 1]));
+            p.Bpm.Add(p.Bpm[p.Bpm.Count - 1]);
+            double t0 = secs[0] - p.LeadSec;
+            for (int k = 0; k < t.Length; k++)
+            {
+                t[k].Beat = k == 0 ? 0 : (secs[k - 1] - t0) * leadBpm / 60.0;
+                t[k].Speed = p.Bpm[k] / leadBpm;
+            }
+            p.Tiles = t;
+            return p;
+        }
+
         internal static double HostOffset(double fakeBeat, double startBeat, double hostBpm, double fakeBpm)
             => 180.0 * (startBeat + fakeBeat * hostBpm / fakeBpm);
 
@@ -166,8 +247,10 @@ namespace Sapphire
            both are the same colour, so the swap a real track does is invisible. A midspin tile
            emits nothing: the tile after it snaps at the same instant, back onto the old pivot,
            with the orbiter already on the stub. The sweep's numeric direction is the spin: a
-           tween from 180 to 90 turns clockwise, 180 to 450 counter-clockwise. */
-        internal static List<PlanetKey> Planets(FakeTile[] t, double startBeat, double hostBpm, double fakeBpm)
+           tween from 180 to 90 turns clockwise, 180 to 450 counter-clockwise. On the end tile the
+           orbiter keeps turning, like a real level's last planets, until spinUntil (host angleOffset:
+           when the track hides). */
+        internal static List<PlanetKey> Planets(FakeTile[] t, double startBeat, double hostBpm, double fakeBpm, double spinUntil = 0)
         {
             var keys = new List<PlanetKey>();
             double ratio = hostBpm / fakeBpm;
@@ -175,7 +258,13 @@ namespace Sapphire
             {
                 if (t[i].Midspin) continue;
                 double at = HostOffset(t[i].Beat, startBeat, hostBpm, fakeBpm);
-                keys.Add(new PlanetKey { Offset = at, Both = true, X = t[i].X, Y = t[i].Y, Rotation = t[i].Tail });
+                keys.Add(new PlanetKey { Offset = at, Both = true, X = t[i].X, Y = t[i].Y, Rotation = t[i].Tail, Tile = i });
+                if (i == t.Length - 1 && spinUntil > at)
+                {
+                    double hostBeats = (spinUntil - at) / 180, turn = 180 * (t[i].Speed > 0 ? t[i].Speed : 1) * hostBeats / ratio;
+                    keys.Add(new PlanetKey { Offset = at, Rotation = t[i].Tail + (t[i].Ccw ? turn : -turn), Duration = hostBeats });
+                    continue;
+                }
                 if (t[i].Sweep <= 0) continue;
                 // The next tile's beat, not sweep/180: a SetSpeed or Pause changes the orbit's time.
                 double beats = i + 1 < t.Length ? t[i + 1].Beat - t[i].Beat : t[i].Sweep / 180.0;
@@ -189,6 +278,101 @@ namespace Sapphire
             return keys;
         }
 
+        /* A real planet rides the floor it stands on; fake tiles move by baked MoveTracks, so each
+           landing snaps to where its tile is at that moment and each tile move during the stay
+           becomes a planet move to the same spot. The game's rule, mirrored: a new move of a
+           decoration kills the last with complete=true (ffxMoveDecorationsPlus.StartEffect), so a
+           tile jumps to the old target when another move starts, and the next landing ends a slide.
+           A move already running at the landing, or cut short, is followed in linear steps: its
+           ease can't be restarted half-way. */
+        internal static List<PlanetKey> Follow(List<PlanetKey> keys, IList<TileMove> moves)
+        {
+            if (moves == null || moves.Count == 0) return keys;
+            var byTile = new Dictionary<int, List<int>>();
+            for (int j = 0; j < moves.Count; j++)
+            {
+                List<int> l;
+                if (!byTile.TryGetValue(moves[j].Tile, out l)) byTile[moves[j].Tile] = l = new List<int>();
+                l.Add(j);
+            }
+            // Start order; equal starts keep their list order.
+            foreach (var l in byTile.Values)
+                l.Sort((a, b) => moves[a].Offset != moves[b].Offset ? moves[a].Offset.CompareTo(moves[b].Offset) : a.CompareTo(b));
+            var res = new List<PlanetKey>();
+            for (int n = 0; n < keys.Count; n++)
+            {
+                var k = keys[n];
+                List<int> l;
+                if (!k.Both || !byTile.TryGetValue(k.Tile, out l)) { res.Add(k); continue; }
+                double bx = k.X, by = k.Y, A = k.Offset, L = double.PositiveInfinity;
+                for (int q = n + 1; q < keys.Count; q++) if (keys[q].Both) { L = keys[q].Offset; break; }
+                // Where each move starts from: the previous one's target (finished or completed by the kill).
+                var fx = new double[l.Count + 1]; var fy = new double[l.Count + 1];
+                for (int j = 0; j < l.Count; j++)
+                {
+                    fx[j + 1] = double.IsNaN(moves[l[j]].X) ? fx[j] : moves[l[j]].X;
+                    fy[j + 1] = double.IsNaN(moves[l[j]].Y) ? fy[j] : moves[l[j]].Y;
+                }
+                double vx = 0, vy = 0;
+                for (int j = 0; j < l.Count && moves[l[j]].Offset <= A; j++) Eval(moves[l[j]], fx[j], fy[j], A, out vx, out vy);
+                k.X = bx + vx; k.Y = by + vy;
+                res.Add(k);
+                while (n + 1 < keys.Count && !keys[n + 1].Both && keys[n + 1].Offset == A) res.Add(keys[++n]);   // its orbit
+                for (int j = 0; j < l.Count; j++)
+                {
+                    var w = moves[l[j]];
+                    double s0 = w.Offset, e = s0 + 180 * Math.Max(0, w.Beats);
+                    if (s0 >= L) break;
+                    bool cut = j + 1 < l.Count && moves[l[j + 1]].Offset < e;
+                    double s1 = cut ? moves[l[j + 1]].Offset : e, a = Math.Max(s0, A), b = Math.Min(s1, L);
+                    if (e == s0)
+                    {
+                        if (s0 > A) res.Add(SlideKey(s0, 0, bx + w.X, by + w.Y, l[j]));   // an instant move
+                        continue;
+                    }
+                    if (b <= a) continue;
+                    if (a == s0 && b == e) res.Add(SlideKey(a, (b - a) / 180, bx + w.X, by + w.Y, l[j]));
+                    else
+                    {
+                        int steps = w.Linear || w.Curve == null ? 1 : Math.Max(2, Math.Min(32, (int)Math.Ceiling((b - a) / 180 * 8)));
+                        for (int s = 0; s < steps; s++)
+                        {
+                            double ta = a + (b - a) * s / steps, tb = a + (b - a) * (s + 1) / steps;
+                            Eval(w, fx[j], fy[j], tb, out vx, out vy);
+                            res.Add(SlideKey(ta, (tb - ta) / 180, bx + vx, by + vy, -1));
+                        }
+                    }
+                    // Cut by the next move inside the stay: the tile jumps to this move's target first.
+                    if (cut && s1 > A && s1 < L) res.Add(SlideKey(s1, 0, bx + w.X, by + w.Y, -1));
+                }
+            }
+            return res;
+        }
+
+        private static PlanetKey SlideKey(double at, double beats, double x, double y, int move)
+            => new PlanetKey { Offset = at, Slide = true, X = x, Y = y, Duration = beats, Move = move };
+
+        // A tile move's offset at host time `at`, from (fx, fy); a NaN axis stays where it was.
+        private static void Eval(TileMove w, double fx, double fy, double at, out double x, out double y)
+        {
+            double f = w.Beats <= 0 ? 1 : Math.Max(0, Math.Min(1, (at - w.Offset) / (180 * w.Beats)));
+            double p = w.Linear || w.Curve == null ? f : w.Curve(f);
+            x = double.IsNaN(w.X) ? fx : fx + (w.X - fx) * p;
+            y = double.IsNaN(w.Y) ? fy : fy + (w.Y - fy) * p;
+        }
+
+        // The game's SetSpeed icon for a speed change (scnGame.ApplyEventsToFloors): within 5% none,
+        // slower to 45% or less a double snail, faster by 105% or more a double rabbit.
+        // 0 none, 1 snail, 2 double snail, 3 rabbit, 4 double rabbit (CustomFloorIcon's values).
+        internal static int SpeedIcon(double prev, double cur)
+        {
+            if (prev <= 0) prev = 1;
+            if (cur <= 0) cur = 1;
+            double r = (cur - prev) / prev, a = Math.Abs(r);
+            if (a <= 0.05) return 0;
+            return r <= 0 ? (1 - a > 0.45 ? 1 : 2) : (a >= 1.05 ? 4 : 3);
+        }
+
         // Fake tiles fade in `lead` host beats before the first hit; a negative offset is not allowed.
         internal static double RevealOffset(double startBeat, double lead = 2) => Math.Max(0, 180.0 * (startBeat - lead));
 
@@ -196,6 +380,171 @@ namespace Sapphire
         internal static double LeaveOffset(FakeTile[] t, int i, double startBeat, double hostBpm, double fakeBpm)
             => i + 1 < t.Length ? HostOffset(t[i + 1].Beat, startBeat, hostBpm, fakeBpm)
                                 : EndOffset(t, startBeat, hostBpm, fakeBpm);
+
+        /* The game's tile animation, per fake tile (ffxFloorAppearPlus / ffxFloorDisappearPlus, IL):
+           a tile appears Ahead of its own beats before its hit (Drop / Rise: twice that, falling for
+           Ahead) and disappears Behind beats after the planet reaches the next tile, each over
+           min(half its beat, 0.5 s). Offsets the game gives in world units are 1.5 to a tile; its
+           random ones come from a seeded Random here, so a rebuild keeps them. */
+        internal static List<AnimMove> AnimMoves(FakeTile[] t, IList<TileAnim> anim, double startBeat, double hostBpm, double fakeBpm, double size, int seed)
+        {
+            double world = size / 1.5;   // t is already scaled by size
+            var list = new List<AnimMove>();
+            double hostSpb = 60 / hostBpm, deg = 180 / hostSpb;
+            for (int i = 0; i < t.Length; i++)
+            {
+                var a = anim[i];
+                var rnd = new Random(seed * 7919 + i);
+                double spb = 60 / (fakeBpm * (t[i].Speed > 0 ? t[i].Speed : 1));
+                double beats = Math.Min(0.5 * spb, 0.5) / hostSpb;
+                if (a.In > 0 && a.In <= 8)
+                {
+                    bool fall = a.In == 7 || a.In == 8;
+                    double at = Math.Max(0, HostOffset(t[i].Beat, startBeat, hostBpm, fakeBpm) - (fall ? 2 : 1) * a.Ahead * spb * deg);
+                    var s = new AnimMove { Tile = i, Start = true };
+                    var e = new AnimMove { Tile = i, Appear = true, Offset = at, Beats = beats, Ease = "OutSine" };
+                    switch (a.In)
+                    {
+                        case 1: case 2:   // Assemble: in from a random spot and tilt
+                            double r = (a.In == 1 ? 4 : 8) * world;
+                            s.Pos = new[] { Rand(rnd, r), Rand(rnd, r) }; s.Spin = Rand(rnd, 75);
+                            e.Pos = new[] { 0.0, 0.0 }; e.Spin = 0;
+                            break;
+                        case 3:           // Extend: grows out of the tile before
+                            s.Scale = 0; s.Pos = i > 0 ? new[] { t[i - 1].X - t[i].X, t[i - 1].Y - t[i].Y } : new[] { 0.0, 0.0 };
+                            e.Scale = 100; e.Pos = new[] { 0.0, 0.0 };
+                            break;
+                        case 4: s.Scale = 0; e.Scale = 100; e.Ease = "OutQuad"; break;
+                        case 5: s.Scale = 0; s.Spin = -180; e.Scale = 100; e.Spin = 0; break;
+                        case 6: s.Opacity = 0; e.Opacity = 1; e.Ease = "Linear"; break;
+                        default:          // Drop / Rise: falls the whole lead, full size an eighth in
+                            s.Scale = 0; s.Pos = new[] { 0.0, (a.In == 7 ? 8 : -8) * world };
+                            e.Pos = new[] { 0.0, 0.0 }; e.Beats = a.Ahead * spb / hostSpb; e.Ease = "Linear";
+                            list.Add(new AnimMove { Tile = i, Appear = true, Offset = at, Beats = e.Beats / 8, Ease = "OutQuad", Scale = 100 });
+                            break;
+                    }
+                    list.Add(s);
+                    list.Add(e);
+                }
+                if (a.Out > 0 && a.Out <= 6 && i + 1 < t.Length)
+                {
+                    double at = HostOffset(t[i + 1].Beat, startBeat, hostBpm, fakeBpm) + a.Behind * spb * deg;
+                    var e = new AnimMove { Tile = i, Offset = at, Beats = beats, Ease = "OutSine" };
+                    switch (a.Out)
+                    {
+                        case 1: case 2:   // Scatter: off to a random spot and tilt
+                            double r = (a.Out == 1 ? 4 : 8) * world;
+                            e.Pos = new[] { Rand(rnd, r), Rand(rnd, r) }; e.Spin = Rand(rnd, 75);
+                            break;
+                        case 3: e.Scale = 0; e.Pos = new[] { t[i + 1].X - t[i].X, t[i + 1].Y - t[i].Y }; break;   // Retract into the next tile
+                        case 4: e.Scale = 0; e.Ease = "OutQuad"; break;
+                        case 5: e.Scale = 0; e.Spin = -180; break;
+                        default: e.Opacity = 0; e.Ease = "Linear"; break;
+                    }
+                    list.Add(e);
+                }
+            }
+            return list;
+        }
+
+        /* A hit-split tile's stand-in (MultitrackInsertWriter) moves like the main floor it draws.
+           AnimMoves at 60 BPM, where a beat is a second: Offset and Beats come back in seconds
+           (Start moves at 0). prev/next: the tiles around it, in tiles from its spot; spot: where
+           its hold slide leaves it ({0,0} off a hold), already added to a leaving move's Pos. */
+        internal static List<AnimMove> StandInMoves(TileAnim a, double[] prev, double[] next, double[] spot,
+                                                    double sec, double nextSec, double spb, int seed,
+                                                    double prevSec = double.NaN, double prevSpb = 0)
+        {
+            var t = new List<FakeTile>();
+            bool known = prev != null && !double.IsNaN(prevSec) && prevSpb > 0;
+            if (prev != null) t.Add(known ? new FakeTile { X = prev[0], Y = prev[1], Beat = prevSec, Speed = 1 / prevSpb }
+                                          : new FakeTile { X = prev[0], Y = prev[1], Beat = sec - spb, Speed = 1 / spb });
+            int me = t.Count;
+            t.Add(new FakeTile { Beat = sec, Speed = 1 / spb });
+            if (next != null) t.Add(new FakeTile { X = next[0] - spot[0], Y = next[1] - spot[1], Beat = nextSec, Speed = 1 / spb });
+            var anim = new TileAnim[t.Count];
+            for (int i = 0; i < anim.Length; i++) anim[i] = a;
+            var all = AnimMoves(t.ToArray(), anim, 0, 60, 60, 1, seed);
+            var list = all.FindAll(x => x.Tile == me);
+            // Ahead counts the tile's own beats, so a slow tile would pop in long before the track
+            // around it: it comes no earlier than the tile before it.
+            double floor = double.NegativeInfinity;
+            if (known) foreach (var x in all) if (x.Tile == 0 && x.Appear) floor = Math.Max(floor, x.Offset);
+            foreach (var x in list)
+            {
+                if (x.Appear && x.Offset < floor) x.Offset = floor;
+                x.Offset /= 180;
+                if (x.Pos != null && !x.Start && !x.Appear) { x.Pos[0] += spot[0]; x.Pos[1] += spot[1]; }
+            }
+            return list;
+        }
+
+        /* Every track's decoration depths, id → [planets, tile 0, tile 1, …]. A decoration's sorting
+           order is -depth on layer Bg (depth ≥ 0, under the main track's Floor) or Default (depth < 0,
+           over the track and its planets), so a smaller depth is on top either way. Under the main
+           track the stack runs from 0 down, over it from -1 up; the higher Layer, then the later
+           track, nearest the top. A track's planets go over its tiles, tile 0 (hit first) over the rest. */
+        internal static Dictionary<int, int[]> Depths(IList<StackItem> items)
+        {
+            var r = new Dictionary<int, int[]>();
+            var under = new List<StackItem>(); var over = new List<StackItem>();
+            foreach (var s in items) (s.Over ? over : under).Add(s);
+            Comparison<StackItem> up = (a, b) => a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) : a.Id.CompareTo(b.Id);
+            under.Sort((a, b) => up(b, a));
+            over.Sort(up);
+            int o = 0;
+            foreach (var s in under)
+            {
+                var d = new int[s.Count + 1];
+                for (int i = 0; i <= s.Count; i++) d[i] = o + i;
+                r[s.Id] = d; o += s.Count + 1;
+            }
+            o = 1;
+            foreach (var s in over)
+            {
+                var d = new int[s.Count + 1];
+                for (int i = 0; i <= s.Count; i++) d[i] = -(o + s.Count - i);
+                r[s.Id] = d; o += s.Count + 1;
+            }
+            return r;
+        }
+
+        /* Custom tile animation presets: an appear pose a tile grows from, and a passed pose it goes
+           to, as {scale %, X, Y (its own tiles), spin °}. Index 0 (opacity only) is the model's default. */
+        internal static readonly string[] StartPresets = { "Fade", "Grow", "Grow and spin", "Drop", "Rise", "Slide from left", "Slide from right" };
+        internal static readonly double[][] StartPoses =
+        {
+            new double[] { 100, 0, 0, 0 }, new double[] { 0, 0, 0, 0 }, new double[] { 0, 0, 0, -180 },
+            new double[] { 100, 0, 3, 0 }, new double[] { 100, 0, -3, 0 }, new double[] { 100, -3, 0, 0 }, new double[] { 100, 3, 0, 0 },
+        };
+        internal static readonly string[] EndPresets = { "Fade", "Shrink", "Shrink and spin", "Fall", "Float up", "Slide left", "Slide right" };
+        internal static readonly double[][] EndPoses =
+        {
+            new double[] { 100, 0, 0, 0 }, new double[] { 0, 0, 0, 0 }, new double[] { 0, 0, 0, 180 },
+            new double[] { 100, 0, -3, 0 }, new double[] { 100, 0, 3, 0 }, new double[] { 100, -3, 0, 0 }, new double[] { 100, 3, 0, 0 },
+        };
+
+        // The preset a pose is, or -1 (custom).
+        internal static int PresetOf(double[][] poses, double scale, double x, double y, double spin)
+        {
+            for (int i = 0; i < poses.Length; i++)
+            {
+                var p = poses[i];
+                if (Math.Abs(p[0] - scale) < 1e-6 && Math.Abs(p[1] - x) < 1e-6 && Math.Abs(p[2] - y) < 1e-6 && Math.Abs(p[3] - spin) < 1e-6) return i;
+            }
+            return -1;
+        }
+
+        // The floor an event at a time goes on (the last entered by then) and the seconds after its entry.
+        internal static int FloorAt(IList<double> secs, double time, out double rel)
+        {
+            int k = 0;
+            while (k + 1 < secs.Count && secs[k + 1] <= time) k++;
+            rel = Math.Max(0, time - secs[k]);
+            return k;
+        }
+
+        private static double Rand(Random r, double span) => (r.NextDouble() * 2 - 1) * span;
 
         internal static double EndOffset(FakeTile[] t, double startBeat, double hostBpm, double fakeBpm)
             => HostOffset(t[t.Length - 1].Beat, startBeat, hostBpm, fakeBpm) + 180.0;
@@ -233,8 +582,13 @@ namespace Sapphire
         public HashSet<int> Twirls = new HashSet<int>();
         public string TrackColor = "ffffff", PlanetColor = "ffffff";
         public bool HideOutside = true, FadePassed = true;
+        // Tiles appear and go with the main track's AnimateTrack (TileAnim); off = the reveal / passed-tile settings below.
+        public bool Mimic = true;
         public bool EndTile;           // Portal icon on the last fake tile, like a real level's end
         public bool Camera;            // placed relative to the camera instead of the host tile
+        public int Layer;              // among tracks: the higher on top (MultitrackLayout.Depths)
+        public bool OverMain;          // drawn over the main track (and its planets); under it by default
+        public bool FromMain;          // made from main-track tiles, still pressed there: Insert hits skips its hits on them
         public string HitTag = "";     // events tagged this are copied onto every fake hit
         // A PlaySound on every fake hit, so the run is heard. The game's HitSound by name: this
         // layer stays game-free for tools/multitrack-check. "" = none.
@@ -242,6 +596,12 @@ namespace Sapphire
         public int HitVolume = 100;
         public double Lead = 2, RevealBeats = 1, FadeBeats = 0.5; // host beats: fade-in lead, its length, passed-tile fade
         public int Opacity = 100;      // what the track fades in to
+        public bool TileReveal;        // each tile fades in Lead beats before its planet reaches it
+        public double OutDelay = 1, OutBeats = 1;   // end fade-out: host beats after the last hit, its length
+        public string InEase = "OutSine", OutEase = "OutSine", PassEase = "OutSine"; // DOTween Ease by name
+        // Motion with the fade: a tile appears from scale %, offset (its own tiles) and spin (degrees),
+        // and a passed tile goes to them.
+        public double InScale = 100, InX, InY, InSpin, PassScale = 100, PassX, PassY, PassSpin;
         public string Style = "Standard"; // the game's TrackStyle by name
         // v2: the track as edited in a swap. Captured = the game's floors at the last swap out
         // (tile units, size 1), the only timing source outside a swap; EventsJson = its own
@@ -332,12 +692,29 @@ namespace Sapphire
             sb.Append(" tw=").Append(string.Join(",", ts.ToArray()));
             sb.Append(" tc=").Append(TrackColor).Append(" pc=").Append(PlanetColor);
             sb.Append(" hide=").Append(HideOutside ? 1 : 0).Append(" fade=").Append(FadePassed ? 1 : 0);
+            if (!Mimic) sb.Append(" ta=0");
+            if (Layer != 0) sb.Append(" ly=").Append(Layer.ToString(Inv));
+            if (OverMain) sb.Append(" om=1");
+            if (FromMain) sb.Append(" fm=1");
             sb.Append(" end=").Append(EndTile ? 1 : 0);
             if (HitTag.Length > 0) sb.Append(" ht=").Append(HitTag);
             if (Hitsound.Length > 0) sb.Append(" hs=").Append(Hitsound).Append(" hv=").Append(HitVolume.ToString(Inv));
             sb.Append(" lead=").Append(Lead.ToString("R", Inv)).Append(" rv=").Append(RevealBeats.ToString("R", Inv));
             sb.Append(" fb=").Append(FadeBeats.ToString("R", Inv)).Append(" op=").Append(Opacity.ToString(Inv));
             sb.Append(" st=").Append(Style);
+            if (TileReveal) sb.Append(" tr=1");
+            sb.Append(" od=").Append(OutDelay.ToString("R", Inv)).Append(" ob=").Append(OutBeats.ToString("R", Inv));
+            if (InEase != "OutSine") sb.Append(" ie=").Append(InEase);
+            if (OutEase != "OutSine") sb.Append(" oe=").Append(OutEase);
+            if (PassEase != "OutSine") sb.Append(" pe=").Append(PassEase);
+            if (InScale != 100) sb.Append(" isc=").Append(InScale.ToString("R", Inv));
+            if (InX != 0) sb.Append(" ix=").Append(InX.ToString("R", Inv));
+            if (InY != 0) sb.Append(" iy=").Append(InY.ToString("R", Inv));
+            if (InSpin != 0) sb.Append(" isp=").Append(InSpin.ToString("R", Inv));
+            if (PassScale != 100) sb.Append(" psc=").Append(PassScale.ToString("R", Inv));
+            if (PassX != 0) sb.Append(" px=").Append(PassX.ToString("R", Inv));
+            if (PassY != 0) sb.Append(" py=").Append(PassY.ToString("R", Inv));
+            if (PassSpin != 0) sb.Append(" psp=").Append(PassSpin.ToString("R", Inv));
             if (TimingLocked) sb.Append(" tl=1");
             if (InsertSig.Length > 0) sb.Append(" is=").Append(InsertSig);
             if (Captured != null && Captured.Count > 0)
@@ -346,8 +723,10 @@ namespace Sapphire
                 foreach (var f in Captured)
                 {
                     int flags = (f.Midspin ? 1 : 0) | (f.Twirl ? 2 : 0) | (f.Ccw ? 4 : 0);
-                    c.Add(string.Join(":", new[] { R(f.X), R(f.Y), R(f.Rotation), R(f.Tail), R(f.TrackAngle),
-                        R(f.Sweep), R(f.Beat), flags.ToString(Inv), R(f.Speed > 0 ? f.Speed : 1) }));
+                    string item = string.Join(":", new[] { R(f.X), R(f.Y), R(f.Rotation), R(f.Tail), R(f.TrackAngle),
+                        R(f.Sweep), R(f.Beat), flags.ToString(Inv), R(f.Speed > 0 ? f.Speed : 1) });
+                    if (f.Hold != 0) item += ":" + f.Hold.ToString(Inv) + ":" + R(f.IconAngle);
+                    c.Add(item);
                 }
                 sb.Append(" cap=").Append(string.Join(";", c.ToArray()));
             }
@@ -365,6 +744,7 @@ namespace Sapphire
             var m = new MultitrackModel();
             int nl = text.IndexOf('\n');
             if (nl >= 0) { m.EventsJson = text.Substring(nl + 1); text = text.Substring(0, nl); }
+            bool outSet = false;
             foreach (var part in text.Split(' '))
             {
                 int eq = part.IndexOf('=');
@@ -386,6 +766,10 @@ namespace Sapphire
                     case "pc": m.PlanetColor = v; break;
                     case "hide": m.HideOutside = v == "1"; break;
                     case "fade": m.FadePassed = v == "1"; break;
+                    case "ta": m.Mimic = v != "0"; break;
+                    case "ly": int.TryParse(v, NumberStyles.Integer, Inv, out m.Layer); break;
+                    case "om": m.OverMain = v == "1"; break;
+                    case "fm": m.FromMain = v == "1"; break;
                     case "end": m.EndTile = v == "1"; break;
                     case "ht": m.HitTag = v; break;
                     case "hs": m.Hitsound = v; break;
@@ -398,6 +782,20 @@ namespace Sapphire
                     case "tl": m.TimingLocked = v == "1"; break;
                     case "is": m.InsertSig = v; break;
                     case "cap": m.Captured = ParseCaptured(v); break;
+                    case "tr": m.TileReveal = v == "1"; break;
+                    case "od": m.OutDelay = Num(v, 1); break;
+                    case "ob": m.OutBeats = Num(v, 1); outSet = true; break;
+                    case "ie": m.InEase = v; break;
+                    case "oe": m.OutEase = v; break;
+                    case "pe": m.PassEase = v; break;
+                    case "isc": m.InScale = Num(v, 100); break;
+                    case "ix": m.InX = Num(v, 0); break;
+                    case "iy": m.InY = Num(v, 0); break;
+                    case "isp": m.InSpin = Num(v, 0); break;
+                    case "psc": m.PassScale = Num(v, 100); break;
+                    case "px": m.PassX = Num(v, 0); break;
+                    case "py": m.PassY = Num(v, 0); break;
+                    case "psp": m.PassSpin = Num(v, 0); break;
                 }
             }
             m.HitTag = CleanTag(m.HitTag);
@@ -408,6 +806,11 @@ namespace Sapphire
             m.Lead = Math.Max(0, m.Lead);
             m.RevealBeats = Math.Max(0, m.RevealBeats);
             m.FadeBeats = Math.Max(0, m.FadeBeats);
+            if (!outSet) m.OutBeats = m.RevealBeats;   // before v2's own fade-out, it reused the fade-in length
+            m.OutDelay = Math.Max(0, m.OutDelay);
+            m.OutBeats = Math.Max(0, m.OutBeats);
+            m.InScale = Math.Max(0, m.InScale);
+            m.PassScale = Math.Max(0, m.PassScale);
             if (m.Size <= 0) m.Size = 1;
             return m;
         }
@@ -426,6 +829,8 @@ namespace Sapphire
                     TrackAngle = Num(p[4], 0), Sweep = Num(p[5], 0), Beat = Num(p[6], 0),
                     Midspin = (flags & 1) != 0, Twirl = (flags & 2) != 0, Ccw = (flags & 4) != 0,
                     Speed = p.Length > 8 ? Num(p[8], 1) : 1,
+                    Hold = p.Length > 10 ? (int)Num(p[9], 0) : 0,
+                    IconAngle = p.Length > 10 ? Num(p[10], 0) : 0,
                 });
             }
             return list.Count > 0 ? list : null;

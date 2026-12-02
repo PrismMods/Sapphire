@@ -48,7 +48,7 @@ namespace Sapphire
                 _f0 = FakeTile0(ed, m, en.Host); _ox0 = m.OriginX; _oy0 = m.OriginY;
                 _hostTime = ADOBase.lm.listFloors[en.Host].entryTime + AudioAnalysis.SongShift(main);
                 _hostBpm = MultitrackWriter.HostBpm(ed, en.Host);
-                var sub = SubLevel(main, m);
+                var sub = SubLevel(main, m, MultitrackBake.MainAnim(ed, en.Host));
                 EditorMultitrack.Exit();
                 try { ed.DeselectFloors(false); ed.DeselectAllDecorations(); } catch { }
                 // Before the swap, while the main floors and decorations still exist. A camera-placed
@@ -170,7 +170,7 @@ namespace Sapphire
 
         // A settings-only copy of the main level (LevelData.Copy with its big lists swapped out
         // for the call), then the multitrack's own path and events.
-        private static LevelData SubLevel(LevelData main, MultitrackModel m)
+        private static LevelData SubLevel(LevelData main, MultitrackModel m, TileAnim anim)
         {
             var evs = main.levelEvents; var decs = main.decorations; var ang = main.angleData;
             LevelData sub;
@@ -193,6 +193,13 @@ namespace Sapphire
             sub.trackSettings["trackColor"] = m.TrackColor;
             sub.trackSettings["trackColorType"] = TrackColorType.Single;
             if (Enum.TryParse(m.Style, out TrackStyle style)) sub.trackSettings["trackStyle"] = style;
+            // Played in the track editor, its floors come and go as the fake tiles will: the main track's
+            // way at the host, or (Custom) not at all.
+            if (!m.Mimic) anim = new TileAnim();
+            sub.trackSettings["trackAnimation"] = (TrackAnimationType)anim.In;
+            sub.trackSettings["beatsAhead"] = (float)anim.Ahead;
+            sub.trackSettings["trackDisappearAnimation"] = (TrackAnimationType2)anim.Out;
+            sub.trackSettings["beatsBehind"] = (float)anim.Behind;
             return sub;
         }
 
@@ -247,6 +254,21 @@ namespace Sapphire
                 var tile = MultitrackLayout.FromFloor(p.x, p.y, f.entryangle * rad, f.exitangle * rad, f.angleLength * rad,
                     f.entryTime - t0, x.Bpm, f.midSpin, x.Twirls.Contains(i), f.isCCW, ts);
                 tile.Speed = f.speed;
+                // The game's own hold arrow / release icon (FloorIcon 11–14 = CustomFloorIcon 7–10), at
+                // its world angle: a Floor decoration re-angles it from its own unset entry and exit.
+                // A hold start keeps its arrow where the game shows a speed or twirl icon instead.
+                bool start = f.holdLength > -1;
+                if (start || (f.floorIcon >= FloorIcon.HoldArrowShort && f.floorIcon <= FloorIcon.HoldReleaseLong))
+                {
+                    tile.Hold = start ? (int)(f.holdLength == 0 ? CustomFloorIcon.HoldArrowShort : CustomFloorIcon.HoldArrowLong)
+                        : (int)CustomFloorIcon.HoldArrowShort + (f.floorIcon - FloorIcon.HoldArrowShort);
+                    try
+                    {
+                        float a = start ? MultitrackInsertWriter.HoldIconAngle(f) : f.floorRenderer.material.GetFloat("_IconAngle");
+                        tile.IconAngle = (a - f.floorRenderer.transform.eulerAngles.z * Mathf.Deg2Rad) * rad;
+                    }
+                    catch { }
+                }
                 x.Captured.Add(tile);
             }
             MultitrackLayout.StripCountIn(x.Captured, scrConductor.instance.adjustedCountdownTicks, playing);

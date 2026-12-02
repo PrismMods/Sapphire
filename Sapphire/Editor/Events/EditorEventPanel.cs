@@ -1122,11 +1122,10 @@ namespace Sapphire
             _sig = 0;
         }
 
-        // Alt+Backspace: every event on the selected tile(s), the tiles themselves stay.
+        // Alt+Backspace: every event on the selected (or picked) tiles, the tiles themselves stay.
         private static void DeleteSelectedTilesEvents(scnEditor ed)
         {
-            var seqs = new HashSet<int>();
-            try { foreach (var f in ed.selectedFloors) if (f != null) seqs.Add(f.seqID); } catch { }
+            var seqs = new HashSet<int>(EditorPicks.Targets(ed));
             if (seqs.Count == 0) return;
             var list = new List<ADOFAI.LevelEvent>();
             try { foreach (var e in ed.events) if (e != null && seqs.Contains(e.floor)) list.Add(e); } catch { }

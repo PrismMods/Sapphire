@@ -83,6 +83,7 @@ namespace Sapphire
                              || type == LevelEventType.FreeRoamRemove || type == LevelEventType.FreeRoamWarning) r.FreeRoam++;
                     else if (type == LevelEventType.ColorTrack && e.floor == 0) r.Converted++; // the track colour (Capture)
                     else if (type == LevelEventType.MoveTrack) { ed.events.Add(MoveTrack(e, host, m, t)); r.Converted++; }
+                    else if (type == LevelEventType.AnimateTrack && m.Mimic) r.Converted++;   // TileAnims
                     else if (ToHost.Contains(type)) { ed.events.Add(Copied(e, host, m, t, r)); r.Converted++; }
                     else r.Skipped++;
                 }
@@ -90,6 +91,47 @@ namespace Sapphire
             }
             SyncDecorations(ed, m, decos);
             return r;
+        }
+
+        /* The game's tile animation per fake tile: the main track's at the host (its level settings,
+           then each AnimateTrack up to the host), then the track's own AnimateTrack from its tile on. */
+        internal static TileAnim[] TileAnims(scnEditor ed, int host, MultitrackModel m, FakeTile[] t)
+        {
+            var cur = MainAnim(ed, host);
+            var own = Decode(m.EventsJson).FindAll(e => e.eventType == LevelEventType.AnimateTrack);
+            own.Sort((x, y) => x.floor.CompareTo(y.floor));
+            var r = new TileAnim[t.Length];
+            for (int i = 0, k = 0; i < t.Length; i++)
+            {
+                while (k < own.Count && own[k].floor <= i) Animate(ref cur, own[k++]);
+                r[i] = cur;
+            }
+            return r;
+        }
+
+        internal static TileAnim MainAnim(scnEditor ed, int host)
+        {
+            var ld = ed.levelData;
+            var cur = new TileAnim { In = (int)ld.trackAnimation, Out = (int)ld.trackDisappearAnimation,
+                                     Ahead = ld.trackBeatsAhead, Behind = ld.trackBeatsBehind };
+            var main = ed.events.FindAll(e => e != null && e.eventType == LevelEventType.AnimateTrack && e.floor <= host);
+            main.Sort((x, y) => x.floor.CompareTo(y.floor));
+            foreach (var e in main) Animate(ref cur, e);
+            return cur;
+        }
+
+        // scnGame.ApplyEventsToFloors: each half only when its type is on.
+        private static void Animate(ref TileAnim a, LevelEvent e)
+        {
+            bool off;
+            try
+            {
+                if (!(e.disabled != null && e.disabled.TryGetValue("trackAnimation", out off) && off))
+                { a.In = Convert.ToInt32(e["trackAnimation"]); a.Ahead = e.GetFloat("beatsAhead"); }
+                if (!(e.disabled != null && e.disabled.TryGetValue("trackDisappearAnimation", out off) && off))
+                { a.Out = Convert.ToInt32(e["trackDisappearAnimation"]); a.Behind = e.GetFloat("beatsBehind"); }
+            }
+            catch { }
         }
 
         // ── timing and placement ───────────────────────────────────────
@@ -176,13 +218,39 @@ namespace Sapphire
             return c;
         }
 
-        private static LevelEvent MoveTrack(LevelEvent e, int host, MultitrackModel m, FakeTile[] t)
+        // The fake tiles a MoveTrack moves: startTile..endTile, every (gapLength+1)th.
+        private static List<int> Range(LevelEvent e, FakeTile[] t)
         {
             int a = TileIndex(e, "startTile", t), b = TileIndex(e, "endTile", t);
             if (b < a) { int x = a; a = b; b = x; }
             int step = Math.Max(0, (int)F(e, "gapLength")) + 1;
+            var list = new List<int>();
+            for (int j = a; j <= b; j += step) list.Add(j);
+            return list;
+        }
+
+        // Every MoveTrack's position part per fake tile, in host time, so the planets ride along.
+        internal static List<TileMove> TileMoves(MultitrackModel m, FakeTile[] t)
+        {
+            var list = new List<TileMove>();
+            if (t.Length == 0) return list;
+            foreach (var e in Decode(m.EventsJson))
+            {
+                if (e.eventType != LevelEventType.MoveTrack || !On(e, "positionOffset") || !(e["positionOffset"] is Vector2 po)) continue;
+                var ease = e["ease"] is Ease ez ? ez : Ease.Linear;
+                double at = HostAt(t, m, e.floor, F(e, "angleOffset")), beats = HostBeats(t, m, e.floor, F(e, "duration"));
+                Func<double, double> curve = f => DG.Tweening.Core.Easing.EaseManager.Evaluate(ease, null, (float)f, 1f, 1.70158f, 0f);
+                foreach (int j in Range(e, t))
+                    list.Add(new TileMove { Tile = j, Offset = at, Beats = beats, X = po.x * m.Size, Y = po.y * m.Size,
+                                            Ease = (int)ease, Linear = ease == Ease.Linear, Curve = curve });
+            }
+            return list;
+        }
+
+        private static LevelEvent MoveTrack(LevelEvent e, int host, MultitrackModel m, FakeTile[] t)
+        {
             var tags = new List<string>();
-            for (int j = a; j <= b; j += step) tags.Add(m.Tag + "f" + j);
+            foreach (int j in Range(e, t)) tags.Add(m.Tag + "f" + j);
             float size = (float)m.Size;
             var kv = new List<object>();
             if (On(e, "positionOffset") && e["positionOffset"] is Vector2 po) { kv.Add("positionOffset"); kv.Add(po * size * MultitrackWriter.OffUnit); }

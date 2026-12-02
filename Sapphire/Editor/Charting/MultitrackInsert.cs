@@ -42,7 +42,10 @@ namespace Sapphire
         public int Group = 1;                      // midspins per hit: 1 split/chord, 3 in a hold
         public int HoldTurns = -1, HoldDist = -1;  // the head's Hold before the insert
         public int Radius;                         // 1: a ScaleRadius 0 on the head; 2: and one restoring it on the next tile
-        public double ShiftX = double.NaN, ShiftY; // the PositionTrack on the next tile that undoes radius 0's shortfall
+        public double ShiftX = double.NaN, ShiftY; // the PositionTrack that undoes radius 0's shortfall
+        public bool ShiftOnHead;                   // on the head (mvh=); older inserts put it on the next tile (mv=)
+        public bool Stick;                         // a stickToFloors PositionTrack on the next tile (stk=1)
+        public bool HideBack;                      // a Hide on the next tile putting the level's back (hid=1)
     }
 
     /* Hidden hits on the main track that move no visible tile and no main hit. A hit at fraction f

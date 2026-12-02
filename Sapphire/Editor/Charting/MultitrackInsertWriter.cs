@@ -17,7 +17,8 @@ namespace Sapphire
        tile (the head) carries an EditorComment "#sapphire-mtins v1 orig=<facing> n=<added>", so the
        next insert, or RemoveAll, puts the tile back first. ColorTrack, Hide and Twirl encode only
        their own properties (no eventTag survives a save), so what is ours is known by place: the
-       floors after a marked head, and the head's see-through ColorTrack. The head and the floors
+       floors after a marked head, the head's see-through ColorTrack, and the next tile's Hide that
+       turns icons back on (marker "hid=1"; Hide carries floor to floor). The head and the floors
        after it are hidden; a split tile is drawn again by a stand-in floor decoration, a chord's
        last floor (the tile itself, half a degree off) is left showing. A split hold (marker adds
        "g=3 hold=<turns> dist=<distanceMultiplier>", the head's own Hold before it was cut down to
@@ -65,6 +66,8 @@ namespace Sapphire
                 foreach (var en in MultitrackWriter.FindAll(ed))
                 {
                     var hs = HitSecs(ed, en);
+                    // Made from main tiles: those hits are pressed there already.
+                    if (en.Model.FromMain) hs.RemoveAll(s => main.Exists(t => Math.Abs(t.Sec - s) < 0.005));
                     MultitrackInsert.DropEndOnMain(hs, main);
                     hits.AddRange(hs);
                 }
@@ -78,8 +81,23 @@ namespace Sapphire
 
                 // Stand-ins take the tile's look from before it is hidden.
                 var standIns = new List<LevelEvent>();
+                var reach = new List<Vector2>();   // head to the next tile, in tiles, before the split
+                var before = new List<Vector2>();  // head to the tile before
+                float ts = 1.5f;
+                try { ts = scrController.instance.tileSize; } catch { }
                 foreach (var o in ops)
-                    if (o.Facings != null && o.Kind != InsertKind.Chord) standIns.Add(StandIn(floors[o.Tile], main[o.Tile]));
+                    if (o.Facings != null && o.Kind != InsertKind.Chord)
+                    {
+                        standIns.Add(StandIn(floors[o.Tile], main[o.Tile]));
+                        reach.Add(o.Tile + 1 < floors.Count
+                            ? (Vector2)(floors[o.Tile + 1].transform.position - floors[o.Tile].transform.position) / ts
+                            : Vector2.zero);
+                        before.Add(o.Tile > 0
+                            ? (Vector2)(floors[o.Tile - 1].transform.position - floors[o.Tile].transform.position) / ts
+                            : Vector2.zero);
+                    }
+                var secs = new List<double>();
+                foreach (var mt in main) secs.Add(mt.Sec);
 
                 int oldLast = angles.Count;
                 HashSet<int> tw; int[] first;
@@ -91,6 +109,7 @@ namespace Sapphire
                 Remap(ed, first, last, oldLast, newLast);
 
                 int si = 0;
+                var glides = new List<Glide>();
                 bool quiet = MainClass.Settings == null || MainClass.Settings.InsertQuietHolds;
                 foreach (var o in ops)
                 {
@@ -98,6 +117,7 @@ namespace Sapphire
                     r.Inserted += o.Hits; r.Chords += o.Chords; r.Tight += o.Tight;
                     int h = first[o.Tile], n = o.Facings.Length;
                     bool inHold = o.Kind == InsertKind.InHold;
+                    var shift = Vector2.zero;
                     var mark = new LevelEvent(h, LevelEventType.EditorComment);
                     mark["comment"] = Prefix + "orig=" + o.OrigFacing.ToString("R", CultureInfo.InvariantCulture) + " n=" + (n - 1);
                     LevelEvent he = null;
@@ -126,25 +146,21 @@ namespace Sapphire
                     }
                     if (inHold)
                     {
-                        // Orbit radius 0 over the whole hold: every piece's arc collapses and the hold
-                        // runs as one straight path; the next tile puts the radius back.
-                        float r0 = RadiusAt(ed, h);
-                        var flat = new LevelEvent(h, LevelEventType.ScaleRadius); flat["scale"] = 0f;
-                        bool restore = !ed.events.Exists(e => e != null && e.floor == h + n && e.eventType == LevelEventType.ScaleRadius);
-                        ed.events.Add(flat);
-                        if (restore) { var rb = new LevelEvent(h + n, LevelEventType.ScaleRadius); rb["scale"] = r0; ed.events.Add(rb); }
-                        // At radius 0 the next tile lands one radius short along the hold's exit; move the rest back.
-                        double a = o.OrigFacing * Math.PI / 180, len = r0 / 100.0;
-                        var shift = new Vector2((float)(Math.Cos(a) * len), (float)(Math.Sin(a) * len));
-                        var mv = new LevelEvent(h + n, LevelEventType.PositionTrack); mv["positionOffset"] = shift;
-                        ed.events.Add(mv);
-                        mark["comment"] = (string)mark["comment"] + " rad=" + (restore ? 2 : 1)
-                            + " mv=" + shift.x.ToString("R", CultureInfo.InvariantCulture) + "," + shift.y.ToString("R", CultureInfo.InvariantCulture);
+                        // The planets keep the level's orbit radius: the pivot at the end of the hold sits
+                        // one radius short of the next tile, so the slide stops there.
+                        double a = o.OrigFacing * Math.PI / 180, len = RadiusAt(ed, h) / 100.0;
+                        shift = new Vector2((float)(Math.Cos(a) * len), (float)(Math.Sin(a) * len));
                     }
+                    // Hide carries floor to floor (ApplyEventsToFloors never resets it): the pieces keep the
+                    // level's judgment setting, and the next real tile gets the level's icons back.
+                    var hid = HideAt(ed, h);
+                    bool hideJudge = hid != null && hid.GetBool("hideJudgment"), iconsHidden = hid != null && hid.GetBool("hideTileIcon");
+                    var pieces = new List<LevelEvent>();
                     for (int j = 1; j < n; j++)
                     {
                         int fl = h + j;
                         var hide = new LevelEvent(fl, LevelEventType.Hide);
+                        hide["hideJudgment"] = hideJudge;
                         hide["hideTileIcon"] = true;
                         ed.events.Add(hide);
                         if (inHold)
@@ -159,19 +175,58 @@ namespace Sapphire
                                 int d = end ? MultitrackInsert.LastPieceDistance(dist, turns, o.Turns[j],
                                     MultitrackInsert.Turn(main[o.Tile].Tail, main[o.Tile].Facing, main[o.Tile].Ccw) >= 360) : 0;
                                 ed.events.Add(HoldEvent(fl, o.Turns[j], d, end && landing));
-                                if (end) { ed.events.Add(Hidden(fl)); ed.events.Add(Shrunk(fl)); continue; }
+                                if (end) { ed.events.Add(Hidden(fl)); pieces.Add(Shrunk(fl, true)); ed.events.Add(pieces[pieces.Count - 1]); continue; }
                             }
                             ed.events.Add(Hidden(fl));
-                            ed.events.Add(Shrunk(fl));
+                            pieces.Add(Shrunk(fl, true));
+                            ed.events.Add(pieces[pieces.Count - 1]);
                             continue;
                         }
                         if (j == n - 1 && o.Kind == InsertKind.Chord) continue;
                         ed.events.Add(Hidden(fl));
                         if (o.Facings[j] == MultitrackLayout.MidspinAngle) ed.events.Add(Shrunk(fl));
                     }
-                    if (o.Kind != InsertKind.Chord) { var d = standIns[si++]; d.floor = h; ed.AddDecoration(d, -1); }
+                    int after = o.Tile + 1 < main.Count ? first[o.Tile + 1] : -1;
+                    if (n > 1 && !iconsHidden && after >= 0 && FirstHide(ed, after) == null)
+                    {
+                        var shown = new LevelEvent(after, LevelEventType.Hide);
+                        shown["hideJudgment"] = hideJudge;
+                        shown["hideTileIcon"] = false;
+                        ed.events.Add(shown);
+                        mark["comment"] = (string)mark["comment"] + " hid=1";
+                    }
+                    if (o.Kind != InsertKind.Chord)
+                    {
+                        var d = standIns[si]; d.floor = h;
+                        string id = Token + si;
+                        d["tag"] = Token + " " + id;
+                        bool hasNext = o.Tile + 1 < main.Count;
+                        var spot = Vector2.zero;
+                        // The hold tile rides with the planets to the end of the straight path (one
+                        // radius short of the next tile) over the hold, so the hold reads as progressing.
+                        if (inHold && hasNext)
+                        {
+                            spot = reach[si] - shift;
+                            ed.events.Add(Slide(h, id, spot, (main[o.Tile + 1].Sec - main[o.Tile].Sec) / main[o.Tile].Spb));
+                            // The last piece slides toward the next tile; that slide follows the floors only
+                            // with the next tile sticky too.
+                            int nextFloor = first[o.Tile + 1];
+                            ed.events.Add(Sticky(nextFloor));
+                            mark["comment"] = (string)mark["comment"] + " stk=1";
+                            glides.Add(new Glide { Head = h, Next = nextFloor, Way = spot, Pieces = pieces });
+                        }
+                        // The hidden floor's own appear/disappear animation (the level's, at this tile) runs on its stand-in.
+                        foreach (var a in MultitrackLayout.StandInMoves(MultitrackBake.MainAnim(ed, h), o.Tile > 0 ? V(before[si]) : null,
+                                     hasNext ? V(reach[si]) : null, V(spot), main[o.Tile].Sec, hasNext ? main[o.Tile + 1].Sec : 0,
+                                     main[o.Tile].Spb, si + 1, o.Tile > 0 ? main[o.Tile - 1].Sec : double.NaN,
+                                     o.Tile > 0 ? main[o.Tile - 1].Spb : 0))
+                            ed.events.Add(Animate(id, a, secs, main, first));
+                        si++;
+                        ed.AddDecoration(d, -1);
+                    }
                 }
                 ed.RemakePath(true, true);
+                if (Spread(glides)) ed.RemakePath(true, true);
                 Resign(ed, true);
                 ed.UpdateDecorationObjects();
             }
@@ -237,7 +292,9 @@ namespace Sapphire
             {
                 if (mk.Radius >= 1) { var z = LastRadius(ed, mk.Head, true); if (z != null) comments.Add(z); }
                 if (mk.Radius >= 2) { var b = LastRadius(ed, mk.Head + mk.Added + 1, false); if (b != null) comments.Add(b); }
-                if (!double.IsNaN(mk.ShiftX)) { var s = LastShift(ed, mk.Head + mk.Added + 1, mk.ShiftX, mk.ShiftY); if (s != null) comments.Add(s); }
+                if (mk.Stick) { var k = LastSticky(ed, mk.Head + mk.Added + 1); if (k != null) comments.Add(k); }
+                if (mk.HideBack) { var k = FirstHide(ed, mk.Head + mk.Added + 1); if (k != null) comments.Add(k); }
+                if (!double.IsNaN(mk.ShiftX)) { var s = LastShift(ed, mk.ShiftOnHead ? mk.Head : mk.Head + mk.Added + 1, mk.ShiftX, mk.ShiftY); if (s != null) comments.Add(s); }
             }
             ed.events.RemoveAll(e => e != null && (comments.Contains(e) || Ours(e, heads, added)));
             bool sel = false;
@@ -252,12 +309,26 @@ namespace Sapphire
             return marks.Count;
         }
 
+        private static LevelEvent LastSticky(scnEditor ed, int floor)
+        {
+            LevelEvent last = null;
+            foreach (var e in ed.events)
+            {
+                if (e == null || e.floor != floor || e.eventType != LevelEventType.PositionTrack) continue;
+                try { if (Equals(e["justThisTile"], true) && Equals(e["stickToFloors"], true)) last = e; } catch { }
+            }
+            return last;
+        }
+
         private static LevelEvent LastShift(scnEditor ed, int floor, double x, double y)
         {
             LevelEvent last = null;
             foreach (var e in ed.events)
             {
                 if (e == null || e.floor != floor || e.eventType != LevelEventType.PositionTrack) continue;
+                // Inserts before the fix left the offset switched off: a no-op of ours, also removed.
+                bool off;
+                if (e.disabled != null && e.disabled.TryGetValue("positionOffset", out off) && off && !Equals(e["justThisTile"], true)) { last = e; continue; }
                 Vector2 v;
                 try { v = (Vector2)e["positionOffset"]; } catch { continue; }
                 if (Math.Abs(v.x - x) < 1e-3 && Math.Abs(v.y - y) < 1e-3) last = e;
@@ -266,13 +337,29 @@ namespace Sapphire
         }
 
         // The game re-angles a Floor decoration's hold arrow from its own floor's (unset) entry and
-        // exit; a hold stand-in puts back the angle Insert stored in its trackIconAngle.
+        // exit; a hold stand-in or multitrack fake tile puts back the angle stored in its trackIconAngle.
         internal static void FixHoldIcon(scrObjectDecoration d, CustomFloorIcon icon)
         {
             if (icon != CustomFloorIcon.HoldArrowShort && icon != CustomFloorIcon.HoldArrowLong) return;
             var src = d.sourceLevelEvent;
-            if (src == null || d.floor == null || !MultitrackLayout.HasToken(Str(src, "tag"), Token)) return;
+            if (src == null || d.floor == null) return;
+            int id;
+            if (!MultitrackLayout.HasToken(Str(src, "tag"), Token) && MultitrackWriter.TileOf(src, out id) < 0) return;   // nor a fake tile
             d.floor.SetIconAngle(-d.floorIconAngle * Mathf.Deg2Rad);
+        }
+
+        /* A split hold's stand-in sits where a lit floor goes (scrFloor.LightUp): FloorTop, over the
+           hold bars (FloorCover) and under the planets. A decoration depth only reaches Bg or Default,
+           and Default is over Planet. Sorting layers: Bg, Floor, FloorCover, FloorTop, Ring, Planet, Default. */
+        internal static void FixStandInLayer(scrObjectDecoration d)
+        {
+            var src = d.sourceLevelEvent;
+            if (src == null || d.floor == null || d.parentFloor == null || !MultitrackLayout.HasToken(Str(src, "tag"), Token)) return;
+            object icon;
+            try { icon = src["trackIcon"]; } catch { return; }
+            if (!Equals(icon, CustomFloorIcon.HoldArrowShort) && !Equals(icon, CustomFloorIcon.HoldArrowLong)) return;
+            d.floor.floorRenderer.renderer.sortingLayerName = "FloorTop";
+            d.floor.SetSortingOrder(d.parentFloor.floorRenderer.sortingOrder);
         }
 
         private static LevelEvent LastRadius(scnEditor ed, int floor, bool zero)
@@ -287,6 +374,7 @@ namespace Sapphire
         private static bool Ours(LevelEvent e, HashSet<int> heads, HashSet<int> added)
         {
             var t = e.eventType;
+            if (t == LevelEventType.MoveDecorations && (Str(e, "tag") ?? "").StartsWith(Token, StringComparison.Ordinal)) return true;
             if (added.Contains(e.floor))
                 return t == LevelEventType.Twirl || t == LevelEventType.Hide || t == LevelEventType.ColorTrack
                     || t == LevelEventType.PositionTrack || t == LevelEventType.Hold || t == LevelEventType.AutoPlayTiles
@@ -296,7 +384,7 @@ namespace Sapphire
 
         private static bool IsHidden(LevelEvent e)
         {
-            try { return Equals(e["justThisTile"], true) && Str(e, "trackColor") == Clear; } catch { return false; }
+            try { return Equals(e["justThisTile"], true) && Str(e, "trackColor") == Clear && Str(e, "secondaryTrackColor") != MultitrackMove.Mark; } catch { return false; }
         }
 
         private static InsertMarker Marker(LevelEvent e)
@@ -304,7 +392,7 @@ namespace Sapphire
             if (e == null || e.eventType != LevelEventType.EditorComment) return null;
             string c = Str(e, "comment");
             if (c == null || !c.StartsWith(Prefix, StringComparison.Ordinal)) return null;
-            double orig = double.NaN, mx = double.NaN, my = double.NaN; int n = -1, g = 1, hold = -1, dist = -1, rad = 0;
+            double orig = double.NaN, mx = double.NaN, my = double.NaN; int n = -1, g = 1, hold = -1, dist = -1, rad = 0; bool onHead = false, stick = false, hideBack = false;
             foreach (var p in c.Substring(Prefix.Length).Split(' '))
             {
                 if (p.StartsWith("orig=", StringComparison.Ordinal))
@@ -314,9 +402,12 @@ namespace Sapphire
                 else if (p.StartsWith("hold=", StringComparison.Ordinal)) hold = ParseInt(p.Substring(5), -1);
                 else if (p.StartsWith("dist=", StringComparison.Ordinal)) dist = ParseInt(p.Substring(5), -1);
                 else if (p.StartsWith("rad=", StringComparison.Ordinal)) rad = ParseInt(p.Substring(4), 0);
-                else if (p.StartsWith("mv=", StringComparison.Ordinal))
+                else if (p == "stk=1") stick = true;
+                else if (p == "hid=1") hideBack = true;
+                else if (p.StartsWith("mv=", StringComparison.Ordinal) || p.StartsWith("mvh=", StringComparison.Ordinal))
                 {
-                    var xy = p.Substring(3).Split(',');
+                    onHead = p[2] == 'h';
+                    var xy = p.Substring(onHead ? 4 : 3).Split(',');
                     if (xy.Length == 2)
                     {
                         double.TryParse(xy[0], NumberStyles.Float, CultureInfo.InvariantCulture, out mx);
@@ -325,7 +416,7 @@ namespace Sapphire
                 }
             }
             return new InsertMarker { Head = e.floor, Orig = orig, Added = n, Group = g, HoldTurns = hold, HoldDist = dist, Radius = rad,
-                                      ShiftX = mx, ShiftY = my };
+                                      ShiftX = mx, ShiftY = my, ShiftOnHead = onHead, Stick = stick, HideBack = hideBack };
         }
 
         // [heading, 999×g]… then the tile's facing: 999 exactly where the pattern puts it, before the last floor.
@@ -389,6 +480,23 @@ namespace Sapphire
             return best != null ? best.GetFloat("scale") : 100f;
         }
 
+        // The Hide in effect on a floor: its last Hide at or before it, else none.
+        private static LevelEvent HideAt(scnEditor ed, int floor)
+        {
+            LevelEvent best = null;
+            foreach (var e in ed.events)
+                if (e != null && e.eventType == LevelEventType.Hide && e.floor <= floor && (best == null || e.floor >= best.floor))
+                    best = e;
+            return best;
+        }
+
+        private static LevelEvent FirstHide(scnEditor ed, int floor)
+        {
+            foreach (var e in ed.events)
+                if (e != null && e.floor == floor && e.eventType == LevelEventType.Hide) return e;
+            return null;
+        }
+
         // The hold sounds in effect on a floor: its last SetHoldSound at or before it, else the defaults.
         private static LevelEvent HoldSoundAt(scnEditor ed, int floor)
         {
@@ -399,12 +507,88 @@ namespace Sapphire
             return best ?? new LevelEvent(floor, LevelEventType.SetHoldSound);
         }
 
-        private static LevelEvent Shrunk(int floor)
+        private static LevelEvent Slide(int floor, string tag, Vector2 to, double beats) =>
+            Move(floor, tag, 0, beats, DG.Tweening.Ease.Linear, "positionOffset", to);
+
+        // A MoveDecorations with ONLY the named fields enabled.
+        private static LevelEvent Move(int floor, string tag, double offset, double beats, DG.Tweening.Ease ease, params object[] kv)
+        {
+            var e = new LevelEvent(floor, LevelEventType.MoveDecorations);
+            e["tag"] = tag;
+            e["angleOffset"] = (float)offset;
+            e["duration"] = (float)Math.Max(0, beats);
+            e["ease"] = ease;
+            var on = new HashSet<string>();
+            for (int i = 0; i + 1 < kv.Length; i += 2) { e[(string)kv[i]] = kv[i + 1]; on.Add((string)kv[i]); }
+            if (e.disabled != null)
+                foreach (var key in new List<string>(e.disabled.Keys)) e.disabled[key] = !on.Contains(key);
+            return e;
+        }
+
+        // One stand-in move: its time (seconds) onto the main floor entered by then.
+        private static LevelEvent Animate(string tag, AnimMove a, List<double> secs, List<MainTile> main, int[] first)
+        {
+            var kv = new List<object>();
+            if (a.Opacity.HasValue) { kv.Add("opacity"); kv.Add((float)(100 * a.Opacity.Value)); }
+            if (a.Scale.HasValue) { float s = (float)a.Scale.Value; kv.Add("scale"); kv.Add(new Vector2(s, s)); }
+            if (a.Pos != null) { kv.Add("positionOffset"); kv.Add(new Vector2((float)a.Pos[0], (float)a.Pos[1])); }
+            if (a.Spin.HasValue) { kv.Add("rotationOffset"); kv.Add((float)a.Spin.Value); }
+            if (a.Start) return Move(0, tag, 0, 0, DG.Tweening.Ease.Linear, kv.ToArray());
+            double rel;
+            int k = MultitrackLayout.FloorAt(secs, a.Offset, out rel);
+            return Move(first[k], tag, 180 * rel / main[k].Spb, a.Beats / main[k].Spb, MultitrackWriter.EaseOf(a.Ease), kv.ToArray());
+        }
+
+        private static double[] V(Vector2 v) => new double[] { v.x, v.y };
+
+        private static LevelEvent Shrunk(int floor, bool sticky = false)
         {
             var e = new LevelEvent(floor, LevelEventType.PositionTrack);
             e["scale"] = 0f;
+            EditorQuickChart.Enable(e, "scale");
             e["justThisTile"] = true;
+            if (sticky) { e["stickToFloors"] = true; EditorQuickChart.Enable(e, "stickToFloors"); }
             return e;
+        }
+
+        // A holding planet slides from its floor toward the next one, read live (not from the laid
+        // path) only when the next floor sticks: scrPlanet.Update checks nextfloor.stickToFloor.
+        private static LevelEvent Sticky(int floor)
+        {
+            var e = new LevelEvent(floor, LevelEventType.PositionTrack);
+            e["stickToFloors"] = true;
+            EditorQuickChart.Enable(e, "stickToFloors");
+            e["justThisTile"] = true;
+            if (e.disabled != null)
+                foreach (var key in new List<string>(e.disabled.Keys)) e.disabled[key] = key != "stickToFloors";
+            return e;
+        }
+
+        private sealed class Glide { public int Head, Next; public Vector2 Way; public List<LevelEvent> Pieces; }
+
+        /* A split hold's pieces all lie on the head (radius 0, distance 0 but the last), so the planets
+           waited there and crossed the whole hold in the last piece. Each piece now sits its share of
+           the way, by its entry time, and the planets glide with the stand-in's slide. Times come from
+           the remade path, so this runs after it and the path is remade once more. */
+        private static bool Spread(List<Glide> glides)
+        {
+            var fl = ADOBase.lm.listFloors;
+            bool any = false;
+            foreach (var g in glides)
+            {
+                if (g.Next >= fl.Count) continue;
+                double t0 = fl[g.Head].entryTime, span = fl[g.Next].entryTime - t0;
+                if (!(span > 1e-6)) continue;
+                foreach (var p in g.Pieces)
+                {
+                    if (p.floor >= fl.Count) continue;
+                    double tau = Math.Max(0, Math.Min(1, (fl[p.floor].entryTime - t0) / span));
+                    p["positionOffset"] = g.Way * (float)tau;
+                    EditorQuickChart.Enable(p, "positionOffset");
+                    any = true;
+                }
+            }
+            return any;
         }
 
         // The tile as it was drawn, laid over its hidden floor (floor set by the caller).
@@ -425,17 +609,19 @@ namespace Sapphire
             try { hex = ColorUtility.ToHtmlStringRGBA(f.floorRenderer.color).ToLowerInvariant(); } catch { }
             d["trackColor"] = hex;
             d["trackStyle"] = f.initialTrackStyle;
-            // A split hold's tile goes on top (over its straight hold path and the planets parked on
-            // it at radius 0) with the hold arrow the hidden floor had, at the same world angle.
-            if (f.floorIcon == FloorIcon.HoldArrowShort || f.floorIcon == FloorIcon.HoldArrowLong)
+            // A split hold's tile shows a hold arrow at the game's world angle, even where the game
+            // gives the floor a speed or twirl icon instead: the stand-in marks the hold start. It keeps
+            // its floor's depth (under the planets); Sapphire lifts it over the hold bars (FixStandInLayer).
+            // A tile ending a hold keeps its release mark.
+            bool release = !t.Hold && (f.floorIcon == FloorIcon.HoldReleaseShort || f.floorIcon == FloorIcon.HoldReleaseLong);
+            if (t.Hold || release)
             {
-                d["trackIcon"] = f.floorIcon == FloorIcon.HoldArrowShort ? CustomFloorIcon.HoldArrowShort : CustomFloorIcon.HoldArrowLong;
-                d["syncFloorDepth"] = false;
-                d["depth"] = -1;
+                d["trackIcon"] = release ? (f.floorIcon == FloorIcon.HoldReleaseShort ? CustomFloorIcon.HoldReleaseShort : CustomFloorIcon.HoldReleaseLong)
+                    : f.holdLength == 0 ? CustomFloorIcon.HoldArrowShort : CustomFloorIcon.HoldArrowLong;
                 try
                 {
                     // Mesh icons turn by -_IconAngle (UV rotation); the decoration adds its own rotation.
-                    float aH = f.floorRenderer.material.GetFloat("_IconAngle");
+                    float aH = release ? f.floorRenderer.material.GetFloat("_IconAngle") : HoldIconAngle(f);
                     float rotH = f.floorRenderer.transform.eulerAngles.z * Mathf.Deg2Rad;
                     float aD = (float)d["rotation"] * Mathf.Deg2Rad - rotH + aH;
                     d["trackIconAngle"] = (float)MultitrackLayout.Norm(-aD * Mathf.Rad2Deg);
@@ -443,6 +629,14 @@ namespace Sapphire
                 catch { }
             }
             return d;
+        }
+
+        // A hold arrow's _IconAngle as scrFloor.UpdateIconSprite sets it on a mesh floor, computed so
+        // it holds where the floor shows another icon.
+        internal static float HoldIconAngle(scrFloor f)
+        {
+            double moved = scrMisc.GetAngleMoved(f.entryangle, f.exitangle, !f.isCCW);
+            return -(float)(Math.PI / 2 - f.entryangle - moved * (f.isCCW ? -1 : 1));
         }
 
         /* Every event and decoration onto the new floor numbers: its floor takes the old floor's
@@ -474,16 +668,15 @@ namespace Sapphire
 
         // ── models ─────────────────────────────────────────────────────
 
-        // After an insert every track's beats are real presses (their own hitsound goes); a removal
-        // forgets the insert. Rewrites each track at its host's new floor.
+        // After an insert every track's beats are real presses (a hitsound the track keeps plays over
+        // them); a removal forgets the insert. Rewrites each track at its host's new floor.
         private static void Resign(scnEditor ed, bool inserted)
         {
             foreach (var en in MultitrackWriter.FindAll(ed))
             {
                 var m = en.Model;
                 string before = m.Serialize();
-                if (inserted) { m.Hitsound = ""; m.InsertSig = Sig(ed, en); }
-                else m.InsertSig = "";
+                m.InsertSig = inserted ? Sig(ed, en) : "";
                 if (m.Serialize() != before) MultitrackWriter.Write(ed, en.Host, m);
             }
         }

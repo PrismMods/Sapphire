@@ -119,6 +119,7 @@ namespace Sapphire
                 ReplaceEvents(ed, host, m, tiles, hostBpm);
                 report = MultitrackBake.ConvertEvents(ed, host, m, tiles);
                 WriteComment(ed, host, m);
+                Restack(ed);
             }
             return report;
         }
@@ -134,6 +135,7 @@ namespace Sapphire
                 for (int i = mine.Count - 1; i >= 0; i--) sel |= RemoveDecoration(ed, mine[i]);
                 if (mine.Count > 0) AfterRemovals(ed, sel);
                 ed.events.RemoveAll(e => e != null && IsOurs(e, m));
+                if (m.FromMain) { MultitrackMove.Restore(ed, m.Id); try { ed.ApplyEventsToFloors(); } catch { } }
             }
         }
 
@@ -187,13 +189,13 @@ namespace Sapphire
                 LevelEvent d;
                 if (have.TryGetValue(k, out d))
                 {
-                    if (ApplyFloor(d, m, tiles[k], k == tiles.Length - 1)) ed.UpdateDecorationObject(d);
+                    if (ApplyFloor(d, m, tiles, k)) ed.UpdateDecorationObject(d);
                     continue;
                 }
                 d = new LevelEvent(host, LevelEventType.AddObject);
                 d["tag"] = m.Tag + " " + m.Tag + "f" + k;
                 d["objectType"] = ObjectDecorationType.Floor;
-                ApplyFloor(d, m, tiles[k], k == tiles.Length - 1);
+                ApplyFloor(d, m, tiles, k);
                 ed.AddDecoration(d, InsertIndex(ed, m));
             }
             var gone = new List<int>();
@@ -205,9 +207,12 @@ namespace Sapphire
         }
 
         // Returns true when any field changed, so an unchanged tile costs no Setup call.
-        private static bool ApplyFloor(LevelEvent d, MultitrackModel m, FakeTile t, bool last)
+        private static bool ApplyFloor(LevelEvent d, MultitrackModel m, FakeTile[] tiles, int k)
         {
-            bool ch = false;
+            int count = tiles.Length;
+            var t = tiles[k];
+            bool ch = false, last = k == count - 1;
+            // Depth: Restack, after every track is written.
             Set(d, "relativeTo", Place(m), ref ch);
             Set(d, "lockScale", m.Camera, ref ch);
             Set(d, "trackType", t.Midspin ? FloorDecorationType.Midspin : FloorDecorationType.Normal, ref ch);
@@ -220,11 +225,30 @@ namespace Sapphire
             TrackStyle style;
             if (!Enum.TryParse(m.Style, out style)) style = TrackStyle.Standard;
             Set(d, "trackStyle", style, ref ch);
-            // Shown without the fade-in, a track sits at its own opacity; hidden, the reveal sets it.
-            if (!m.HideOutside) Set(d, "opacity", (float)m.Opacity, ref ch);
+            // A track sits at its own opacity (hidden, a level-start event takes it to 0 in play). A camera
+            // track floats over the editor's view, so the file keeps it at 0 (a level-start event or the
+            // reveal shows it in play; Sapphire's editor shows it while its span is selected).
+            Set(d, "opacity", m.Camera ? 0f : (float)m.Opacity, ref ch);
             // The end tile is the game's own Portal icon, like a real level's last tile.
-            var icon = last && m.EndTile ? CustomFloorIcon.Portal : t.Twirl ? CustomFloorIcon.Swirl : CustomFloorIcon.None;
+            // A speed change shows the game's rabbit/snail over a twirl, as on a real floor.
+            // A hold arrow or release is the game's own choice for that floor, so it wins over both.
+            int speed = MultitrackLayout.SpeedIcon(k > 0 ? tiles[k - 1].Speed : 1, t.Speed);
+            var icon = last && m.EndTile ? CustomFloorIcon.Portal : t.Hold != 0 ? (CustomFloorIcon)t.Hold
+                     : speed > 0 ? (CustomFloorIcon)speed : t.Twirl ? CustomFloorIcon.Swirl : CustomFloorIcon.None;
             Set(d, "trackIcon", icon, ref ch);
+            if (icon == (CustomFloorIcon)t.Hold && t.Hold != 0)
+            {
+                // World angle as captured; HoldStandInIconPatch puts it back after the game re-angles it.
+                Set(d, "trackIconAngle", (float)MultitrackLayout.Norm(-(t.Rotation + t.IconAngle)), ref ch);
+                Set(d, "trackIconFlipped", false, ref ch);
+            }
+            else if (speed > 0 && icon == (CustomFloorIcon)speed)
+            {
+                // Upright on screen like a real floor's; the BPM drives the animated icon's pace.
+                Set(d, "trackIconAngle", (float)MultitrackLayout.Norm(-t.Rotation), ref ch);
+                Set(d, "trackIconFlipped", false, ref ch);
+                Set(d, "trackSetSpeedIconBpm", (float)(m.Bpm * (t.Speed > 0 ? t.Speed : 1)), ref ch);
+            }
             if (icon == CustomFloorIcon.Swirl)
             {
                 // Swirl points at the middle of the sweep, like a real twirl tile.
@@ -251,9 +275,8 @@ namespace Sapphire
                     d["tag"] = m.Tag + " " + tok;
                     d["objectType"] = ObjectDecorationType.Planet;
                     d["planetColorType"] = PlanetDecorationColorType.Custom;
-                    d["depth"] = -2;
                 }
-                bool ch = false;
+                bool ch = false;   // depth over its tiles: Restack
                 // Base rotation 0: the MoveDecorations rotationOffsets are absolute headings.
                 Set(d, "rotation", 0f, ref ch);
                 Set(d, "relativeTo", Place(m), ref ch);
@@ -269,6 +292,8 @@ namespace Sapphire
                 Set(d, "scale", new Vector2((float)(100 * m.Size), (float)(100 * m.Size)), ref ch);
                 Set(d, "planetColor", m.PlanetColor + "ff", ref ch);
                 Set(d, "planetTailColor", m.PlanetColor + "00", ref ch);
+                // A Planet ignores opacity: a camera track's are saved hidden instead (see ApplyFloor).
+                if (d.visible == m.Camera) { d.visible = !m.Camera; ch = true; }
                 if (add) ed.AddDecoration(d, InsertIndex(ed, m));
                 else if (ch) ed.UpdateDecorationObject(d);
             }
@@ -340,16 +365,68 @@ namespace Sapphire
             // Every generated event carries eventTag smt{Id}: planet moves, fades, and hit copies.
             ed.events.RemoveAll(e => e != null && e.eventType != LevelEventType.EditorComment && Str(e, "eventTag") == m.Tag);
             string both = m.Tag + "p0 " + m.Tag + "p1", orbit = m.Tag + "p1";
+            // Like the main track: the game's own tile animation replaces the per-tile reveal and passed-tile fade.
+            var anims = m.Mimic ? MultitrackBake.TileAnims(ed, host, m, t) : null;
+            if (m.Camera && !m.HideOutside)
+            {
+                // Saved at opacity 0 and planets hidden (ApplyFloor, SyncPlanets): on from level start in play.
+                string shown = anims != null ? TilesTag(m, t.Length, anims, false) : m.Tag;
+                if (shown.Length > 0) Add(ed, Move(0, m, shown, 0, 0, Ease.Linear, "opacity", (float)m.Opacity));
+                Add(ed, Move(0, m, both, 0, 0, Ease.Linear, "visible", true));
+            }
+            double spinUntil = LevelEndOffset(host, hostBpm);   // the end tile's planets turn until the track hides
             if (m.HideOutside)
             {
-                // OFNR's own trick: opacity 0 at level start, so the editor still shows the track.
+                Ease inE = EaseOf(m.InEase);
+                float op = m.Opacity;
+                bool motion = anims == null && (m.InScale != 100 || m.InX != 0 || m.InY != 0 || m.InSpin != 0);
+                string tiles = TilesTag(m, t.Length);
+                double start = MultitrackLayout.RevealOffset(m.StartBeat, m.Lead);
+                // OFNR's own trick: opacity 0 (and the appear pose) at level start, so the editor still shows the track.
                 Add(ed, Move(0, m, m.Tag, 0, 0, Ease.Linear, "opacity", 0f));
-                Add(ed, Move(host, m, m.Tag, MultitrackLayout.RevealOffset(m.StartBeat, m.Lead), m.RevealBeats, Ease.OutSine, "opacity", (float)m.Opacity));
-                Add(ed, Move(host, m, m.Tag, MultitrackLayout.EndOffset(t, m.StartBeat, hostBpm, m.Bpm), m.RevealBeats, Ease.OutSine, "opacity", 0f));
+                // A Planet decoration ignores opacity (scrObjectDecoration.ApplyColor only fades floors):
+                // the planets are switched off instead, on with the reveal, off when the fade-out starts.
+                Add(ed, Move(0, m, both, 0, 0, Ease.Linear, "visible", false));
+                Add(ed, Move(host, m, both, start, 0, Ease.Linear, "visible", true));
+                if (motion) Add(ed, Move(0, m, tiles, 0, 0, Ease.Linear, Pose(m, m.InScale, m.InX, m.InY, m.InSpin)));
+                if (anims != null)
+                {
+                    // A tile that fades in on its own stays out of the track's reveal.
+                    Add(ed, Move(host, m, TilesTag(m, t.Length, anims, true), start, m.RevealBeats, inE, "opacity", op));
+                }
+                else if (!m.TileReveal)
+                {
+                    Add(ed, Move(host, m, m.Tag, start, m.RevealBeats, inE, "opacity", op));
+                    if (motion) Add(ed, Move(host, m, tiles, start, m.RevealBeats, inE, Pose(m, 100, 0, 0, 0)));
+                }
+                else
+                {
+                    // Each tile Lead host beats before its planet arrives; the planets with the first.
+                    Add(ed, Move(host, m, both, start, m.RevealBeats, inE, "opacity", op));
+                    for (int i = 0; i < t.Length; i++)
+                    {
+                        double at = Math.Max(0, MultitrackLayout.HostOffset(t[i].Beat, m.StartBeat, hostBpm, m.Bpm) - 180.0 * m.Lead);
+                        var kv = new List<object> { "opacity", op };
+                        if (motion) kv.AddRange(Pose(m, 100, 0, 0, 0));
+                        Add(ed, Move(host, m, m.Tag + "f" + i, at, m.RevealBeats, inE, kv.ToArray()));
+                    }
+                }
+                double end = MultitrackLayout.HostOffset(t[t.Length - 1].Beat, m.StartBeat, hostBpm, m.Bpm) + 180.0 * m.OutDelay;
+                Add(ed, Move(host, m, m.Tag, end, m.OutBeats, EaseOf(m.OutEase), "opacity", 0f));
+                Add(ed, Move(host, m, both, end, 0, Ease.Linear, "visible", false));
+                // The end tile is never passed: it takes the passed-tile pose as the track fades out.
+                if (anims == null && m.FadePassed && (m.PassScale != 100 || m.PassX != 0 || m.PassY != 0 || m.PassSpin != 0))
+                    Add(ed, Move(host, m, m.Tag + "f" + (t.Length - 1), end, m.OutBeats, EaseOf(m.OutEase),
+                        Pose(m, m.PassScale, m.PassX, m.PassY, m.PassSpin)));
+                spinUntil = end;
             }
-            foreach (var k in MultitrackLayout.Planets(t, m.StartBeat, hostBpm, m.Bpm))
+            var moves = MultitrackBake.TileMoves(m, t);
+            foreach (var k in MultitrackLayout.Follow(MultitrackLayout.Planets(t, m.StartBeat, hostBpm, m.Bpm, spinUntil), moves))
             {
-                if (k.Both)
+                if (k.Slide)
+                    Add(ed, Move(host, m, both, k.Offset, k.Duration, k.Move >= 0 ? (Ease)moves[k.Move].Ease : Ease.Linear,
+                        "positionOffset", new Vector2((float)k.X, (float)k.Y) * OffUnit));
+                else if (k.Both)
                     Add(ed, Move(host, m, both, k.Offset, 0, Ease.Linear,
                         "positionOffset", new Vector2((float)k.X, (float)k.Y) * OffUnit, "rotationOffset", (float)k.Rotation));
                 else
@@ -369,10 +446,73 @@ namespace Sapphire
                     s["eventTag"] = m.Tag;
                     Add(ed, s);
                 }
-            if (m.FadePassed)
+            if (anims != null)
+                foreach (var a in MultitrackLayout.AnimMoves(t, anims, m.StartBeat, hostBpm, m.Bpm, m.Size, m.Id))
+                {
+                    var kv = new List<object>();
+                    if (a.Opacity.HasValue) { kv.Add("opacity"); kv.Add((float)(a.Opacity.Value * m.Opacity)); }
+                    if (a.Scale.HasValue) { float sc = (float)(m.Size * a.Scale.Value); kv.Add("scale"); kv.Add(new Vector2(sc, sc)); }
+                    if (a.Pos != null) { kv.Add("positionOffset"); kv.Add(new Vector2((float)a.Pos[0], (float)a.Pos[1]) * OffUnit); }
+                    if (a.Spin.HasValue) { kv.Add("rotationOffset"); kv.Add((float)a.Spin.Value); }
+                    string tag = m.Tag + "f" + a.Tile;
+                    Add(ed, a.Start ? Move(0, m, tag, 0, 0, Ease.Linear, kv.ToArray())
+                                    : Move(host, m, tag, a.Offset, a.Beats, EaseOf(a.Ease), kv.ToArray()));
+                }
+            else if (m.FadePassed)
+            {
+                bool motion = m.PassScale != 100 || m.PassX != 0 || m.PassY != 0 || m.PassSpin != 0;
                 for (int i = 0; i < t.Length - 1; i++)
+                {
+                    var kv = new List<object> { "opacity", 0f };
+                    if (motion) kv.AddRange(Pose(m, m.PassScale, m.PassX, m.PassY, m.PassSpin));
                     Add(ed, Move(host, m, m.Tag + "f" + i, MultitrackLayout.LeaveOffset(t, i, m.StartBeat, hostBpm, m.Bpm),
-                        m.FadeBeats, Ease.OutSine, "opacity", 0f));
+                        m.FadeBeats, EaseOf(m.PassEase), kv.ToArray()));
+                }
+            }
+        }
+
+        // The level's last floor plus 8 beats, as a host angleOffset: how long a never-hidden track's end planets turn.
+        private static double LevelEndOffset(int host, double hostBpm)
+        {
+            try
+            {
+                var fl = ADOBase.lm.listFloors;
+                return (fl[fl.Count - 1].entryTime - fl[host].entryTime) * hostBpm / 60.0 * 180.0 + 8 * 180.0;
+            }
+            catch { return 0; }
+        }
+
+        // Every fake tile's own tag, so a move skips the planets.
+        private static string TilesTag(MultitrackModel m, int count)
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < count; i++) sb.Append(i > 0 ? " " : "").Append(m.Tag).Append('f').Append(i);
+            return sb.ToString();
+        }
+
+        // The tiles that don't fade in on their own (TrackAnimationType.Fade = 6), and the planets
+        // when asked (a Planet ignores opacity, so that only keeps the tag list whole).
+        private static string TilesTag(MultitrackModel m, int count, TileAnim[] anims, bool planets)
+        {
+            var sb = new System.Text.StringBuilder(planets ? m.Tag + "p0 " + m.Tag + "p1" : "");
+            for (int i = 0; i < count; i++)
+                if (anims[i].In != 6) sb.Append(sb.Length > 0 ? " " : "").Append(m.Tag).Append('f').Append(i);
+            return sb.ToString();
+        }
+
+        // A tile pose: scale % of its own size, offset in its own tiles, spin in degrees.
+        private static object[] Pose(MultitrackModel m, double scale, double x, double y, double spin)
+        {
+            float s = (float)(m.Size * scale);
+            return new object[] { "scale", new Vector2(s, s),
+                                  "positionOffset", new Vector2((float)x, (float)y) * (float)m.Size * OffUnit,
+                                  "rotationOffset", (float)spin };
+        }
+
+        internal static Ease EaseOf(string name)
+        {
+            Ease e;
+            return !string.IsNullOrEmpty(name) && Enum.TryParse(name, out e) ? e : Ease.OutSine;
         }
 
         /* "Trigger on hit": every event tagged m.HitTag is copied onto the host at each fake hit,
@@ -442,6 +582,40 @@ namespace Sapphire
                 }
             if (c == null) { c = new LevelEvent(host, LevelEventType.EditorComment); ed.events.Add(c); }
             c["comment"] = m.Serialize();
+        }
+
+        /* Every track's tile and planet depths from its Layer / OverMain (MultitrackLayout.Depths): any
+           write restacks them all, so tracks stay next to the main track and never share a depth. */
+        internal static void Restack(scnEditor ed)
+        {
+            var items = new Dictionary<int, StackItem>();
+            foreach (var en in FindAll(ed))
+                items[en.Model.Id] = new StackItem { Id = en.Model.Id, Layer = en.Model.Layer, Over = en.Model.OverMain };
+            var decos = ed.levelData.decorations;
+            foreach (var d in decos)
+            {
+                if (d == null) continue;
+                int id; StackItem s;
+                int k = TileOf(d, out id);
+                if (k >= 0 && items.TryGetValue(id, out s)) s.Count = Math.Max(s.Count, k + 1);
+            }
+            var depths = MultitrackLayout.Depths(new List<StackItem>(items.Values));
+            foreach (var d in decos)
+            {
+                if (d == null) continue;
+                int id; int[] dep;
+                int slot = TileOf(d, out id) + 1;
+                if (slot == 0)
+                {
+                    id = IdOf(d);
+                    string tag = Str(d, "tag");
+                    if (id < 0 || !(MultitrackLayout.HasToken(tag, "smt" + id + "p0") || MultitrackLayout.HasToken(tag, "smt" + id + "p1"))) continue;
+                }
+                if (!depths.TryGetValue(id, out dep) || slot >= dep.Length) continue;
+                bool ch = false;
+                Set(d, "depth", dep[slot], ref ch);
+                if (ch) ed.UpdateDecorationObject(d);
+            }
         }
 
         // ── helpers ────────────────────────────────────────────────────

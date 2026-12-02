@@ -51,6 +51,8 @@ namespace Sapphire
                 // While the cursor is over Sapphire UI, stand down — this frame-delays
                 // freeAngleMode to false before a click on the UI can place a tile on exit.
                 if (PointerOverSapphireUI()) return false;
+                // An Alt+click on a tile picks it (EditorPicks), not commits an angle toward it.
+                if (EditorPicks.ClaimsClick(scnEditor.instance) != null) return false;
                 return true;
             }
             catch { return Input.GetMouseButton(1); }
@@ -273,7 +275,7 @@ namespace Sapphire
                 var s = MainClass.Settings;
                 if (s != null && s.EditorTileActions
                     && (_freeAngleTool || Input.GetKey(KeyCode.LeftAlt))
-                    && !PointerOverSapphireUI() && ed.SelectionIsSingle())
+                    && !PointerOverSapphireUI() && ed.SelectionIsSingle() && EditorPicks.ClaimsClick(ed) == null)
                     active = true;
             }
             catch { }
@@ -1514,8 +1516,7 @@ namespace Sapphire
         {
             if (!_evClip || _inspEvents.Count == 0 || ed == null || !MainClass.EditorSuiteOn) return false;
             if (GameClipStamp(ed) != _evClipStamp) { _evClip = false; return false; }
-            var seqs = new System.Collections.Generic.List<int>();
-            try { if (!ed.playMode) foreach (var f in ed.selectedFloors) if (f != null) seqs.Add(f.seqID); } catch { }
+            var seqs = ed.playMode ? new System.Collections.Generic.List<int>() : EditorPicks.Targets(ed);
             if (seqs.Count == 0) return false;
             PasteEventsOnto(ed, _inspEvents, seqs, replace);
             return true;
@@ -1640,27 +1641,31 @@ namespace Sapphire
             SapphireLog.Log("Inspector: captured " + _inspEvents.Count + " events from floor " + tile.seqID);
         }
 
+        // On a picked tile: onto every pick, one undo step.
         private static void PasteInspector(scnEditor ed, scrFloor floor)
         {
             if (_inspEvents.Count == 0) return;
-            var src = _inspEvents;
-            if (_inspBuild != null)
-            {
-                try { src = _inspBuild(ed, floor.seqID) ?? _inspEvents; }
-                catch (Exception ex) { SapphireLog.Log("Inspector: per-tile build failed: " + ex.Message); }
-            }
             try
             {
                 using (new SaveStateScope(ed))
                 {
                     int n = 0;
-                    foreach (var e in src)
+                    foreach (int seq in EditorPicks.Around(floor.seqID))
                     {
-                        if (e == null || !EditorCopyPanel.TypeChecked((int)e.eventType)) continue;
-                        var c = e.Copy();
-                        c.floor = floor.seqID;
-                        ed.events.Add(c);
-                        n++;
+                        var src = _inspEvents;
+                        if (_inspBuild != null)
+                        {
+                            try { src = _inspBuild(ed, seq) ?? _inspEvents; }
+                            catch (Exception ex) { SapphireLog.Log("Inspector: per-tile build failed: " + ex.Message); }
+                        }
+                        foreach (var e in src)
+                        {
+                            if (e == null || !EditorCopyPanel.TypeChecked((int)e.eventType)) continue;
+                            var c = e.Copy();
+                            c.floor = seq;
+                            ed.events.Add(c);
+                            n++;
+                        }
                     }
                     if (n > 0)
                     {
@@ -1682,6 +1687,7 @@ namespace Sapphire
 
         // ── event palette tool ──────────────────────────────────────────────
         internal static int EventTool => _eventTool;
+        internal static bool FreeAngleTool => _freeAngleTool;
         // True while any editor tool owns the click (so passive overlays like the copy panel yield).
         internal static bool AnyToolActive => _pseudoTool || _freeAngleTool || _eventTool >= 0 || _inspectorTool || _zipTool || EditorCameraPath.IsOn;
         internal static bool DialogOpen => _dialogGo != null;
@@ -1755,15 +1761,21 @@ namespace Sapphire
         // Select the tile, add the event (game's own AddEventAtSelected applies it + draws its
         // indicator). The tile STAYS selected afterwards (user request July 16 — repeated
         // stamping/tweaking on the same tile shouldn't need re-selecting). One undo step.
+        // On a picked tile: onto every pick (the picks keep the game's selection clear).
         private static void StampEvent(scnEditor ed, scrFloor floor)
         {
             try
             {
+                bool all = EditorPicks.Has(floor.seqID);
                 using (new SaveStateScope(ed))
                 {
-                    ed.DeselectFloors();
-                    ed.SelectFloor(floor, false);
-                    ed.AddEventAtSelected((ADOFAI.LevelEventType)_eventTool);
+                    foreach (int seq in EditorPicks.Around(floor.seqID))
+                    {
+                        ed.DeselectFloors();
+                        ed.SelectFloor(ed.floors[seq], false);
+                        ed.AddEventAtSelected((ADOFAI.LevelEventType)_eventTool);
+                    }
+                    if (all) ed.DeselectFloors();
                 }
                 // Select what landed (or the tile's existing one, when the game refused a second).
                 ADOFAI.LevelEvent made = null;
@@ -1782,7 +1794,7 @@ namespace Sapphire
             try { ed = scnEditor.instance; } catch { }
             if (ed == null) return;
             scrFloor tile = null;
-            try { if (ed.SelectionIsSingle()) tile = ed.selectedFloors[0]; } catch { }
+            try { tile = EditorPicks.Count > 0 ? ed.floors[EditorPicks.All[0]] : ed.SelectionIsSingle() ? ed.selectedFloors[0] : null; } catch { }
             if (tile != null) StampEvent(ed, tile);
         }
 

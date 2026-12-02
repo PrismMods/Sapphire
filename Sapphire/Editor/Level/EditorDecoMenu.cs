@@ -304,7 +304,7 @@ namespace Sapphire
                 _decoSel = decos != null && dec != null ? decos.IndexOf(dec) : -1;
                 // A fresh deco is untagged and tag folders start COLLAPSED — without this the
                 // new item (and its inspector) is invisible and the add looks like a no-op.
-                if (dec != null) _decoExpanded.Add(DecoTag(dec));
+                if (dec != null) ExpandFor(dec);
                 // Keep the game's selectedDecorations in sync so Delete/gizmos act on this one.
                 // Same guard for both: an IndexOf miss must leave the browser and the inspector
                 // agreeing on "unselected", not just one of them.
@@ -332,7 +332,7 @@ namespace Sapphire
                 if (idx >= 0)
                 {
                     _decoSel = idx;
-                    _decoExpanded.Add(DecoTag(copy));
+                    ExpandFor(copy);
                     EditorDecoInspector.Show(copy);
                 }
             }
@@ -405,41 +405,82 @@ namespace Sapphire
             }
             if (_decoGrid) return RenderDecoGridBody(ed, decos, y);
 
-            // group indices by tag, preserving first-seen order
+            // group indices by tag, preserving first-seen order; a multitrack's many tile/planet
+            // tags go in one Multitracks folder, one group per track, instead of flooding the list
             var order = new System.Collections.Generic.List<string>();
             var groups = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<int>>();
+            var mtOrder = new System.Collections.Generic.List<string>();
+            var mtGroups = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<int>>();
             for (int i = 0; i < decos.Count; i++)
             {
                 if (!Matches(decos[i], i)) continue;
                 string tag = DecoTag(decos[i]);
+                string mt = MultitrackGroup(decos[i], tag);
+                var o = mt != null ? mtOrder : order;
+                var g = mt != null ? mtGroups : groups;
+                if (mt != null) { if (!groups.ContainsKey(MtFolder)) { groups[MtFolder] = null; order.Add(MtFolder); } tag = mt; }
                 System.Collections.Generic.List<int> lst;
-                if (!groups.TryGetValue(tag, out lst)) { lst = new System.Collections.Generic.List<int>(); groups[tag] = lst; order.Add(tag); }
+                if (!g.TryGetValue(tag, out lst)) { lst = new System.Collections.Generic.List<int>(); g[tag] = lst; o.Add(tag); }
                 lst.Add(i);
             }
 
             foreach (var tag in order)
             {
-                var lst = groups[tag];
-                string tagCopy = tag;
-                bool expanded = _decoExpanded.Contains(tag);   // collapsed by default
-                string hdr = (expanded ? "‹  " : "›  ")
-                    + (tag.Length == 0 ? Loc.T("(untagged)") : tag) + "   (" + lst.Count + ")";
-                var hbg = EventRows.Cell(_content, hdr, Pad, y, w, RowH,
-                    () => { if (!_decoExpanded.Remove(tagCopy)) _decoExpanded.Add(tagCopy); _sig = 0; },
-                    false, TextAnchor.MiddleLeft);
-                hbg.color = new Color(1f, 1f, 1f, 0.06f);
-                y -= RowH + Gap;
-                if (!expanded) continue;
-
-                foreach (int idx in lst)
+                if (tag == MtFolder)
                 {
-                    int i = idx;
-                    bool sel = i == _decoSel;
-                    var rbg = EventRows.Cell(_content, "    " + DecoLabel(decos[i], i), Pad + 10f, y, w - 10f, RowH,
-                        () => SelectDeco(ed, i), false, TextAnchor.MiddleLeft);
-                    if (sel) rbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f);
-                    y -= RowH + Gap;
+                    bool open = GroupHeader(Loc.T("Multitracks") + "   (" + mtOrder.Count + ")", MtFolder, 0f, w, ref y);
+                    if (!open) continue;
+                    foreach (var k in mtOrder)
+                        if (GroupHeader(k + "   (" + mtGroups[k].Count + ")", MtFolder + k, 10f, w, ref y))
+                            y = GroupRows(ed, decos, mtGroups[k], 20f, w, y);
+                    continue;
                 }
+                var lst = groups[tag];
+                if (GroupHeader((tag.Length == 0 ? Loc.T("(untagged)") : tag) + "   (" + lst.Count + ")", tag, 0f, w, ref y))
+                    y = GroupRows(ed, decos, lst, 10f, w, y);
+            }
+            return y;
+        }
+
+        // \u0001 can't be typed into a tag, so the folder keys never clash with a real tag group.
+        private const string MtFolder = "\u0001multitracks";
+
+        private static string MultitrackGroup(ADOFAI.LevelEvent evt, string tag)
+        {
+            int id = MultitrackWriter.IdOf(evt);
+            if (id >= 0) return Loc.T("Multitrack") + " " + id;
+            return MultitrackLayout.HasToken(tag, MultitrackInsertWriter.Token) ? Loc.T("Inserted hit tiles") : null;
+        }
+
+        private static void ExpandFor(ADOFAI.LevelEvent evt)
+        {
+            string tag = DecoTag(evt), mt = MultitrackGroup(evt, tag);
+            if (mt == null) { _decoExpanded.Add(tag); return; }
+            _decoExpanded.Add(MtFolder); _decoExpanded.Add(MtFolder + mt);
+        }
+
+        // Collapsed by default; returns whether it is open.
+        private static bool GroupHeader(string label, string key, float indent, float w, ref float y)
+        {
+            bool expanded = _decoExpanded.Contains(key);
+            var hbg = EventRows.Cell(_content, (expanded ? "‹  " : "›  ") + label, Pad + indent, y, w - indent, RowH,
+                () => { if (!_decoExpanded.Remove(key)) _decoExpanded.Add(key); _sig = 0; },
+                false, TextAnchor.MiddleLeft);
+            hbg.color = new Color(1f, 1f, 1f, 0.06f);
+            y -= RowH + Gap;
+            return expanded;
+        }
+
+        private static float GroupRows(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos,
+                                       System.Collections.Generic.List<int> lst, float indent, float w, float y)
+        {
+            foreach (int idx in lst)
+            {
+                int i = idx;
+                var rbg = EventRows.Cell(_content, "    " + DecoLabel(decos[i], i), Pad + indent, y, w - indent, RowH,
+                    () => SelectDeco(ed, i), false, TextAnchor.MiddleLeft);
+                if (i == _decoSel) rbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f);
+                y -= RowH + Gap;
             }
             return y;
         }

@@ -541,7 +541,7 @@ namespace Sapphire
 
             try
             {
-                if (ed.selectedFloors == null || ed.selectedFloors.Count == 0) return;
+                if ((ed.selectedFloors == null || ed.selectedFloors.Count == 0) && EditorPicks.Count == 0) return;
             }
             catch { return; }
 

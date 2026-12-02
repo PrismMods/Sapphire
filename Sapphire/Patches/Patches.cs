@@ -63,6 +63,15 @@ namespace Sapphire
             }
         }
 
+        [HarmonyPatch(typeof(scrObjectDecoration), "SetDepth")]
+        private static class HoldStandInLayerPatch
+        {
+            private static void Postfix(scrObjectDecoration __instance)
+            {
+                try { MultitrackInsertWriter.FixStandInLayer(__instance); } catch { }
+            }
+        }
+
         // Esc that closes the quick editor, the event panel's detail view or a confirm box keeps
         // the tile selected.
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.DeselectAllEditorAction), "Execute")]
@@ -79,6 +88,20 @@ namespace Sapphire
         private static class HitsoundMutePatch
         {
             private static void Postfix() { try { if (Tweaks.HitsoundsMuted) Tweaks.ApplyHitsoundMute(); } catch { } }
+        }
+
+        // Tracks hidden in the editor come back before the level starts (their own events hide them in play).
+        [HarmonyPatch(typeof(scnEditor), "Play")]
+        private static class MultitrackPlayShowPatch
+        {
+            private static void Prefix() { try { EditorMultitrack.ShowAllForPlay(); } catch { } }
+        }
+
+        // A scene click (not the decorations list) on a multitrack object opens the track editor.
+        [HarmonyPatch(typeof(scnEditor), "SmartObjectSelect")]
+        private static class MultitrackScenePickPatch
+        {
+            private static void Postfix() { EditorMultitrack.ScenePicked(); }
         }
 
         [HarmonyPatch(typeof(scnEditor), "Play")]

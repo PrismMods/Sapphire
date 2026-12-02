@@ -21,6 +21,7 @@ namespace Sapphire
 
         internal static void Tick()
         {
+            EditorPicks.Tick();
             var s = MainClass.Settings;
             scnEditor ed = null;
             bool want = false;
@@ -66,6 +67,8 @@ namespace Sapphire
                 /* Right-clicking INSIDE a multi-selection must not collapse it to one tile —
                    that is the selection the menu is about to act on. Only a click outside the
                    selection re-selects. */
+                // A picked tile opens the picks' menu; the picks stay as they are.
+                if (EditorPicks.Has(floor.seqID)) { OpenMenu(Input.mousePosition, false, true); return; }
                 bool multi = InSelection(ed, floor) && SelectedCount(ed) >= 2;
                 if (!multi) { try { ed.SelectFloor(floor, false); } catch { } }
                 OpenMenu(Input.mousePosition, multi);
@@ -74,6 +77,7 @@ namespace Sapphire
 
         internal static void Dispose()
         {
+            EditorPicks.Dispose();
             CloseMenu();
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
             _canvasGo = null; _canvasRect = null;
@@ -127,7 +131,7 @@ namespace Sapphire
 
         // ── menu ────────────────────────────────────────────────────────────
 
-        private static void OpenMenu(Vector3 screenPos, bool multi = false)
+        private static void OpenMenu(Vector3 screenPos, bool multi = false, bool picks = false)
         {
             if (_canvasGo == null) BuildCanvas();
             else if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
@@ -161,7 +165,13 @@ namespace Sapphire
                one is Sapphire's, and its items are deliberately unwired — each is a distinct
                decision about what "repeat" or "safe delete" should mean across a span of tiles,
                and guessing at those would be worse than saying so. */
-            var entries = multi
+            var entries = picks
+                ? new List<KeyValuePair<string, Action>>
+                {
+                    Row(Loc.T("Create multitrack from picked tiles"), ed => { EditorMultitrack.CreateFrom(ed, EditorPicks.All); EditorPicks.Clear(); }),
+                    Row(Loc.T("Clear picks"), _ => EditorPicks.Clear()),
+                }
+                : multi
                 ? new List<KeyValuePair<string, Action>>
                 {
                     Row(Loc.T("Copy"),        NotYet("copy")),
@@ -183,7 +193,8 @@ namespace Sapphire
                     Row(Loc.T("Paste"),     ed => { if (!EditorToolbar.PasteEventClip(ed, true)) ed.PasteFloors(false); }),
                     Row(Loc.T("Delete"),    ed => ed.DeleteSingleSelection(false)),
                 };
-            if (EditorPatterns.TabAvailable())
+            if (multi) entries.Insert(0, Row(Loc.T("Select midspins"), EditorPicks.PickMidspins));
+            if (!picks && EditorPatterns.TabAvailable())
             {
                 entries.Add(Row(Loc.T("Hide / show tile"), EditorTrackKit.ToggleHideSelection));
                 if (!multi)
@@ -197,6 +208,7 @@ namespace Sapphire
                 }
                 else
                 {
+                    entries.Add(Row(Loc.T("Create multitrack from selection"), ed => EditorMultitrack.CreateFrom(ed, EditorPicks.Targets(ed))));
                     entries.Add(Row(Loc.T("Retime…"), _ => EditorPatterns.OpenTab(3)));
                     entries.Add(Row(Loc.T("Patterns…"), _ => EditorPatterns.OpenTab(0)));
                 }

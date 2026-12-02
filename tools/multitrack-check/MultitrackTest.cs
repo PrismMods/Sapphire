@@ -54,6 +54,10 @@ static class T {
     Check(k[0].Both && Near(k[0].Offset, 0) && NearDeg(k[0].Rotation, 180), "tile 0 snap at 0, orbiter at the back");
     Check(!k[1].Both && Near(k[1].Rotation, 0) && Near(k[1].Duration, 0.5), "sweep 180 CW to 0 over 0.5 host beat at 2x");
     Check(k[2].Both && Near(k[2].Offset, 90) && Near(k[2].X, 1), "tile 1 snap at 90 deg, x=1");
+    var ks = MultitrackLayout.Planets(t, 0, 120, 240, 450);
+    Check(ks.Count == 4 && !ks[3].Both && Near(ks[3].Offset, 90) && Near(ks[3].Duration, 2) && Near(ks[3].Rotation, ks[2].Rotation - 720),
+          "on the end tile the orbiter keeps turning at the track's BPM until the track hides");
+    Check(MultitrackLayout.Planets(t, 0, 120, 240, 60).Count == 3, "no end orbit when the track hides before the end tile");
     t = MultitrackLayout.Build(new List<double> { 90 }, new HashSet<int> { 0 }, 1);
     k = MultitrackLayout.Planets(t, 0, 120, 120);
     Check(Near(k[1].Rotation, 450) && Near(k[1].Duration, 1.5), "CCW sweep counts up: 180 -> 450 over 1.5, got " + k[1].Rotation);
@@ -105,6 +109,18 @@ static class T {
     Check(MultitrackModel.Parse(new MultitrackModel().Serialize()).HitTag == "" && !MultitrackModel.Parse(new MultitrackModel().Serialize()).EndTile, "defaults: no tag, no end tile");
     var cm = new MultitrackModel { Camera = true };
     Check(MultitrackModel.Parse(cm.Serialize()).Camera && !MultitrackModel.Parse(new MultitrackModel().Serialize()).Camera, "camera placement round trip (default tile)");
+    // Fade and motion controls round trip; an old comment without its own fade-out length keeps the fade-in's.
+    var fm = new MultitrackModel { TileReveal = true, OutDelay = 2.5, OutBeats = 3, InEase = "OutBack", OutEase = "InQuad", PassEase = "Linear",
+                                   InScale = 50, InX = 1.5, InY = -2, InSpin = 90, PassScale = 0, PassX = 0, PassY = -1, PassSpin = -45 };
+    var fb2 = MultitrackModel.Parse(fm.Serialize());
+    Check(fb2.TileReveal && fb2.OutDelay == 2.5 && fb2.OutBeats == 3 && fb2.InEase == "OutBack" && fb2.OutEase == "InQuad" && fb2.PassEase == "Linear"
+          && fb2.InScale == 50 && fb2.InX == 1.5 && fb2.InY == -2 && fb2.InSpin == 90 && fb2.PassScale == 0 && fb2.PassY == -1 && fb2.PassSpin == -45,
+          "fade/motion round trip, got " + fb2.Serialize());
+    var dfm = MultitrackModel.Parse(new MultitrackModel().Serialize());
+    Check(!dfm.TileReveal && dfm.OutDelay == 1 && dfm.OutBeats == 1 && dfm.InEase == "OutSine" && dfm.InScale == 100 && dfm.PassScale == 100 && dfm.InSpin == 0,
+          "fade/motion defaults");
+    var old = MultitrackModel.Parse(MultitrackModel.Prefix + " v1 id=1 bpm=120 rv=4");
+    Check(old.OutBeats == 4, "old comment: fade-out length follows the fade-in, got " + old.OutBeats);
     // Camera placement: positions in screen units (20 = screen height, ortho = 5 at zoom 100, so one
     // unit = ortho/10 world), offsets still x tileSize; one tile (tileSize world) at the level's zoom.
     double cpos, coff;
@@ -124,6 +140,10 @@ static class T {
     var oldLine = MultitrackModel.Parse(MultitrackModel.Prefix + " v1 id=3 bpm=150");
     Check(oldLine.Hitsound == "" && Near(oldLine.Lead, 2) && Near(oldLine.FadeBeats, 0.5), "a pre-hitsound line reads with the old behaviour");
     Check(Near(MultitrackLayout.RevealOffset(5, 4), 180) && Near(MultitrackLayout.RevealOffset(1, 4), 0), "reveal lead is configurable, clamped at 0");
+    Check(MultitrackLayout.SpeedIcon(1, 1) == 0 && MultitrackLayout.SpeedIcon(1, 1.04) == 0 && MultitrackLayout.SpeedIcon(0, 0) == 0, "no speed icon within 5%");
+    Check(MultitrackLayout.SpeedIcon(1, 1.5) == 3 && MultitrackLayout.SpeedIcon(1, 2) == 3 && MultitrackLayout.SpeedIcon(1, 2.1) == 4, "rabbit, double rabbit past 2.05x");
+    Check(MultitrackLayout.SpeedIcon(1, 0.5) == 1 && MultitrackLayout.SpeedIcon(1, 0.45) == 2 && MultitrackLayout.SpeedIcon(2, 0.5) == 2, "snail, double snail at 0.45x or less");
+    Check(MultitrackLayout.SpeedIcon(2, 2) == 0 && MultitrackLayout.SpeedIcon(0.5, 1) == 3, "speed icon compares with the previous tile");
     // 11. Press mirrors the editor: the key pointing back along the entry deletes, others insert.
     var pm = new MultitrackModel(); pm.Angles.Add(0);           // tile 1 entered moving right; back = 180
     Check(pm.Press(1, 90) == 2 && pm.TileCount == 3, "a side key inserts after the cursor");
@@ -227,6 +247,126 @@ static class T {
     Check(Near(MultitrackLayout.EventBeat(evb, 1, 180), 1.5), "EventBeat at speed 2, got " + MultitrackLayout.EventBeat(evb, 1, 180));
     Check(Near(MultitrackLayout.EventBeat(evb, 0, 90), 0.5), "EventBeat at speed 1");
     Check(Near(MultitrackLayout.EventBeat(evb, 2, 180), 2.5), "EventBeat unset speed = 1");
+    // 19. A captured hold arrow and its angle survive the comment; tiles without one stay 0.
+    var hmc = new MultitrackModel { Captured = new List<FakeTile> { new FakeTile { X = 1, Beat = 1, Hold = 8, IconAngle = 37.5 }, new FakeTile { X = 2, Beat = 2 } } };
+    var hp = MultitrackModel.Parse(hmc.Serialize());
+    Check(hp != null && hp.Captured[0].Hold == 8 && Near(hp.Captured[0].IconAngle, 37.5) && hp.Captured[1].Hold == 0, "captured hold icon round trip");
+    // 20. Fake planets ride moving tiles: landing mid-move, a whole move in the stay, a move cut by the next landing.
+    var fk = new List<PlanetKey> {
+      new PlanetKey { Offset = 0, Both = true, X = 0, Tile = 0 },
+      new PlanetKey { Offset = 180, Both = true, X = 1, Tile = 1 },
+      new PlanetKey { Offset = 360, Both = true, X = 2, Tile = 2 } };
+    Func<double, double> sq = f => f * f;
+    var mv = new List<TileMove> {
+      new TileMove { Tile = 1, Offset = 90, Beats = 1, X = double.NaN, Y = 2, Linear = true },
+      new TileMove { Tile = 2, Offset = 400, Beats = 0.5, X = double.NaN, Y = 3, Curve = sq },
+      new TileMove { Tile = 0, Offset = 0, Beats = 2, X = 1, Y = double.NaN, Curve = sq } };
+    Check(MultitrackLayout.Follow(fk, new List<TileMove>()) == fk, "no tile moves: keys untouched");
+    var fo = MultitrackLayout.Follow(fk, mv);
+    int i1 = fo.FindIndex(pk => pk.Both && pk.Tile == 1);
+    Check(i1 >= 0 && Near(fo[i1].X, 1) && Near(fo[i1].Y, 1), "landing mid-move takes the tile's spot, got " + (i1 < 0 ? "none" : fo[i1].X + "," + fo[i1].Y));
+    var s1 = fo.FindAll(pk => pk.Slide && Near(pk.Offset, 180));
+    Check(s1.Count == 1 && fo.IndexOf(s1[0]) > i1 && Near(s1[0].Duration, 0.5) && Near(s1[0].Y, 2) && Near(s1[0].X, 1) && s1[0].Move == -1,
+          "rest of a running linear move: one linear slide after the landing");
+    var s2 = fo.FindAll(pk => pk.Slide && Near(pk.Offset, 400));
+    Check(s2.Count == 1 && s2[0].Move == 1 && Near(s2[0].Duration, 0.5) && double.IsNaN(s2[0].X) && Near(s2[0].Y, 3),
+          "whole move in the stay: its own ease, untouched axis stays NaN");
+    var s0 = fo.FindAll(pk => pk.Slide && pk.Offset < 180);
+    bool inside = true; for (int q = 0; q < s0.Count; q++) inside &= s0[q].Offset + s0[q].Duration * 180 <= 180 + 1e-9 && s0[q].Move == -1;
+    Check(s0.Count == 8 && inside && Near(s0[7].X, 0.25), "eased move cut by the landing: 8 linear steps to the tile's spot, got " + s0.Count + (s0.Count > 0 ? " last " + s0[s0.Count - 1].X : ""));
+    // The game's tile animation on fake tiles: straight 3 tiles, 120 BPM over a 120 BPM host.
+    {
+      var at3 = new[] { new FakeTile { X = 0, Beat = 0, Speed = 1 }, new FakeTile { X = 1, Beat = 1, Speed = 1 }, new FakeTile { X = 2, Beat = 2, Speed = 1 } };
+      var grow = new TileAnim { In = 4, Out = 4, Ahead = 1, Behind = 0.5 };
+      var am = MultitrackLayout.AnimMoves(at3, new[] { grow, grow, grow }, 0, 120, 120, 1, 1);
+      var a1 = am.Find(x => x.Tile == 1 && x.Appear);
+      Check(a1 != null && Near(a1.Offset, 0) && a1.Scale == 100 && a1.Ease == "OutQuad", "Grow: tile 1 grows from 1 beat before its hit");
+      Check(am.Exists(x => x.Tile == 1 && x.Start && x.Scale == 0), "Grow: tile 1 starts at scale 0");
+      Check(a1 != null && Near(a1.Beats, 0.5), "appear lasts half the tile's beat (0.25 s = 0.5 host beat)");
+      var d0 = am.Find(x => x.Tile == 0 && !x.Start && !x.Appear);
+      Check(d0 != null && Near(d0.Offset, 270) && d0.Scale == 0, "Shrink: tile 0 goes half a beat after the planet reaches tile 1");
+      Check(!am.Exists(x => x.Tile == 2 && !x.Start && !x.Appear), "the last tile never disappears");
+      var drop = MultitrackLayout.AnimMoves(at3, new[] { new TileAnim { In = 7 }, new TileAnim { In = 7, Ahead = 1 }, new TileAnim { In = 7 } }, 2, 120, 120, 1, 1);
+      var dp = drop.Find(x => x.Tile == 1 && x.Appear && x.Pos != null);
+      Check(dp != null && Near(dp.Offset, 180) && Near(dp.Beats, 1), "Drop: starts twice the lead early, falls for the lead");
+      var sa = MultitrackLayout.AnimMoves(at3, new[] { new TileAnim { In = 1 }, new TileAnim { In = 1 }, new TileAnim { In = 1 } }, 0, 120, 120, 1, 5);
+      var sb = MultitrackLayout.AnimMoves(at3, new[] { new TileAnim { In = 1 }, new TileAnim { In = 1 }, new TileAnim { In = 1 } }, 0, 120, 120, 1, 5);
+      Check(Near(sa[0].Pos[0], sb[0].Pos[0]) && Math.Abs(sa[0].Pos[0]) <= 4 / 1.5, "Assemble: the scatter is seeded, within 4 world units");
+      var mm = new MultitrackModel(); mm.Mimic = false;
+      var mb = MultitrackModel.Parse(mm.Serialize());
+      Check(mb != null && !mb.Mimic && MultitrackModel.Parse(new MultitrackModel().Serialize()).Mimic, "tile animation mimic round trip, on by default");
+    }
+    {
+      // Hit stand-ins: the main floor's own animation, in seconds, around the hold slide's end.
+      double[] none = { 0, 0 };
+      var shrink = MultitrackLayout.StandInMoves(new TileAnim { Out = 4, Behind = 0.5 }, null, new[] { 1.0, 0 }, none, 1, 2, 0.5, 1);
+      Check(shrink.Count == 1 && Near(shrink[0].Offset, 2.25) && Near(shrink[0].Beats, 0.25) && shrink[0].Scale == 0,
+            "stand-in shrinks Behind×spb after the next tile, for min(spb/2, 0.5) s");
+      var ret = MultitrackLayout.StandInMoves(new TileAnim { Out = 3 }, null, new[] { 1.0, 0 }, new[] { 0.6, 0 }, 1, 2, 0.5, 1);
+      Check(ret.Count == 1 && ret[0].Pos != null && Near(ret[0].Pos[0], 1) && Near(ret[0].Pos[1], 0), "stand-in retracts into the next tile from its slide's end");
+      var sc = MultitrackLayout.StandInMoves(new TileAnim { Out = 1 }, null, new[] { 1.0, 0 }, new[] { 0.6, 0 }, 1, 2, 0.5, 3);
+      Check(sc.Count == 1 && Math.Abs(sc[0].Pos[0] - 0.6) <= 4 / 1.5 + 1e-6, "stand-in scatters from its slide's end");
+      var fade = MultitrackLayout.StandInMoves(new TileAnim { In = 6, Ahead = 2 }, new[] { -1.0, 0 }, null, none, 3, 0, 0.5, 1);
+      var fst = fade.Find(x => x.Start); var fin = fade.Find(x => x.Appear);
+      Check(fade.Count == 2 && fst != null && fst.Opacity == 0 && fin != null && Near(fin.Offset, 2) && fin.Opacity == 1,
+            "stand-in fades in Ahead×spb before its own hit; the last tile never leaves");
+      var slowIn = MultitrackLayout.StandInMoves(new TileAnim { In = 6, Ahead = 8 }, new[] { -1.0, 0 }, null, none, 10, 0, 2.4, 1, 9.9, 0.0375);
+      var sl = slowIn.Find(x => x.Appear);
+      Check(sl != null && Near(sl.Offset, 9.6), "a slow stand-in appears no earlier than the tile before it (not 8 of its own beats = 19 s early)");
+      var fastIn = MultitrackLayout.StandInMoves(new TileAnim { In = 6, Ahead = 2 }, new[] { -1.0, 0 }, null, none, 3, 0, 0.5, 1, 2.5, 0.5);
+      Check(Near(fastIn.Find(x => x.Appear).Offset, 2), "a stand-in after a slower tile keeps its own lead");
+      var ext = MultitrackLayout.StandInMoves(new TileAnim { In = 3 }, new[] { -1.0, 0.5 }, new[] { 1.0, 0 }, new[] { 0.6, 0 }, 3, 4, 0.5, 1);
+      var es = ext.Find(x => x.Start);
+      Check(es != null && Near(es.Pos[0], -1) && Near(es.Pos[1], 0.5), "stand-in extends from the tile before (the slide comes later)");
+      var secs = new List<double> { 0, 1, 2.5 };
+      double rel; int flo = MultitrackLayout.FloorAt(secs, 2.2, out rel);
+      Check(flo == 1 && Near(rel, 1.2), "a time goes on the last floor entered by then");
+      flo = MultitrackLayout.FloorAt(secs, -0.3, out rel);
+      Check(flo == 0 && Near(rel, 0), "a time before the first floor goes on it, at once");
+    }
+    {
+      // Layers: under the main track from depth 0 down (Bg), over it from -1 up (Default); smaller depth on top.
+      var dep = MultitrackLayout.Depths(new List<StackItem> {
+        new StackItem { Id = 1, Layer = 0, Count = 2 },
+        new StackItem { Id = 2, Layer = 1, Count = 3 },
+        new StackItem { Id = 3, Layer = 0, Count = 2, Over = true },
+        new StackItem { Id = 4, Layer = 0, Count = 1 } });
+      Check(dep[2][0] == 0 && dep[2][1] == 1 && dep[2][3] == 3, "the higher layer goes nearest the main track: planets, then tile 0 down");
+      Check(dep[4][0] == 4 && dep[1][0] == 6 && dep[1][2] == 8, "same layer: the later track on top");
+      Check(dep[3][2] == -1 && dep[3][1] == -2 && dep[3][0] == -3, "over the main track: last tile lowest, planets on top");
+      var lm = new MultitrackModel { Layer = 3, OverMain = true };
+      var lb = MultitrackModel.Parse(lm.Serialize());
+      var ld0 = MultitrackModel.Parse(new MultitrackModel().Serialize());
+      Check(lb != null && lb.Layer == 3 && lb.OverMain && ld0.Layer == 0 && !ld0.OverMain, "layer round trip; under the main track by default");
+    }
+    {
+      // Custom tile animation presets: a pose (scale %, X, Y, spin) by name; anything else reads as custom (-1).
+      var dm = new MultitrackModel();
+      Check(MultitrackLayout.PresetOf(MultitrackLayout.StartPoses, dm.InScale, dm.InX, dm.InY, dm.InSpin) == 0
+            && MultitrackLayout.PresetOf(MultitrackLayout.EndPoses, dm.PassScale, dm.PassX, dm.PassY, dm.PassSpin) == 0, "defaults read as Fade");
+      Check(MultitrackLayout.PresetOf(MultitrackLayout.StartPoses, 0, 0, 0, 0) == 1, "scale 0 reads as Grow");
+      Check(MultitrackLayout.PresetOf(MultitrackLayout.StartPoses, 50, 0, 0, 0) == -1, "a pose of its own reads as custom");
+      Check(MultitrackLayout.StartPresets.Length == MultitrackLayout.StartPoses.Length
+            && MultitrackLayout.EndPresets.Length == MultitrackLayout.EndPoses.Length, "a name per preset pose");
+    }
+    {
+      // Picked main tiles become a track hit at each pick: tile 0 leads in, pick k is tile k+1.
+      var pk = MultitrackLayout.FromPicks(new[] { 1.0, 2.0, 3.0 }, new[] { 180.0, 180.0, 180.0 }, new[] { 0.0, 0.0, 0.0 },
+                                          new[] { false, false, false }, 60);
+      Check(pk.Angles.Count == 3 && pk.Angles.TrueForAll(a => Near(a, 0)), "straight picks keep their straight path");
+      Check(Near(pk.LeadSec, 1) && pk.Tiles.Length == 4, "lead-in tile: a straight half turn at 60 BPM = 1 s");
+      Check(Near(pk.Tiles[1].Beat, 1) && Near(pk.Tiles[2].Beat, 2) && Near(pk.Tiles[3].Beat, 3), "a pick per second, beats from tile 0");
+      Check(Near(pk.Bpm[1], 60) && Near(pk.Bpm[2], 60) && pk.Twirls.Count == 0, "even picks need no tempo change");
+
+      var gap = MultitrackLayout.FromPicks(new[] { 1.0, 4.0 }, new[] { 180.0, 90.0 }, new[] { 0.0, 0.0 }, new[] { false, true }, 60);
+      Check(Near(gap.Bpm[1], 20) && Near(gap.Tiles[2].Beat, 4) && Near(gap.Tiles[1].Speed, 20.0 / 60), "a 3 s gap runs its half turn at 20 BPM");
+      Check(gap.Twirls.Contains(2) && !gap.Twirls.Contains(1), "a pick turning the other way twirls");
+
+      var up = MultitrackLayout.FromPicks(new[] { 2.0, 3.0 }, new[] { 270.0, 270.0 }, new[] { 90.0, 90.0 }, new[] { false, false }, 60);
+      Check(Near(up.Angles[0], 90) && Near(up.LeadSec, 0.5), "the lead-in enters the first pick the way the main track does");
+      var moved = MultitrackModel.Parse(new MultitrackModel { FromMain = true }.Serialize());
+      Check(moved != null && moved.FromMain && !MultitrackModel.Parse(new MultitrackModel().Serialize()).FromMain, "made-from-main round trip");
+    }
     Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
     Environment.Exit(fails == 0 ? 0 : 1);
   }

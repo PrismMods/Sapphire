@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using Sapphire.UI;
@@ -79,11 +80,37 @@ namespace Sapphire
         {
             if (!Available(ed) || ed.selectedFloors == null || ed.selectedFloors.Count != 1) return;
             int host = ed.selectedFloors[0].seqID;
-            var m = new MultitrackModel { Id = MultitrackWriter.NextId(ed) };
+            var m = NewModel(ed);
             m.Bpm = Math.Round(MultitrackWriter.HostBpm(ed, host), 3);
             try { MultitrackWriter.Write(ed, host, m); }
             catch (Exception ex) { SapphireLog.Log("Multitrack: create failed: " + ex); return; }
             if (MultitrackSwap.Enter(ed, m.Id)) Notify(ed, Loc.T("Multitrack created — chart it like a level"));
+        }
+
+        // A new track looks like the level's own until changed.
+        internal static MultitrackModel NewModel(scnEditor ed)
+        {
+            var m = new MultitrackModel { Id = MultitrackWriter.NextId(ed) };
+            try
+            {
+                m.TrackColor = ColorUtility.ToHtmlStringRGB(ed.levelData.trackColor).ToLowerInvariant();
+                m.Style = ed.levelData.trackStyle.ToString();
+            }
+            catch { }
+            return m;
+        }
+
+        // The picked tiles leave the main track for a new multitrack (MultitrackMove); the palette opens on it.
+        internal static void CreateFrom(scnEditor ed, ICollection<int> seqs)
+        {
+            if (!Available(ed) || seqs == null || seqs.Count == 0) return;
+            int id;
+            try { id = MultitrackMove.Create(ed, seqs); }
+            catch (Exception ex) { SapphireLog.Log("Multitrack: create from tiles failed: " + ex); return; }
+            if (id < 0) { Notify(ed, Loc.T("Nothing to move: the first tile, midspins and moved tiles are skipped")); return; }
+            var en = MultitrackWriter.Find(ed, id);
+            Enter(id, en != null ? en.Model.TileCount - 1 : 0);
+            Notify(ed, string.Format(Loc.T("Multitrack created from {0} tiles"), en != null ? en.Model.TileCount - 1 : seqs.Count));
         }
 
         internal static bool HostHasOne(scnEditor ed)
@@ -184,8 +211,10 @@ namespace Sapphire
 
         internal static void Tick()
         {
+            LevelApply.Tick();
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
+            try { TickVisibility(ed); } catch (Exception ex) { SapphireLog.Log("Multitrack: visibility: " + ex.Message); }
             if (!Available(ed)) { if (Editing) Exit(); K.Show(false); return; }
             if (!Editing) { WatchClick(ed); TickPalette(ed); return; }
 
@@ -209,6 +238,112 @@ namespace Sapphire
             }
             ShowFloorButtons(ed);
             TickPalette(ed);
+        }
+
+        // ── editor visibility ──────────────────────────────────────────
+
+        /* In the editor a camera-relative track shows only while it is open or a selected tile is
+           inside its time, so it does not cover the screen on every tile. SetVisible, not the
+           game's forceHide: forceHide would carry into play, while the game's own Setup (play,
+           any edit of the decoration) brings the object back by itself; hidden tracks are
+           re-hidden per frame. */
+        private static readonly HashSet<string> _hiddenTags = new HashSet<string>();
+        private static List<KeyValuePair<string, double[]>> _spans;   // track tag, [start, end] seconds, camera opacity
+        private static int _spanCd, _holdFrames;
+        private static bool _playHold, _sawPlay;
+
+        // scnEditor.Play prefix: every track as its events say, and no hiding until play is over.
+        internal static void ShowAllForPlay()
+        {
+            _playHold = true; _sawPlay = false; _holdFrames = 0;
+            ShowAll();
+        }
+
+        private static void ShowAll()
+        {
+            foreach (var tag in _hiddenTags) Show(tag, true, -1);
+            _hiddenTags.Clear();
+        }
+
+        private static void TickVisibility(scnEditor ed)
+        {
+            if (ed == null) return;
+            if (_playHold)
+            {
+                // Play that never started (refused) gives the editor back after 5 s.
+                if (ed.playMode) _sawPlay = true;
+                else if (_sawPlay || ++_holdFrames > 300) { _playHold = false; _spanCd = 0; }
+                return;
+            }
+            if (ed.playMode || MultitrackSwap.Active) return;
+            if (!EditorPatterns.TabAvailable()) { ShowAll(); return; }
+            if (--_spanCd <= 0) { _spanCd = 60; _spans = Spans(ed); }
+            if (_spans == null) return;
+
+            var floors = ADOBase.lm.listFloors;
+            double selA = double.NaN, selB = double.NaN;
+            var sel = ed.selectedFloors;
+            if (sel != null && sel.Count > 0 && floors != null)
+            {
+                int lo = int.MaxValue, hi = -1;
+                foreach (var f in sel) if (f != null) { lo = Math.Min(lo, f.seqID); hi = Math.Max(hi, f.seqID); }
+                if (hi >= 0 && hi < floors.Count)
+                {
+                    selA = floors[lo].entryTime;
+                    selB = hi + 1 < floors.Count ? floors[hi + 1].entryTime : double.PositiveInfinity;
+                }
+            }
+            string open = Editing ? "smt" + _id : null;
+            foreach (var s in _spans)
+            {
+                // A tile-placed track stays where it is drawn, so it always shows.
+                bool on = s.Value[2] < 0 || s.Key == open || (!double.IsNaN(selA) && selA <= s.Value[1] && selB >= s.Value[0]);
+                // A camera track is saved at opacity 0 (MultitrackWriter.ApplyFloor): shown here every
+                // frame, since a decoration rebuild puts the saved opacity back.
+                if (on) { if (_hiddenTags.Remove(s.Key) || s.Value[2] >= 0) Show(s.Key, true, s.Value[2]); }
+                else { _hiddenTags.Add(s.Key); Show(s.Key, false, -1); }
+            }
+        }
+
+        // Per track: from its host floor (or an earlier start) to its last tile, in seconds.
+        private static List<KeyValuePair<string, double[]>> Spans(scnEditor ed)
+        {
+            var list = new List<KeyValuePair<string, double[]>>();
+            var floors = ADOBase.lm.listFloors;
+            if (floors == null) return list;
+            foreach (var en in MultitrackWriter.FindAll(ed))
+            {
+                if (en.Host < 0 || en.Host >= floors.Count) continue;
+                var m = en.Model;
+                double host = floors[en.Host].entryTime;
+                double t0 = host + m.StartBeat * 60.0 / MultitrackWriter.HostBpm(ed, en.Host);
+                var beats = MultitrackLayout.HitBeats(MultitrackLayout.Tiles(m));
+                double end = t0 + (beats.Count > 0 ? beats[beats.Count - 1] : 0) * 60.0 / m.Bpm;
+                list.Add(new KeyValuePair<string, double[]>(m.Tag, new[] { Math.Min(host, t0), Math.Max(end, host), m.Camera ? m.Opacity / 100.0 : -1 }));
+            }
+            // A track deleted or undone since: its objects are gone, nothing to restore.
+            var live = new HashSet<string>();
+            foreach (var s in list) live.Add(s.Key);
+            _hiddenTags.RemoveWhere(t => !live.Contains(t));
+            return list;
+        }
+
+        private static void Show(string tag, bool on, double camera)
+        {
+            List<scrDecoration> list;
+            var mgr = scrDecorationManager.instance;
+            if (mgr == null || mgr.taggedDecorations == null || !mgr.taggedDecorations.TryGetValue(tag, out list)) return;
+            foreach (var d in list)
+            {
+                if (d == null) continue;
+                if (!on) { if (d.GetVisible()) d.SetVisible(false); continue; }
+                var e = d.sourceLevelEvent;
+                if (camera < 0) { d.SetVisible(e == null || (e.visible && !d.forceHide)); continue; }
+                // Its planets are saved hidden too (SyncPlanets).
+                if (Math.Abs(d.opacity - camera) > 0.001) d.SetOpacity((float)camera);
+                bool vis = !d.forceHide;
+                if (vis != d.GetVisible()) d.SetVisible(vis);
+            }
         }
 
         // FloorDirectionButtonType order (D W A S E Q Z C Y V T B H J N M, then the backquote eight)
@@ -271,13 +406,22 @@ namespace Sapphire
             if (k >= 0 && MultitrackWriter.Find(ed, id) != null) Enter(id, k);
         }
 
-        // Outside quick edit, clicking any of a multitrack's objects opens it in the track editor.
+        private static int _pickFrame = -10;
+
+        // scnEditor.SmartObjectSelect postfix: an object clicked in the scene, not picked from the decorations list.
+        internal static void ScenePicked() => _pickFrame = Time.frameCount;
+
+        // Outside quick edit, clicking any of a multitrack's objects in the scene opens it in the track
+        // editor; picked from the decorations list, it stays there to be edited as a decoration.
         private static void WatchClick(scnEditor ed)
         {
             var sel = ed.selectedDecorations;
             var cur = sel != null && sel.Count == 1 ? sel[0] : null;
-            if (cur == _lastSel) return;
+            bool picked = Time.frameCount - _pickFrame <= 2;
+            if (cur == _lastSel && !picked) return;
             _lastSel = cur;
+            if (!picked) return;
+            _pickFrame = -10;
             int id = cur != null ? MultitrackWriter.IdOf(cur) : -1;
             if (id >= 0 && !ed.playMode && !MultitrackSwap.Active && MultitrackWriter.Find(ed, id) != null) MultitrackSwap.Enter(ed, id);
         }
@@ -314,7 +458,7 @@ namespace Sapphire
             _ring.transform.localScale = Vector3.one * 1.5f * size;
         }
 
-        private static Sprite RingSprite()
+        internal static Sprite RingSprite()
         {
             const int S = 64;
             var tex = new Texture2D(S, S, TextureFormat.ARGB32, false);
@@ -350,9 +494,12 @@ namespace Sapphire
             // Everything the palette shows, so an undo or redo rebuilds it with the restored values.
             string sig = string.Join("|", new[] { m.Id.ToString(), m.Bpm.ToString("R"), m.StartBeat.ToString("R"),
                 m.Size.ToString("R"), m.OriginX.ToString("R"), m.OriginY.ToString("R"), m.Camera.ToString(),
-                MultitrackSwap.ActiveId.ToString(), m.TrackColor, m.PlanetColor, m.HideOutside.ToString(), m.FadePassed.ToString(),
+                MultitrackSwap.ActiveId.ToString(), m.TrackColor, m.PlanetColor, m.HideOutside.ToString(), m.FadePassed.ToString(), m.Mimic.ToString(),
                 m.EndTile.ToString(), m.HitTag, m.Hitsound, m.HitVolume.ToString(), m.Lead.ToString("R"),
                 m.RevealBeats.ToString("R"), m.FadeBeats.ToString("R"), m.Opacity.ToString(), m.Style, _advanced.ToString(),
+                m.TileReveal.ToString(), m.OutDelay.ToString("R"), m.OutBeats.ToString("R"), m.InEase, m.OutEase, m.PassEase,
+                m.InScale.ToString("R"), m.InX.ToString("R"), m.InY.ToString("R"), m.InSpin.ToString("R"),
+                m.PassScale.ToString("R"), m.PassX.ToString("R"), m.PassY.ToString("R"), m.PassSpin.ToString("R"),
                 _stale.ToString() });
             if (K.SyncWidth()) _sig = null;
             if (!K.Built || sig != _sig) { _sig = sig; BuildPalette(m); }
@@ -367,6 +514,16 @@ namespace Sapphire
             if (w == null) { Apply(change); return; }
             change(w);
             MultitrackSwap.WorkChanged();
+        }
+
+        // A pose preset (MultitrackLayout.StartPoses / EndPoses) filling the rows under it; Custom is any other pose.
+        private static float PresetRow(float y, string label, string[] names, double[][] poses, int cur, Action<MultitrackModel, double[]> set)
+        {
+            var opts = new System.Collections.Generic.List<string>();
+            foreach (var n in names) opts.Add(Loc.T(n));
+            opts.Add(Loc.T("Custom"));
+            return K.DropRow(y, label, opts, cur < 0 ? names.Length : cur,
+                             i => { if (i < poses.Length) Change(x => set(x, poses[i])); });
         }
 
         // Applies on the next Insert hits.
@@ -398,8 +555,13 @@ namespace Sapphire
             y = K.FloatRow(y, Loc.T("Size"), (float)m.Size, v => Change(x => x.Size = Math.Max(0.1, v)));
             y = K.FieldRow(y, Loc.T("Track colour"), m.TrackColor, v => Change(x => x.TrackColor = Hex(v, x.TrackColor)));
             y = K.FieldRow(y, Loc.T("Planet colour"), m.PlanetColor, v => Change(x => x.PlanetColor = Hex(v, x.PlanetColor)));
+            y = K.ToggleRow(y, Loc.T("Over the main track"), m.OverMain, v => Change(x => x.OverMain = v));
+            y = K.IntRow(y, Loc.T("Layer (higher on top)"), m.Layer, v => Change(x => x.Layer = v));
             y = K.ToggleRow(y, Loc.T("Hidden outside its run"), m.HideOutside, v => Change(x => x.HideOutside = v));
-            y = K.ToggleRow(y, Loc.T("Fade passed tiles"), m.FadePassed, v => Change(x => x.FadePassed = v));
+            // Like the main track: the game's own AnimateTrack, so the rows below for the reveal and passed tiles go.
+            y = K.DropRow(y, Loc.T("Tile animation"), new[] { Loc.T("Like the main track"), Loc.T("Custom") }, m.Mimic ? 0 : 1,
+                          i => Change(x => x.Mimic = i == 0));
+            if (!m.Mimic) y = K.ToggleRow(y, Loc.T("Fade passed tiles"), m.FadePassed, v => Change(x => x.FadePassed = v));
             y = K.ToggleRow(y, Loc.T("Fake end tile"), m.EndTile, v => Change(x => x.EndTile = v));
             y = K.FieldRow(y, Loc.T("Hit event tag"), m.HitTag, v => Change(x => x.HitTag = MultitrackModel.CleanTag(v)));
             var sounds = (HitSound[])Enum.GetValues(typeof(HitSound));
@@ -420,11 +582,38 @@ namespace Sapphire
                 y = K.IntRow(y, Loc.T("Track opacity"), m.Opacity, v => Change(x => x.Opacity = Math.Max(0, Math.Min(v, 100))));
                 if (m.HideOutside)
                 {
+                    if (!m.Mimic)
+                        y = K.DropRow(y, Loc.T("Reveal"), new[] { Loc.T("Whole track"), Loc.T("Tile by tile") }, m.TileReveal ? 1 : 0,
+                                      i => Change(x => x.TileReveal = i == 1));
                     y = K.FloatRow(y, Loc.T("Fade-in lead (beats)"), (float)m.Lead, v => Change(x => x.Lead = Math.Max(0, v)));
                     y = K.FloatRow(y, Loc.T("Fade-in length (beats)"), (float)m.RevealBeats, v => Change(x => x.RevealBeats = Math.Max(0, v)));
+                    y = K.EaseRow(y, () => MultitrackWriter.EaseOf(m.InEase), e => Change(x => x.InEase = e.ToString()), Loc.T("Fade-in ease"));
+                    if (!m.Mimic)
+                    {
+                        y = PresetRow(y, Loc.T("Start animation"), MultitrackLayout.StartPresets, MultitrackLayout.StartPoses,
+                                      MultitrackLayout.PresetOf(MultitrackLayout.StartPoses, m.InScale, m.InX, m.InY, m.InSpin),
+                                      (x, p) => { x.InScale = p[0]; x.InX = p[1]; x.InY = p[2]; x.InSpin = p[3]; });
+                        y = K.FloatRow(y, Loc.T("Appear scale (%)"), (float)m.InScale, v => Change(x => x.InScale = Math.Max(0, v)));
+                        y = K.FloatRow(y, Loc.T("Appear offset X (tiles)"), (float)m.InX, v => Change(x => x.InX = v));
+                        y = K.FloatRow(y, Loc.T("Appear offset Y (tiles)"), (float)m.InY, v => Change(x => x.InY = v));
+                        y = K.FloatRow(y, Loc.T("Appear spin (°)"), (float)m.InSpin, v => Change(x => x.InSpin = v));
+                    }
+                    y = K.FloatRow(y, Loc.T("Fade-out delay (beats)"), (float)m.OutDelay, v => Change(x => x.OutDelay = Math.Max(0, v)));
+                    y = K.FloatRow(y, Loc.T("Fade-out length (beats)"), (float)m.OutBeats, v => Change(x => x.OutBeats = Math.Max(0, v)));
+                    y = K.EaseRow(y, () => MultitrackWriter.EaseOf(m.OutEase), e => Change(x => x.OutEase = e.ToString()), Loc.T("Fade-out ease"));
                 }
-                if (m.FadePassed)
+                if (m.FadePassed && !m.Mimic)
+                {
                     y = K.FloatRow(y, Loc.T("Passed-tile fade (beats)"), (float)m.FadeBeats, v => Change(x => x.FadeBeats = Math.Max(0, v)));
+                    y = K.EaseRow(y, () => MultitrackWriter.EaseOf(m.PassEase), e => Change(x => x.PassEase = e.ToString()), Loc.T("Passed-tile ease"));
+                    y = PresetRow(y, Loc.T("End animation"), MultitrackLayout.EndPresets, MultitrackLayout.EndPoses,
+                                  MultitrackLayout.PresetOf(MultitrackLayout.EndPoses, m.PassScale, m.PassX, m.PassY, m.PassSpin),
+                                  (x, p) => { x.PassScale = p[0]; x.PassX = p[1]; x.PassY = p[2]; x.PassSpin = p[3]; });
+                    y = K.FloatRow(y, Loc.T("Passed scale (%)"), (float)m.PassScale, v => Change(x => x.PassScale = Math.Max(0, v)));
+                    y = K.FloatRow(y, Loc.T("Passed offset X (tiles)"), (float)m.PassX, v => Change(x => x.PassX = v));
+                    y = K.FloatRow(y, Loc.T("Passed offset Y (tiles)"), (float)m.PassY, v => Change(x => x.PassY = v));
+                    y = K.FloatRow(y, Loc.T("Passed spin (°)"), (float)m.PassSpin, v => Change(x => x.PassSpin = v));
+                }
             }
             if (swap)
             {
@@ -474,12 +663,20 @@ namespace Sapphire
         {
             var ed = scnEditor.instance;
             if (ed == null) return;
-            InsertReport r = null;
-            if (!ed.playMode && !MultitrackSwap.Active)
-                try { r = MultitrackInsertWriter.InsertAll(ed); }
-                catch (Exception ex) { SapphireLog.Log("Multitrack: insert failed: " + ex); }
+            var r = RefreshHits(ed);
             Notify(ed, r == null ? Loc.T("Can't insert hits now") : r.Text());
             _scanCd = 0; _sig = null;
+        }
+
+        // Every track rewritten first, so a level made with an older Sapphire comes fully up to date.
+        internal static InsertReport RefreshHits(scnEditor ed)
+        {
+            if (ed.playMode || MultitrackSwap.Active) return null;
+            foreach (var en in MultitrackWriter.FindAll(ed))
+                try { if (MultitrackLayout.Tiles(en.Model).Length > 0) MultitrackWriter.Write(ed, en.Host, en.Model); }
+                catch (Exception ex) { SapphireLog.Log("Multitrack: rewrite " + en.Model.Id + " failed: " + ex); }
+            try { return MultitrackInsertWriter.InsertAll(ed); }
+            catch (Exception ex) { SapphireLog.Log("Multitrack: insert failed: " + ex); return null; }
         }
 
         private static void RemoveHits()

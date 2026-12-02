@@ -1750,9 +1750,9 @@ namespace Sapphire.UI
         }
 
         // [Ease] [name] — opens the shared curve-grid picker
-        internal float EaseRow(float y, Func<DG.Tweening.Ease> get, Action<DG.Tweening.Ease> set)
+        internal float EaseRow(float y, Func<DG.Tweening.Ease> get, Action<DG.Tweening.Ease> set, string label = null)
         {
-            Label(Loc.T("Ease"), Pad, y, LblW, RowH, Theme.TextMuted);
+            Label(label ?? Loc.T("Ease"), Pad, y, LblW, RowH, Theme.TextMuted);
             float x = Pad + LblW + 4f;
             float w = W - Pad * 2f - LblW - 4f;
             RoundedRectGraphic nameBg = null;

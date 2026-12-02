@@ -168,6 +168,7 @@
         <Compile Include="Editor\Chrome\EditorPopups.cs" />
         <Compile Include="Editor\Chrome\EditorToolbar.cs" />
         <Compile Include="Editor\Chrome\EditorTileMenu.cs" />
+        <Compile Include="Editor\Chrome\EditorPicks.cs" />
         <Compile Include="Editor\Events\EditorCopyPanel.cs" />
         <Compile Include="Editor\Timeline\EditorCameraPath.cs" />
         <Compile Include="Editor\Chrome\EditorMasterSwitch.cs" />
@@ -211,7 +212,9 @@
         <Compile Include="Editor\Charting\MultitrackBake.cs" />
         <Compile Include="Editor\Charting\MultitrackInsert.cs" />
         <Compile Include="Editor\Charting\MultitrackInsertWriter.cs" />
+        <Compile Include="Editor\Charting\MultitrackMove.cs" />
         <Compile Include="Editor\Charting\EditorMultitrack.cs" />
+        <Compile Include="Editor\Charting\LevelApply.cs" />
         <Compile Include="Editor\Charting\MultitrackGhost.cs" />
         <Compile Include="Editor\Charting\MultitrackSwap.cs" />
         <Compile Include="Editor\Charting\GhostPreview.cs" />

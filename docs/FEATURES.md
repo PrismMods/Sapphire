@@ -25,7 +25,7 @@ An Adobe-style toolbar replaces the event palette. Digit keys
 | Tool | What it does |
 |---|---|
 | **Circular path** | Build arcs / circles / stars as midspin sequences. |
-| **Free angle** | Free-rotate a tile by dragging (hold **Left-Alt** or arm the tool); right-click stays free for the tile menu. |
+| **Free angle** | Free-rotate a tile by dragging (hold **Left-Alt** or arm the tool; an Alt-click *on* a tile picks it instead); right-click stays free for the tile menu. |
 | **Pseudo (동타)** | Turn a tile into a beat-neutral pseudo (single-click or multi-select batch), with midspin/twirl constructions and retune. |
 | **Camera path** | On-screen FreeCamera path overlay: click-inspect keyframes, ▶ preview, play-all with beat gaps. |
 | **Zip** | Replace a tile with a zip: 360° total split evenly across N keys (min 4) |
@@ -398,7 +398,16 @@ right sidebar works the same way; it just starts with no tabs on it.
 - **Right-click on a multi-selection** — right-clicking *inside* a selection of two or more
   tiles opens Sapphire's own menu (copy, cut, delete (safe), add twirls, repeat, duplicate, move)
   and leaves the selection intact; clicking outside it re-selects and gives the single-tile menu
-  as before. The multi-selection verbs are not wired up yet and say so when clicked.
+  as before. The multi-selection verbs are not wired up yet and say so when clicked; *Select
+  midspins* is: the selection's midspins become the picks (below).
+- **Picks (Option/Alt-click)** — Option-click (Alt-click) a tile to add it to a pick set, again to
+  drop it, like Ctrl+click elsewhere; picked tiles get a ring. The first pick starts from the
+  current selection. The game's own selection is one unbroken range, so its keys (delete, copy,
+  paste) keep acting on that; Sapphire's act on the picks: right-clicking a picked tile opens their
+  menu (*Create multitrack from picked tiles*, *Clear picks*), the event tool's right-click stamp
+  and the inspector's paste land on every pick, as do event paste (`Ctrl+V`), *Delete events on
+  tile* (`Alt+Backspace`), digit-key placement and bulk edit. A plain click on the level or Esc
+  drops the picks. An Alt-click on empty space is still free angle.
 - **Timeline heights** — drag the strip's top edge to scale the event lanes (now up to 400 units
   rather than a fixed ceiling), and drag the **audio track's** own top edge to size just that
   track. They are separate grips because they hold different kinds of content and one control for
@@ -457,7 +466,9 @@ right sidebar works the same way; it just starts with no tabs on it.
 - **Artist permission status** — a colour-coded chip at the top of the Level tab shows the
   artist's approval status; click it to expand the full condition text. Hidden when no artist
   is set.
-- **Decoration browser** — list grouped by tag (collapsible folders) or a thumbnail grid.
+- **Decoration browser** — list grouped by tag (collapsible folders) or a thumbnail grid. A
+  multitrack's tiles and planets sit in one **Multitracks** folder, one group per track, with the
+  tiles under inserted hits in their own group.
   `+ Decoration` picks the type (**image / text / object / particle / component**), `Duplicate`
   copies the selection, and `Delete` removes it. Selecting a row opens the **decoration
   inspector** in its own floating, resizable, dockable window (closing it also clears the
@@ -602,25 +613,51 @@ Everything below writes ordinary game events, one undo per write.
     holds, pauses and free-roam in the range are refused.
 - **Tile menu** (right-click) — *Hide / show tile* (PositionTrack opacity 0 on just that tile;
   hidden tiles get a dotted ring while editing), *Place track segment* (move the mouse, click to
-  drop; snaps to ½ tile, Alt for free, Esc cancels), and on a multi-selection *Retime…* /
-  *Patterns…*.
+  drop; snaps to ½ tile, Alt for free, Esc cancels), and on a multi-selection *Create multitrack
+  from selection*, *Retime…* / *Patterns…*.
 - **Multitrack** (tile menu · *Create multitrack here*, then *Edit multitrack*). A decorative
   second track. Creating or editing one, or clicking any of its objects (a fake tile or planet),
-  opens it in the track editor (below). **Quick edit (tile keys)** in its palette charts it with the
+  opens it in the track editor (below); picked from the decorations menu instead, an object stays
+  there to edit as a decoration. **Quick edit (tile keys)** in its palette charts it with the
   normal tile keys instead:
   they add fake tiles after a cursor ring, Backspace deletes, ←/→ move, **I** twirls, Esc leaves.
   Two fake planets play it at its own BPM, starting a set number of host beats after the host tile.
+  **Create multitrack from selection** (or *from picked tiles*) is the reverse of Insert hits
+  below: the chosen main tiles move onto a new multitrack, each at its own time (a SetSpeed in the
+  track wherever the gap to the next tile changes), above the tile before the first one. They stay
+  real presses on the main track, only hidden there with their icons, and Insert hits leaves their
+  beats alone; deleting the multitrack shows them again. The first tile, midspins and tiles already
+  moved are skipped, holds become plain tiles on the track, and the main planets still pass over the
+  hidden tiles.
   The palette sets BPM, start, **position X/Y** (one edit moves every fake tile, both planets and
   the decorations made inside), **relative to** the host tile or the **camera** (the whole track
-  then stays put on screen), size, colours, hiding outside the run and fading passed tiles, a **fake end tile** (Portal icon on the last tile) and a **hit event tag**:
+  then stays put on screen; it is saved at opacity 0 with its planets hidden, so the editor without
+  Sapphire doesn't show it over the level, and play turns it on), size, colours (a new track starts with the level's own track colour and
+  style), hiding outside the run (the planets hide with it), the **tile animation** (*Like the main
+  track*, the default: each fake tile appears and goes as the game's AnimateTrack makes the main
+  track's tiles do at the host, then as the track's own AnimateTrack says, in the track editor's
+  playtest too; *Custom*: fading passed tiles and the reveal and appear rows below), a **fake end tile** (Portal icon on the last tile; a SetSpeed in the track shows the game's
+  rabbit/snail on its tile) and a **hit event tag**:
   events carrying that event tag are copied onto every fake hit (keep the originals off). A
   **hitsound** (with `▶` to listen, and its volume) plays on every fake hit, so the second track is
-  heard as well as seen. **Advanced** opens the track style, the opacity it fades in to, how many
-  beats early and how slowly it fades in, and how fast passed tiles fade. The
+  heard as well as seen. **Advanced** opens the track style and the opacity it fades in to. With
+  hiding on: how early, how slowly and with which ease it fades in, and the **fade-out** delay,
+  length and ease after its last beat; with a *Custom* tile animation also whether to **reveal**
+  the whole track at once or **tile by tile** (each tile fades in its lead ahead of its own beat)
+  and the **appear** scale, X/Y offset and spin it grows from (a **Start animation** preset fills
+  them: Fade, Grow, Grow and spin, Drop, Rise, Slide from left or right). With passed-tile fade on: its length and ease, and the scale, offset and spin passed
+  tiles move to (an **End animation** preset: Fade, Shrink, Shrink and spin, Fall, Float up, Slide
+  left or right); the end tile takes that pose as the track fades out. Earlier tiles draw on top of later ones, so a path that crosses itself stays
+  readable; the planets draw above every tile. On the end tile the planets keep orbiting, as at a
+  real level's end, until the track hides (or the level ends). A track draws **under the main track** unless
+  **Over the main track** is on (then over its planets too); among tracks, the higher **Layer**
+  goes on top, and the later track on a tie. The
   editor's direction-button ring follows the cursor, and the key pointing back deletes, as on a
   real tile. Each edit touches only that track's decorations, never the level's others,
   and stays one undo step. It is saved in an editor comment on the host, so the level plays
-  without the mod.
+  without the mod. In the editor a tile-placed track always shows; a camera-placed one shows only
+  while it is open or a selected tile falls inside its run, so it does not cover the screen on every
+  tile. Play shows a track by its own hiding setting.
   The **track editor** (*Edit multitrack*, or *Edit as track* in the quick palette) swaps the
   multitrack in as the level itself, so every game and Sapphire tool works on it (SetSpeed, Pause,
   pseudo, shapes, quick chart, tile events). The main track stays on screen as a dimmed still copy,
@@ -632,27 +669,31 @@ Everything below writes ordinary game events, one undo per write.
   back and writes the edited track and its settings into it as one undo step; Quick edit, Insert
   hits and Delete go back first.
   The fake track is drawn from the game's own floors (SetSpeed, Pause and PositionTrack included).
-  MoveTrack becomes MoveDecorations on the fake tiles; camera, flash, filter, bloom, shake, screen,
+  MoveTrack becomes MoveDecorations on the fake tiles, and the planets ride the tiles it moves; camera, flash, filter, bloom, shake, screen,
   background, sound and text events move to the host at the same moment in the song; decorations
   made inside are placed next to the fake track. A camera relative to the player, RecolorTrack,
-  holds and free roam can't be drawn there and are counted in the message. Once the track has a
+  holds and free roam can't be drawn there and are counted in the message; a hold's tiles still
+  show the hold arrow and release icon, the arrow even where the game shows a speed or twirl icon. Once the track has a
   SetSpeed, Pause, Hold or PositionTrack, its BPM and tile keys in the palette say *Edit as track
   to change this*.
   **Insert hits into main track** (palette) makes every multitrack's beats real presses on the main
   track: each hit splits its main tile with an invisible midspin, so no main tile moves in place or
-  time. A hit within 5 ms of a main hit becomes a chord (a second press half a degree later), except
+  time. It rebuilds every multitrack first, so a level made with an older Sapphire comes fully up
+  to date in one click. A hit within 5 ms of a main hit becomes a chord (a second press half a degree later), except
   a track's end tile, which is that main hit and adds no press. Split
-  tiles are hidden and drawn again by a floor decoration; inserting again first puts every tile
+  tiles are hidden and drawn again by a floor decoration that appears and goes with the level's tile
+  animation at that tile, never before the tile before it (the game counts *beats ahead* in a tile's
+  own beats, so a slow tile would show long before the track around it); inserting again first puts every tile
   back, and the label turns to *Hits out of date* when the main track or a multitrack's beats
-  moved since. The track's own hitsound is turned off (the presses sound). Hits inside a hold keep
+  moved since. The track's own hitsound stays and plays over the presses (pick None for the presses alone). Hits inside a hold keep
   the hold on its first key: the tap runs through two invisible midspins and an auto one
   (AutoPlayTiles) carries the planet onto the rest of the hold, so letting go of that key still
   ends it. There, a tap pressed before the previous tap's exact moment is lost (the game drops
   presses while the planet waits for the auto tile); the message counts taps closer than the
   Perfect window at the hold's speed as *too close in holds*. A split hold keeps its hold arrow and
-  runs at orbit radius 0 (ScaleRadius, put back on the next tile, with a PositionTrack moving the
-  rest of the track back into place), so its path is one straight line instead of an arc broken
-  at every tap; its tile is drawn on top of that path with its hold arrow, and **Mute hold sounds in tapped holds** (palette, on by default) silences the hold sounds of
+  the level's orbit radius; its tile is drawn over the pieces' hold bars and under the planets, with its hold arrow (even over a
+  SetSpeed's rabbit/snail), and slides over the hold to one radius short of the next tile, the planets
+  sliding with it, and **Mute hold sounds in tapped holds** (palette, on by default) silences the hold sounds of
   every piece from the first tap to the last, so only the hold's own start and end are heard. Hits
   on a midspin, Pause or
   free-roam tile are counted and skipped. *Remove hits* puts

@@ -103,8 +103,7 @@ namespace Sapphire
         {
             var outp = new List<ADOFAI.LevelEvent>();
             if (ed == null || _type < 0) return outp;
-            var sel = new HashSet<int>();
-            try { foreach (var f in ed.selectedFloors) if (f != null) sel.Add(f.seqID); } catch { }
+            var sel = new HashSet<int>(EditorPicks.Targets(ed));
             var tags = TagTerms();
             try
             {
@@ -129,7 +128,7 @@ namespace Sapphire
         {
             long h = 17;
             if (ed == null) return h;
-            try { foreach (var f in ed.selectedFloors) if (f != null) h = h * 31 + f.seqID; } catch { }
+            foreach (int s in EditorPicks.Targets(ed)) h = h * 31 + s;
             try
             {
                 int n = 0;
