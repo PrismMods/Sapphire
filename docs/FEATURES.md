@@ -74,9 +74,11 @@ Other QoL tools:
 ## Timeline & camera
 
 The bottom-docked **event timeline** puts events on a song-time axis with a playhead, scrub,
-zoom, transport controls, and a mode cluster.
+zoom (the − / + buttons, or the `-` / `=` keys while the timeline is open), transport controls, and a
+mode cluster.
 
 - **Transport / mode cluster** — play/scrub, plus a mode dropdown: **Normal / Cam / Deco / Filter**.
+  While Sapphire is on, the game's own round play and rewind buttons are hidden (Space still plays).
 - **Camera keyframe timeline (CAM)** — a proper workspace for `MoveCamera`:
   - Property lanes: **Position / Rotation / Zoom**; tween bars from start+duration beats.
   - **Ease picker** — grid of eases with live-plotted curves (right-click a keyframe).
@@ -737,8 +739,9 @@ Everything below writes ordinary game events, one undo per write.
 - **Practice pitch** — `scnEditor.playbackSpeed` (the game's native lever; hitsounds follow).
 - **Non-destructive pitch overlay**.
 - **WASD** camera pan.
-- **Hitsounds** — the `HITS` chip beside `AUTO` (or `Alt+H`) mutes the editor's hitsounds without
-  touching the game's saved volume. Every hitsound picker has a `▶` to listen to it first.
+- **Hitsounds** — the ringing-tile chip beside the edit/play mode chip (a pencil while editing,
+  the two planets while playing) (or `Alt+H`) mutes the editor's hitsounds without touching the
+  game's saved volume; muted, the tile's sound waves turn into a ✕. Every hitsound picker has a `▶` to listen to it first.
 - **Autoplay pause and hide-UI-during-autoplay** are the game's own editor settings; `Ctrl+E` →
   Features → **Autoplay pause** shows the same three switches. Sapphire only adds a rebindable key.
 - **Autoplay-pause key**, live **tile-angle readout** — `Angle 90° at 120 BPM (240 eff BPM)`: the

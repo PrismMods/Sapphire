@@ -256,6 +256,29 @@ namespace Sapphire
                 local.y = Mathf.Clamp(local.y, -half.y + h, half.y);
                 panel.anchoredPosition = local;
             }
+            // The clamp above trusts the canvas scale of this frame, which a just-built or
+            // re-enabled canvas hasn't settled yet; a long menu then ran off the bottom.
+            panelGo.AddComponent<StayOnScreen>();
+        }
+
+        // Nudges the menu back inside the screen once the canvas has its real scale.
+        private class StayOnScreen : MonoBehaviour
+        {
+            private readonly Vector3[] _c = new Vector3[4];   // overlay canvas: world == screen pixels
+            private void LateUpdate()
+            {
+                var rt = (RectTransform)transform;
+                rt.GetWorldCorners(_c);                         // 0 BL, 1 TL, 2 TR, 3 BR
+                float dx = 0f, dy = 0f;
+                if (_c[0].y < 0f) dy = -_c[0].y;
+                if (_c[1].y + dy > Screen.height) dy = Screen.height - _c[1].y;   // taller than the screen: top wins
+                if (_c[2].x > Screen.width) dx = Screen.width - _c[2].x;
+                if (_c[0].x + dx < 0f) dx = -_c[0].x;
+                if (dx == 0f && dy == 0f) return;
+                float sx = rt.lossyScale.x, sy = rt.lossyScale.y;
+                if (sx <= 0f || sy <= 0f) return;
+                rt.anchoredPosition += new Vector2(dx / sx, dy / sy);
+            }
         }
 
         // A placeholder that SAYS it is one, rather than a row that silently does nothing.

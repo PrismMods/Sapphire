@@ -129,7 +129,6 @@
         <Compile Include="UI\ResizeHandle.cs" />
         <Compile Include="Editor\Chrome\EditorHandles.cs" />
         <Compile Include="UI\RoundedRectGraphic.cs" />
-        <Compile Include="UI\PolyGraphic.cs" />
         <Compile Include="UI\PanelKit.cs" />
         <Compile Include="UI\UiAnim.cs" />
         <Compile Include="UI\FieldNav.cs" />
@@ -236,6 +235,10 @@
         <Compile Include="Patches\Patches.cs" />
         <Compile Include="Patches\MultitrackSwapPatches.cs" />
         <Compile Include="Properties\AssemblyInfo.cs" />
+    </ItemGroup>
+    <ItemGroup>
+        <!-- UI icons: SVG art beside them, exported by tools/export-icons.sh; PanelKit.Icon loads them by file name. -->
+        <EmbeddedResource Include="Resources\Icons\*.png" />
     </ItemGroup>
     <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

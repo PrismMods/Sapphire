@@ -392,7 +392,10 @@ namespace Sapphire
                 () => { DuplicateDeco(ed); }, true);
             var delBg = EventRows.Cell(_content, Loc.T("Delete"), Pad + (bw + Gap) * 2f, y, bw, RowH,
                 () => DeleteDeco(ed), true);
-            if (!hasSel) delBg.color = new Color(1f, 1f, 1f, 0.03f);   // nothing selected → inert
+            // Red like the event panel's deletes; faded when nothing is selected (inert).
+            delBg.color = hasSel ? Theme.DangerHover : new Color(1f, 1f, 1f, 0.03f);
+            var delTxt = delBg.GetComponentInChildren<TMPro.TMP_Text>();
+            if (delTxt != null) delTxt.color = hasSel ? Theme.DangerText : new Color(1f, 0.48f, 0.48f, 0.35f);
             y -= RowH + Gap;
             EventRows.Cell(_content, _decoGrid ? Loc.T("View: Grid (thumbnails)") : Loc.T("View: List"), Pad, y, w, RowH,
                 () => { _decoGrid = !_decoGrid; _sig = 0; }, true);

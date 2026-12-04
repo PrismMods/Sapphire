@@ -160,7 +160,9 @@ namespace Sapphire.UI
                 if (p._canvas == null) continue;
                 p._canvas.sortingOrder = p.DockSide == 0 ? FloatZBase + fi++ : DockedZBase + di++;
             }
+            _gripZ = DockedZBase + di;
         }
+        private static int _gripZ = DockedZBase + 1;   // just over the top docked window
 
         /* Screen-bottom clearance the LEFT sidebar must leave, in the same units as TickDocks'
            bottomInset. Bottom-left screen chrome (the pitch bar) publishes its own top here each
@@ -643,10 +645,11 @@ namespace Sapphire.UI
                         || (_wDivL != null && _wDivL.activeSelf) || (_wDivR != null && _wDivR.activeSelf)
                         || (_dropInd != null && _dropInd.activeSelf);   // the rail has its own canvas
             if (_dockCanvas != null && _dockCanvas.enabled != need) _dockCanvas.enabled = need;
-            /* Grips and dividers only have to clear DOCKED windows. At 948 they drew over every
-               floating window and the filter manager (945) wherever those overlapped a sidebar
-               edge. Only the drop zone rises, so it stays visible under the window being dragged. */
-            int z = _dropInd != null && _dropInd.activeSelf ? DropZoneZ : FloatZBase - 1;
+            /* Grips and dividers only have to clear DOCKED windows. Higher, they drew over every
+               floating window, the filter manager (945) and the camera graph (909) wherever those
+               overlapped a sidebar edge. Only the drop zone rises, so it stays visible under the
+               window being dragged. */
+            int z = _dropInd != null && _dropInd.activeSelf ? DropZoneZ : _gripZ;
             if (_dockCanvas != null && _dockCanvas.sortingOrder != z) _dockCanvas.sortingOrder = z;
         }
 
@@ -1225,31 +1228,7 @@ namespace Sapphire.UI
             var titleTmp = UIBuilder.Tmp(titleGo, title, 13.5f, TextAnchor.MiddleLeft, Theme.Text);
             titleTmp.raycastTarget = false;
 
-            // Close × anchored to the panel's TOP-RIGHT so it rides the right edge when the
-            // panel is resized wider than the template width W (Cell anchors top-left, which
-            // left the × stranded mid-header on resizable panels).
-            var xGo = new GameObject("Close", typeof(RectTransform));
-            xGo.transform.SetParent(PanelGo.transform, false);
-            var xr = (RectTransform)xGo.transform;
-            xr.anchorMin = xr.anchorMax = new Vector2(1f, 1f);
-            xr.pivot = new Vector2(1f, 1f);
-            xr.anchoredPosition = new Vector2(-6f, -4f);
-            xr.sizeDelta = new Vector2(20f, 20f);
-            var xbg = xGo.AddComponent<RoundedRectGraphic>();
-            xbg.Radius = 5f;
-            xbg.color = new Color(1f, 1f, 1f, 0.08f);
-            xbg.BorderWidth = 1f;
-            xbg.BorderColor = new Color(1f, 1f, 1f, 0.1f);
-            xbg.raycastTarget = true;
-            var xlGo = new GameObject("L", typeof(RectTransform));
-            xlGo.transform.SetParent(xGo.transform, false);
-            var xlr = (RectTransform)xlGo.transform;
-            xlr.anchorMin = Vector2.zero; xlr.anchorMax = Vector2.one;
-            xlr.offsetMin = xlr.offsetMax = Vector2.zero;
-            var xtmp = UIBuilder.Tmp(xlGo, "×", 12f, TextAnchor.MiddleCenter, Theme.Text);
-            xtmp.raycastTarget = false;
-            ClickHandler.Attach(xGo, onClose);
-            HoverTip.Attach(xGo, Loc.T("Close"));
+            HeadBtn(headGo, 2f, "×", null, Loc.T("Close"), onClose, close: true);
 
             if (Scrollable) BuildViewport();
         }
@@ -1460,110 +1439,122 @@ namespace Sapphire.UI
             return y - ActionH - ActionGap;
         }
 
-        /* A real padlock, drawn: no font has one. DejaVu — which SapphireSymbols subsets — stops
-           short of U+1F512 LOCK, and the panel fonts never had it, so a padlock is exactly the
-           "pictogram outside the covered blocks" case the glyph rule sends here.
+        /* Pictograms no font carries (SapphireSymbols stops at geometric shapes): drawn as SVGs on
+           a 24x24 artboard in Resources/Icons, exported to 48px PNGs by tools/export-icons.sh and
+           embedded in the DLL, tinted here. One texture per icon, loaded on first use and kept
+           across scene loads. */
+        private static readonly Dictionary<string, Sprite> _icons = new Dictionary<string, Sprite>();
+        // Unity 6 added ReadOnlySpan overloads; net48's mscorlib has no Span, so a direct call
+        // fails to bind (CS7069). The byte[] overload, by exact signature.
+        private static readonly System.Reflection.MethodInfo _loadImage = typeof(ImageConversion).GetMethod(
+            "LoadImage", new[] { typeof(Texture2D), typeof(byte[]), typeof(bool) });
 
-           Body is a filled rounded rect; the shackle is a chorded arc sitting on top of it.
-           OPEN shifts the shackle right and up so its left leg lifts clear of the body — the
-           standard way an open padlock reads, and the only difference legible at 12px. */
-        internal static void DrawPadlock(GameObject cell, bool locked)
+        internal static Sprite IconSprite(string name)
         {
-            /* Sized to the cell rather than to the old 12px sketch: the body is 11x8.5 in a 26x24
-               cell, so a 0.9 stroke leaves a real 9.2x6.7 opening instead of a border that eats
-               its own interior. The keyhole is what makes it read as a padlock rather than a
-               handbag at this size. */
-            const float stroke = 0.9f, bodyW = 11f, bodyH = 8.5f, bodyTop = 0.5f, r = 3f;
-            IconRect(cell, new Vector2(0f, bodyTop - bodyH * 0.5f), new Vector2(bodyW, bodyH), 1.8f, stroke);
-            IconBar(cell, new Vector2(0f, bodyTop - bodyH * 0.5f), new Vector2(1.8f, 1.8f), 0f);
-
-            /* LOCKED is a symmetric arch closed onto the body: centred on the top edge at radius
-               3 against a half-width of 5.5, so both endpoints land on it and no legs are needed.
-
-               OPEN both LIFTS and TILTS. Offsetting alone was too subtle to tell apart at a
-               glance — the arc now sweeps -25..155 instead of 0..180, so the arch visibly swings
-               open, with its left end high and clear of the body while the right end still drops
-               into it. The tilt is the cue that survives being 14px tall. */
-            if (locked)
+            Sprite sp;
+            if (_icons.TryGetValue(name, out sp) && sp != null) return sp;
+            sp = null;
+            try
             {
-                IconArc(cell, new Vector2(0f, bodyTop), r, 0f, 180f, 9, stroke);
-                return;
+                using (var s = typeof(PanelKit).Assembly.GetManifestResourceStream("Sapphire.Resources.Icons." + name + ".png"))
+                {
+                    if (s == null) { SapphireLog.Log("Icon missing from the DLL: " + name); return null; }
+                    var bytes = new byte[s.Length];
+                    s.Read(bytes, 0, bytes.Length);
+                    // Mipmapped + trilinear: the 48px source is shown at 24-48px depending on the screen.
+                    var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true)
+                    { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontUnloadUnusedAsset };
+                    _loadImage.Invoke(null, new object[] { tex, bytes, false });
+                    /* The PNG is used as an alpha mask. Exporters write black under transparent
+                       pixels, which filtering and the mips would blend in as a dark fringe. */
+                    var px = tex.GetPixels32();
+                    for (int i = 0; i < px.Length; i++) { px[i].r = 255; px[i].g = 255; px[i].b = 255; }
+                    tex.SetPixels32(px);
+                    tex.Apply(true, true);
+                    sp = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+                    sp.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                }
             }
-            var c = new Vector2(1.8f, 2.6f);
-            const float from = -25f, to = 155f;
-            IconArc(cell, c, r, from, to, 9, stroke);
-            // Short leg from the arc's lower end down into the body, so it still reads attached.
-            var foot = c + new Vector2(Mathf.Cos(from * Mathf.Deg2Rad), Mathf.Sin(from * Mathf.Deg2Rad)) * r;
-            IconBar(cell, new Vector2(foot.x, (foot.y + bodyTop) * 0.5f),
-                    new Vector2(stroke, Mathf.Max(0.1f, foot.y - bodyTop)), 0f);
+            catch (Exception e) { SapphireLog.Log("Icon " + name + " failed: " + e.Message); }
+            _icons[name] = sp;
+            return sp;
         }
 
-        /* Trash can (U+1F5D1 is outside the font, like the padlock): lid bar with a handle over an
-           outlined body with two ribs, all in `color` — the event panel draws it red. */
-        internal static void DrawTrash(GameObject cell, Color color)
+        // A baked icon centred in `parent`; `size` is the 24-unit design box the icon was drawn in.
+        internal static Image Icon(GameObject parent, string name, Color color, float size = 24f)
         {
-            const float stroke = 1.1f;
-            IconRect(cell, new Vector2(0f, 6.1f), new Vector2(4f, 2.4f), 0.8f, stroke, color);   // handle
-            IconBar(cell, new Vector2(0f, 4.6f), new Vector2(11f, 1.4f), 0f, color);             // lid
-            IconRect(cell, new Vector2(0f, -1.2f), new Vector2(8f, 9f), 1.4f, stroke, color);    // body
-            IconBar(cell, new Vector2(-1.6f, -1.2f), new Vector2(0.9f, 5.2f), 0f, color);         // ribs
-            IconBar(cell, new Vector2(1.6f, -1.2f), new Vector2(0.9f, 5.2f), 0f, color);
-        }
-
-        // ── minimal icon primitives (rounded rect, rotated bar, chorded arc) ──
-        // stroke 0 = filled; > 0 = outline at that width.
-        private static void IconRect(GameObject parent, Vector2 pos, Vector2 size, float radius, float stroke = 0f,
-                                     Color? color = null)
-        {
-            var g = new GameObject("I", typeof(RectTransform));
+            var g = new GameObject("Icon", typeof(RectTransform));
             g.transform.SetParent(parent.transform, false);
             var rt = (RectTransform)g.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-            var gr = g.AddComponent<RoundedRectGraphic>();
-            gr.Radius = radius;
-            if (stroke > 0f)
-            {
-                gr.color = new Color(0f, 0f, 0f, 0f);
-                gr.BorderWidth = stroke;
-                gr.BorderColor = color ?? Theme.Text;
-            }
-            else gr.color = color ?? Theme.Text;
-            gr.raycastTarget = false;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(size, size);
+            var img = g.AddComponent<Image>();
+            img.sprite = IconSprite(name);
+            img.enabled = img.sprite != null;   // a null sprite draws a white square
+            img.color = color;
+            img.raycastTarget = false;
+            return img;
         }
 
-        private static void IconBar(GameObject parent, Vector2 pos, Vector2 size, float rot, Color? color = null)
+        internal static void DrawPadlock(GameObject cell, bool locked) =>
+            Icon(cell, locked ? "lock_closed" : "lock_open", Theme.Text);
+
+        /* A title-bar button in the settings menu's style: nothing at rest but the glyph or icon,
+           a wash on hover (red under a close ×). Full header height and butted against its
+           neighbours, so a row of them reads as one strip rather than a crowd of boxed tiles.
+           `right` is the gap from the header's right edge; neighbours step by HeadBtnW. Returns
+           the wash, which a toggle lights through HeadBtnRest. */
+        internal const float HeadBtnW = 26f;
+
+        internal static RoundedRectGraphic HeadBtn(GameObject head, float right, string glyph, string icon,
+                                                   string tip, Action onClick, bool close = false)
         {
-            var g = new GameObject("I", typeof(RectTransform));
-            g.transform.SetParent(parent.transform, false);
-            var rt = (RectTransform)g.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-            rt.localRotation = Quaternion.Euler(0f, 0f, rot);
-            var gr = g.AddComponent<RoundedRectGraphic>();
-            gr.Radius = Mathf.Min(size.x, size.y) * 0.5f;
-            gr.color = color ?? Theme.Text;
-            gr.raycastTarget = false;
+            var go = new GameObject("HeadBtn", typeof(RectTransform));
+            go.transform.SetParent(head.transform, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = new Vector2(1f, 0f); r.anchorMax = new Vector2(1f, 1f);
+            r.pivot = new Vector2(1f, 0.5f);
+            r.anchoredPosition = new Vector2(-right, 0f);
+            // 2px clear of the header's top and bottom, so the wash sits inside its rounded corner.
+            r.sizeDelta = new Vector2(HeadBtnW, -4f);
+            var wash = go.AddComponent<RoundedRectGraphic>();
+            wash.Radius = 5f;
+            wash.color = Color.clear;
+            wash.raycastTarget = true;
+            Graphic fg;
+            if (icon != null) fg = Icon(go, icon, Theme.Text);
+            else
+            {
+                var lGo = new GameObject("L", typeof(RectTransform));
+                lGo.transform.SetParent(go.transform, false);
+                var lr = (RectTransform)lGo.transform;
+                lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
+                lr.offsetMin = lr.offsetMax = Vector2.zero;
+                fg = UIBuilder.Tmp(lGo, glyph, close ? 16f : 14f, TextAnchor.MiddleCenter, Theme.Text);
+            }
+            fg.raycastTarget = false;
+            go.AddComponent<HeadHover>().Init(wash, fg, close ? Theme.CloseHover : new Color(1f, 1f, 1f, 0.1f));
+            ClickHandler.Attach(go, onClick);
+            HoverTip.Attach(go, tip);
+            return wash;
         }
 
-        // Chords, because there is no curve primitive; over-drawn by a stroke so the joints close.
-        private static void IconArc(GameObject parent, Vector2 c, float radius, float from, float to,
-                                    int seg, float thick)
+        internal static void HeadBtnRest(RoundedRectGraphic wash, Color rest)
         {
-            for (int i = 0; i < seg; i++)
-            {
-                float a0 = Mathf.Lerp(from, to, i / (float)seg) * Mathf.Deg2Rad;
-                float a1 = Mathf.Lerp(from, to, (i + 1) / (float)seg) * Mathf.Deg2Rad;
-                var p0 = c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * radius;
-                var p1 = c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * radius;
-                var d = p1 - p0;
-                IconBar(parent, (p0 + p1) * 0.5f, new Vector2(d.magnitude + thick, thick),
-                        Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-            }
+            if (wash == null) return;
+            wash.color = rest;
+            var h = wash.GetComponent<HeadHover>();
+            if (h != null) h.Rest = rest;
+        }
+
+        private sealed class HeadHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+        {
+            private Graphic _wash, _fg;
+            private Color _hot;
+            internal Color Rest = Color.clear;
+            internal void Init(Graphic wash, Graphic fg, Color hot) { _wash = wash; _fg = fg; _hot = hot; }
+            public void OnPointerEnter(PointerEventData e) { _wash.color = _hot; _fg.color = Color.white; }
+            public void OnPointerExit(PointerEventData e) { _wash.color = Rest; _fg.color = Theme.Text; }
         }
 
         internal static Color Tint(bool on) => on

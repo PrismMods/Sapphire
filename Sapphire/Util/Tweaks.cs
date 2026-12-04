@@ -275,6 +275,8 @@ namespace Sapphire
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             try { FadeCorners(ed, false, false); } catch { }
+            _playBtnHidden = false; _playBtnCooldown = 0;
+            HidePlayButtons(ed, false);
         }
 
         /* PLAY MODE — the playtest preset. Autoplay off, no-fail on (optional), and the whole
@@ -387,6 +389,30 @@ namespace Sapphire
                 _cornerCooldown = 0;
                 FadeCorners(ed, false, false);
             }
+
+            /* The game's round play and rewind buttons sit on Sapphire's transport row and do
+               what it does (Space still plays): gone whenever Sapphire is on, edit or play mode. */
+            if (ed != null && MainClass.MasterSwitchOn)
+            {
+                if (--_playBtnCooldown <= 0) { _playBtnCooldown = 30; HidePlayButtons(ed, true); }
+                _playBtnHidden = true;
+            }
+            else if (_playBtnHidden)
+            {
+                _playBtnHidden = false;
+                _playBtnCooldown = 0;
+                HidePlayButtons(ed, false);
+            }
+        }
+
+        private static bool _playBtnHidden;
+        private static int _playBtnCooldown;
+
+        private static void HidePlayButtons(scnEditor ed, bool hide)
+        {
+            if (ed == null) return;
+            try { FadeCorner(ed.playPause, hide); } catch { }
+            try { FadeCorner(ed.rewind, hide); } catch { }
         }
 
         // ── hitsound mute ─────────────────────────────────────────────────

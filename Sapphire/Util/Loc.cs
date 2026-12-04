@@ -940,6 +940,7 @@ namespace Sapphire
             ["Previous / next event group"] = "이전 / 다음 이벤트 그룹",
             ["Playback"] = "재생",
             ["Hitsounds on/off"] = "히트사운드 켜기/끄기",
+            ["Edit / play mode"] = "편집 / 플레이 모드",
             ["Hitsounds off"] = "히트사운드 끔",
             ["Hitsounds on"] = "히트사운드 켬",
             ["Listen"] = "듣기",

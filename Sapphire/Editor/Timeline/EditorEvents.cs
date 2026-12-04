@@ -185,13 +185,13 @@ namespace Sapphire
         // ── mode cluster: EDIT/PLAY · difficulty · no-fail chips above the strip ──
         private static RectTransform _modeCluster;
         private static RoundedRectGraphic _emBg;
-        private static TextMeshProUGUI _emLabel;
-        private static bool _pmShown;
+        private static Image _emIcon;
+        private static bool? _pmShown;
         private static TextMeshProUGUI _diffLabel;
         private static RoundedRectGraphic _nfBg;
         private static TextMeshProUGUI _nfLabel;
         private static RoundedRectGraphic _hitBg;
-        private static TextMeshProUGUI _hitLabel;
+        private static Image _hitIcon;
         private static bool? _hitShown;
         private static bool _nfShown;
         private static int _diffShown = -1;
@@ -376,7 +376,7 @@ namespace Sapphire
             Object.DontDestroyOnLoad(_foldCanvasGo);
             var canvas = _foldCanvasGo.AddComponent<UnityEngine.Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 903; // just under the strip's canvas
+            canvas.sortingOrder = 910; // above the graph (909): its bottom resize edge overlaps the grip
             var scaler = _foldCanvasGo.AddComponent<UnityEngine.UI.CanvasScaler>();
             scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
@@ -629,10 +629,10 @@ namespace Sapphire
             _transportGo = null; _playGlyph = null; _pauseBars = null; _clockText = null; _bpmText = null;
             _autoBg = null; _autoLabel = null; _autoShown = false; _diffMenuGo = null;
             _transportOn = false;
-            _modeCluster = null; _emBg = null; _emLabel = null; _diffLabel = null; _diffRect = null;
-            _pmShown = false;
+            _modeCluster = null; _emBg = null; _emIcon = null; _diffLabel = null; _diffRect = null;
+            _pmShown = null;
             _nfBg = null; _nfLabel = null; _nfShown = false; _diffShown = -1;
-            _hitBg = null; _hitLabel = null; _hitShown = null;
+            _hitBg = null; _hitIcon = null; _hitShown = null;
             _diffClosing = false; _diffAnim = 0f;
         }
 
@@ -804,6 +804,7 @@ namespace Sapphire
                 return;
             }
             UI.UiAnim.Step(_stripRect.gameObject, true, ref _stripAnim, false);
+            TickZoomKeys();
 
             bool wantTransport = false, dockOn = false;
             try
@@ -1627,6 +1628,17 @@ namespace Sapphire
             }
             if (lo > 0 && beat - _timePrefix[lo - 1] < _timePrefix[lo] - beat) lo--;
             return lo;
+        }
+
+        // - / = zoom like the strip's buttons while it is up; not while typing or under a modifier.
+        private static void TickZoomKeys()
+        {
+            if (UI.FieldNav.Typing) return;
+            if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)
+                || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) return;
+            if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)) Zoom(1f / 1.5f);
+            if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)) Zoom(1.5f);
         }
 
         private static void Zoom(float factor)
@@ -3056,13 +3068,13 @@ namespace Sapphire
             _modeCluster = (RectTransform)go.transform;
             _modeCluster.anchorMin = _modeCluster.anchorMax = new Vector2(1f, 0f);
             _modeCluster.pivot = new Vector2(1f, 0f);
-            // MODE 64 · NORMAL 78 · NO FAIL 64 · AUTO 46 · HITS 46, with 6px between each.
-            _modeCluster.sizeDelta = new Vector2(64f + 78f + 64f + 46f + 46f + 24f, 24f);
+            // MODE 30 · HITS 30 (icons) · NORMAL 78 · NO FAIL 64 · AUTO 46, with 6px between each.
+            _modeCluster.sizeDelta = new Vector2(30f + 30f + 78f + 64f + 46f + 24f, 24f);
 
             /* One chip, not two. EDIT and PLAY are the only modes and they are mutually
                exclusive, so a pair of switches could express a third state — neither — that
                means nothing. The chip reads as the mode you are IN and clicking swaps it. */
-            _emBg = MakeModeChip(0f, 64f, "EDIT", out _emLabel, () =>
+            _emBg = MakeModeChip(0f, 30f, null, out _, () =>
             {
                 try
                 {
@@ -3072,13 +3084,24 @@ namespace Sapphire
                     s.PlayModeEnabled = toPlay;
                     s.EditorModeEnabled = !toPlay;
                     UI.UICore.OnSettingsChanged?.Invoke();
+                    var ed = scnEditor.instance;
+                    if (ed != null) ed.ShowNotification(Loc.T(toPlay ? "Play mode" : "Edit mode"), null, 1.25f);
                 }
                 catch { }
             });
+            _emIcon = UI.PanelKit.Icon(_emBg.gameObject, "mode_edit", Color.white);
+            _pmShown = null;
+            UI.HoverTip.Attach(_emBg.gameObject, Loc.T("Edit / play mode"));
+            // Lit = hitsounds audible, like AUTO lit = autoplay on. Beside the mode: both are what
+            // a run sounds and acts like.
+            _hitBg = MakeModeChip(36f, 30f, null, out _, Tweaks.ToggleHitsounds);
+            _hitIcon = UI.PanelKit.Icon(_hitBg.gameObject, "hits_on", Color.white);
+            _hitShown = null;
+            UI.HoverTip.Attach(_hitBg.gameObject, Loc.T("Hitsounds on/off") + " (" + Keybinds.Label(Bind.HitsoundToggle) + ")");
             // Keep the chip: the menu anchors to it, and a hardcoded offset went stale the
             // moment the cluster reflowed (EDITOR and PLAY merging left it pointing 58px right).
-            _diffRect = (RectTransform)MakeModeChip(70f, 78f, "NORMAL", out _diffLabel, ToggleDiffMenu).transform;
-            _nfBg = MakeModeChip(154f, 64f, "NO FAIL", out _nfLabel, () =>
+            _diffRect = (RectTransform)MakeModeChip(72f, 78f, "NORMAL", out _diffLabel, ToggleDiffMenu).transform;
+            _nfBg = MakeModeChip(156f, 64f, "NO FAIL", out _nfLabel, () =>
             {
                 try
                 {
@@ -3089,14 +3112,9 @@ namespace Sapphire
                 catch { }
             });
             // The game's ToggleAuto, not a bare RDC.auto flip: it also clears Otto's miss face.
-            _autoBg = MakeModeChip(224f, 46f, "AUTO", out _autoLabel,
+            _autoBg = MakeModeChip(226f, 46f, "AUTO", out _autoLabel,
                 () => { try { var e = scnEditor.instance; if (e != null) e.ToggleAuto(); else RDC.auto = !RDC.auto; } catch { } });
             _autoShown = false;
-            // Lit = hitsounds audible, like AUTO lit = autoplay on.
-            _hitBg = MakeModeChip(276f, 46f, "HITS", out _hitLabel, Tweaks.ToggleHitsounds);
-            _hitShown = null;
-            var hitTip = _hitBg.gameObject;
-            UI.HoverTip.Attach(hitTip, Loc.T("Hitsounds on/off") + " (" + Keybinds.Label(Bind.HitsoundToggle) + ")");
             _modeCluster.gameObject.SetActive(false);
         }
 
@@ -3206,10 +3224,11 @@ namespace Sapphire
             _diffMenuGo = null; _diffClosing = false; _diffAnim = 0f;
         }
 
+        // label null = an icon chip: the caller adds a PanelKit.Icon and text comes back null.
         private static RoundedRectGraphic MakeModeChip(float x, float w, string label,
             out TextMeshProUGUI text, UnityEngine.Events.UnityAction onClick)
         {
-            var go = new GameObject("Chip_" + label, typeof(RectTransform));
+            var go = new GameObject("Chip_" + (label ?? "Icon"), typeof(RectTransform));
             go.transform.SetParent(_modeCluster, false);
             var r = (RectTransform)go.transform;
             r.anchorMin = new Vector2(0f, 0f);
@@ -3231,6 +3250,8 @@ namespace Sapphire
             btn.colors = colors;
             btn.onClick.AddListener(onClick);
             btn.onClick.AddListener(Deselect);
+            text = null;
+            if (label == null) return bg;
             text = MakeGlyph(go.transform, label, 11);
             text.color = new Color(0.75f, 0.75f, 0.78f, 1f);
             return bg;
@@ -3276,7 +3297,7 @@ namespace Sapphire
                 // it should not wear the same accent as every other lit control in the suite.
                 _emBg.color = pm ? new Color(0.95f, 0.6f, 0.25f, 0.5f)
                                  : new Color(accent.r, accent.g, accent.b, 0.45f);
-                if (_emLabel != null) { _emLabel.text = pm ? "PLAY" : "EDIT"; _emLabel.color = Color.white; }
+                if (_emIcon != null) { _emIcon.sprite = UI.PanelKit.IconSprite(pm ? "mode_play" : "mode_edit"); _emIcon.enabled = _emIcon.sprite != null; }
             }
 
             int diff = -1;
@@ -3321,7 +3342,12 @@ namespace Sapphire
                 _hitShown = hits;
                 _hitBg.color = hits ? new Color(accent.r, accent.g, accent.b, 0.45f)
                                     : new Color(0.08f, 0.08f, 0.1f, 0.85f);
-                if (_hitLabel != null) _hitLabel.color = hits ? Color.white : new Color(0.75f, 0.75f, 0.78f, 1f);
+                if (_hitIcon != null)
+                {
+                    _hitIcon.sprite = UI.PanelKit.IconSprite(hits ? "hits_on" : "hits_off");
+                    _hitIcon.enabled = _hitIcon.sprite != null;
+                    _hitIcon.color = hits ? Color.white : new Color(0.75f, 0.75f, 0.78f, 1f);
+                }
             }
         }
 

@@ -591,7 +591,7 @@ namespace Sapphire
             r.sizeDelta = _userMoved && _userSize.x > 100f ? _userSize : new Vector2(PanelW, PanelH);
             r.anchoredPosition = _userMoved
                 ? _userPos
-                : new Vector2(0f, EditorEvents.GraphStripTop + 10f + r.sizeDelta.y * 0.5f);
+                : new Vector2(0f, EditorEvents.GraphStripTop + 30f + r.sizeDelta.y * 0.5f); // clear of the strip's fold grip
             var bg = _panelGo.AddComponent<RoundedRectGraphic>();
             bg.Radius = 12f;
             bg.color = new Color(0.05f, 0.05f, 0.07f, 0.97f);

@@ -697,7 +697,7 @@ namespace Sapphire
         internal static RoundedRectGraphic TrashCell(RectTransform content, float x, float y, float w, float h, Action onClick)
         {
             var bg = Cell(content, "", x, y, w, h, onClick, true);
-            PanelKit.DrawTrash(bg.gameObject, Theme.DangerText);
+            PanelKit.Icon(bg.gameObject, "trash", Theme.DangerText);
             return bg;
         }
 

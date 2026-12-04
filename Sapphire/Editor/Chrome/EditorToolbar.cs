@@ -422,11 +422,11 @@ namespace Sapphire
             // width is taken from the final right edge so any subset lays out tightly.
             float cx = pad;
             int prevGroup = -1;
-            Func<int, string, string, Action<GameObject>, Action, RoundedRectGraphic> Place =
-                (group, name, tip, draw, click) =>
+            Func<int, string, string, string, Action, RoundedRectGraphic> Place =
+                (group, name, tip, icon, click) =>
                 {
                     if (prevGroup != -1) cx += gap + (group != prevGroup ? groupGap : 0f);
-                    var cbg = MakeToolCell(name, tip, cx, cell, draw, click);
+                    var cbg = MakeToolCell(name, tip, cx, cell, icon, click);
                     cx += cell;
                     prevGroup = group;
                     return cbg;
@@ -434,26 +434,26 @@ namespace Sapphire
 
             if (sap)
             {
-                Place(0, "ToolCircle", Loc.T("Circular path"), DrawCircleIcon, OpenDialog);
-                _freeAngleCellBg = Place(0, "ToolFreeAngle", Loc.T("Free angle"), DrawAngleIcon, ToggleFreeAngle);
-                _pseudoCellBg = Place(0, "ToolPseudo", Loc.T("Pseudo"), DrawPseudoIcon, TogglePseudo);
-                _zipCellBg = Place(0, "ToolZip", Loc.T("Zip"), DrawZipIcon, ToggleZip);
-                _shapeLibCellBg = Place(0, "ToolShapeLib", Loc.T("Shape library"), DrawShapeIcon, EditorShapeLibrary.Toggle);
+                Place(0, "ToolCircle", Loc.T("Circular path"), "tool_circle", OpenDialog);
+                _freeAngleCellBg = Place(0, "ToolFreeAngle", Loc.T("Free angle"), "tool_angle", ToggleFreeAngle);
+                _pseudoCellBg = Place(0, "ToolPseudo", Loc.T("Pseudo"), "tool_pseudo", TogglePseudo);
+                _zipCellBg = Place(0, "ToolZip", Loc.T("Zip"), "tool_zip", ToggleZip);
+                _shapeLibCellBg = Place(0, "ToolShapeLib", Loc.T("Shape library"), "tool_shape", EditorShapeLibrary.Toggle);
             }
             if (mods)
             {
-                _magicCellBg = Place(0, "ToolMagic", Loc.T("Magic shape (multiply / create / rotate)"), DrawMagicIcon, EditorMagicShape.Toggle);
-                _trackCellBg = Place(1, "ToolTrack", Loc.T("Track tools (fades / explode / copies / generate)"), DrawTrackIcon, EditorTrackTools.Toggle);
-                _decoCellBg = Place(1, "ToolDeco", Loc.T("Deco tools (flipbook / video / 3D / lyrics)"), DrawDecoIcon, EditorDecoTools.Toggle);
+                _magicCellBg = Place(0, "ToolMagic", Loc.T("Magic shape (multiply / create / rotate)"), "tool_magic", EditorMagicShape.Toggle);
+                _trackCellBg = Place(1, "ToolTrack", Loc.T("Track tools (fades / explode / copies / generate)"), "tool_track", EditorTrackTools.Toggle);
+                _decoCellBg = Place(1, "ToolDeco", Loc.T("Deco tools (flipbook / video / 3D / lyrics)"), "tool_deco", EditorDecoTools.Toggle);
             }
             if (sap)
             {
-                _inspCellBg = Place(2, "ToolInspector", Loc.T("Inspector (copy tile events)"), DrawDropperIcon, ToggleInspector);
-                _cameraCellBg = Place(3, "ToolCamera", Loc.T("Camera path"), DrawCameraIcon, ToggleCameraPath);
-                Place(3, "ToolVfx", Loc.T("VFX preview (ESC exits)"), DrawEyeOffIcon, EditorVfxPreview.Toggle);
-                _hzCellBg = Place(4, "ToolHz", Loc.T("Hz tool"), DrawHzIcon, EditorHzTool.Toggle);
+                _inspCellBg = Place(2, "ToolInspector", Loc.T("Inspector (copy tile events)"), "tool_dropper", ToggleInspector);
+                _cameraCellBg = Place(3, "ToolCamera", Loc.T("Camera path"), "tool_camera", ToggleCameraPath);
+                Place(3, "ToolVfx", Loc.T("VFX preview (ESC exits)"), "tool_vfx", EditorVfxPreview.Toggle);
+                _hzCellBg = Place(4, "ToolHz", Loc.T("Hz tool"), "tool_hz", EditorHzTool.Toggle);
                 _quickChartCellBg = Place(4, "ToolQuickChart",
-                    Loc.T("Quickchart Mode"), DrawQIcon, ToggleQuickChart);
+                    Loc.T("Quickchart Mode"), "tool_quick", ToggleQuickChart);
             }
             r.sizeDelta = new Vector2(cx + pad, cell + pad * 2f);
             SyncInspectorHighlight();
@@ -608,7 +608,7 @@ namespace Sapphire
         // Stable GO names ("ToolZip" …) — EditorHelp topics key off them, so reordering
         // the bar never breaks the docs. x is laid out by the caller (group gaps).
         private static RoundedRectGraphic MakeToolCell(string name, string tip, float x, float cell,
-            Action<GameObject> drawIcon, Action onClick)
+            string icon, Action onClick)
         {
             var go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(_barGo.transform, false);
@@ -625,138 +625,12 @@ namespace Sapphire
             hover.Bg = bgc;
             hover.Base = bgc.color;
             hover.Tip = tip;
-            drawIcon(go);
+            UI.PanelKit.Icon(go, icon, IconCol);
             UI.ClickHandler.Attach(go, onClick);
             return bgc;
         }
 
         private static readonly Color IconCol = new Color(0.82f, 0.82f, 0.86f, 1f);
-
-        /* Shared stroke weight for the whole icon set. The bars used to run 2.2-3.2 and the
-           outlines 1.8, which at a 22px cell fused into blobs — the shapes were unreadable
-           long before they were wrong. */
-        private const float Stroke = 1.5f;
-
-        /* Arcs from chord bars (there is no curve primitive). Angles in DEGREES, standard math
-           convention (0 = +x, counter-clockwise); the chord is over-drawn by one stroke width so
-           consecutive segments overlap instead of leaving gaps at the joints. */
-        private static void MakeArc(GameObject parent, Vector2 c, float r, float from, float to,
-            int seg, float thick)
-        {
-            for (int i = 0; i < seg; i++)
-            {
-                float a0 = Mathf.Lerp(from, to, i / (float)seg) * Mathf.Deg2Rad;
-                float a1 = Mathf.Lerp(from, to, (i + 1) / (float)seg) * Mathf.Deg2Rad;
-                var p0 = c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r;
-                var p1 = c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r;
-                var d = p1 - p0;
-                MakeBar(parent, (p0 + p1) * 0.5f, new Vector2(d.magnitude + thick, thick),
-                    Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-            }
-        }
-
-        // Straight stroke between two points, so polylines read as paths instead of loose bars.
-        private static void MakeLine(GameObject parent, Vector2 a, Vector2 b, float thick)
-        {
-            var d = b - a;
-            MakeBar(parent, (a + b) * 0.5f, new Vector2(d.magnitude + thick * 0.5f, thick),
-                Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-        }
-
-        private static void MakeDot(GameObject parent, Vector2 pos, float size)
-        {
-            var g = new GameObject("Dot", typeof(RectTransform));
-            g.transform.SetParent(parent.transform, false);
-            var rr = (RectTransform)g.transform;
-            rr.anchorMin = rr.anchorMax = new Vector2(0.5f, 0.5f);
-            rr.pivot = new Vector2(0.5f, 0.5f);
-            rr.anchoredPosition = pos;
-            rr.sizeDelta = new Vector2(size, size);
-            var dot = g.AddComponent<RoundedRectGraphic>();
-            dot.Radius = size * 0.5f;
-            dot.color = IconCol;
-            dot.raycastTarget = false;
-        }
-
-        // Circular path: just the circle.
-        private static void DrawCircleIcon(GameObject cell)
-        {
-            MakeRing(cell, Vector2.zero, 16.5f, Stroke, IconCol);
-        }
-
-        private static void MakeRing(GameObject parent, Vector2 pos, float dia, float thick, Color col)
-        {
-            var g = new GameObject("Ring", typeof(RectTransform));
-            g.transform.SetParent(parent.transform, false);
-            var rr = (RectTransform)g.transform;
-            rr.anchorMin = rr.anchorMax = new Vector2(0.5f, 0.5f);
-            rr.pivot = new Vector2(0.5f, 0.5f);
-            rr.anchoredPosition = pos;
-            rr.sizeDelta = new Vector2(dia, dia);
-            var ring = g.AddComponent<RoundedRectGraphic>();
-            ring.Radius = dia * 0.5f;
-            ring.color = new Color(0f, 0f, 0f, 0f);
-            ring.BorderWidth = thick;
-            ring.BorderColor = col;
-            ring.raycastTarget = false;
-        }
-
-        // Free angle: "∠" with the measure arc between its legs, the way an angle is annotated.
-        private static void DrawAngleIcon(GameObject cell)
-        {
-            var vertex = new Vector2(-8f, -6.5f);
-            MakeLine(cell, vertex, new Vector2(9f, -6.5f), Stroke);   // base leg
-            MakeLine(cell, vertex, new Vector2(6f, 7f), Stroke);      // rising leg
-            MakeArc(cell, vertex, 8.5f, 0f, 38.5f, 5, Stroke * 0.85f);
-        }
-
-        // Camera icon: body outline + lens dot + top bump.
-        private static void DrawCameraIcon(GameObject cell)
-        {
-            var bodyGo = new GameObject("Body", typeof(RectTransform));
-            bodyGo.transform.SetParent(cell.transform, false);
-            var br = (RectTransform)bodyGo.transform;
-            br.anchorMin = br.anchorMax = new Vector2(0.5f, 0.5f);
-            br.pivot = new Vector2(0.5f, 0.5f);
-            br.anchoredPosition = new Vector2(0f, -1.5f);
-            br.sizeDelta = new Vector2(18f, 13f);
-            var body = bodyGo.AddComponent<RoundedRectGraphic>();
-            body.Radius = 3f;
-            body.color = new Color(0f, 0f, 0f, 0f);
-            body.BorderWidth = Stroke;
-            body.BorderColor = new Color(0.82f, 0.82f, 0.86f, 1f);
-            body.raycastTarget = false;
-            MakeBar(cell, new Vector2(-3f, 6.5f), new Vector2(7f, 2.2f), 0f);    // top bump
-            var lensGo = new GameObject("Lens", typeof(RectTransform));
-            lensGo.transform.SetParent(cell.transform, false);
-            var lr = (RectTransform)lensGo.transform;
-            lr.anchorMin = lr.anchorMax = new Vector2(0.5f, 0.5f);
-            lr.pivot = new Vector2(0.5f, 0.5f);
-            lr.anchoredPosition = new Vector2(0f, -1.5f);
-            lr.sizeDelta = new Vector2(6.5f, 6.5f);
-            var lens = lensGo.AddComponent<RoundedRectGraphic>();
-            lens.Radius = 3.25f;
-            lens.color = new Color(0f, 0f, 0f, 0f);
-            lens.BorderWidth = Stroke;
-            lens.BorderColor = IconCol;
-            lens.raycastTarget = false;
-        }
-
-        /* Crossed-out eye. A capsule (rounded rect) is not an eye — it reads as a pill. This is
-           the real almond: two circular arcs meeting at points, from the circle through
-           (±hw, 0) and (0, ±hh), so the lids actually come to a corner. */
-        private static void DrawEyeOffIcon(GameObject cellGo)
-        {
-            const float hw = 9f, hh = 4.6f;
-            float R = (hw * hw + hh * hh) / (2f * hh);   // radius of the lid arc
-            float off = R - hh;                          // its centre, above/below the eye line
-            float span = Mathf.Atan2(off, hw) * Mathf.Rad2Deg;
-            MakeArc(cellGo, new Vector2(0f, -off), R, span, 180f - span, 7, Stroke);
-            MakeArc(cellGo, new Vector2(0f, off), R, 180f + span, 360f - span, 7, Stroke);
-            MakeRing(cellGo, Vector2.zero, 6.4f, Stroke, IconCol);   // iris
-            MakeDot(cellGo, Vector2.zero, 2.2f);
-            MakeBar(cellGo, Vector2.zero, new Vector2(21f, Stroke * 1.3f), 45f); // the cross-out
-        }
 
         private static void ToggleCameraPath()
         {
@@ -853,45 +727,6 @@ namespace Sapphire
         private static RoundedRectGraphic _quickChartCellBg;
         private static bool _qcShown;
 
-        /* Quick chart: a solid lightning bolt. Filled, not stroked — an outlined bolt reads as
-           the zip tool's open zigzag at this size. The waist is set by how far the two inner
-           The ⚡ silhouette: point at the top, jag out left, point at the bottom, jag out right.
-           The two inner corners are the notches, and they are OFFSET PAST each other rather
-           than mirrored through the centre — the left notch sits below the midline, the right
-           one above it, so the halves overlap along the whole middle instead of meeting at a
-           waist. Mirroring them (any pair of ±y) is what kept producing a pinch.
-
-           Fill only, no outline pass: stroking the silhouette grew it by half a stroke on every
-           side and rounded the tips, which made the one solid glyph in a stroked icon set even
-           heavier than it already is. The ear-clipped fill closes on its own. */
-        private static void DrawQIcon(GameObject cell)
-        {
-            var p = new[]
-            {
-                new Vector2( 2.0f,  9.3f),   // top point
-                new Vector2(-6.2f,  0.7f),   // upper-left jag
-                new Vector2(-1.0f, -2.6f),   // left notch, BELOW the midline
-                new Vector2(-2.0f, -9.3f),   // bottom point
-                new Vector2( 6.2f, -0.7f),   // lower-right jag
-                new Vector2( 1.0f,  2.6f),   // right notch, ABOVE the midline
-            };
-            MakePoly(cell, p);
-        }
-
-        private static void MakePoly(GameObject parent, Vector2[] verts)
-        {
-            var g = new GameObject("Poly", typeof(RectTransform));
-            g.transform.SetParent(parent.transform, false);
-            var r = (RectTransform)g.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
-            r.pivot = new Vector2(0.5f, 0.5f);
-            r.sizeDelta = Vector2.zero;   // verts are absolute offsets from the cell centre
-            var poly = g.AddComponent<UI.PolyGraphic>();
-            poly.color = IconCol;
-            poly.raycastTarget = false;
-            poly.SetPolygon(verts);
-        }
-
         private static void ToggleQuickChart()
         {
             var s = MainClass.Settings;
@@ -938,56 +773,6 @@ namespace Sapphire
             if (hover != null) hover.Base = rest;
         }
 
-        /* Hz tool: a SOLID eighth note, in the engraved style of the real glyph rather than a
-           stroked outline — the same filled treatment as the quick-chart bolt beside it.
-           Three filled parts: a slanted oval notehead, a straight stem off its right shoulder,
-           and a flag that is a TAPERED polygon, thick where it leaves the stem and drawn to a
-           point at its tail. A constant-width arc reads as a hook, not a flag; the taper is the
-           whole character of the glyph. */
-        private static void DrawHzIcon(GameObject cell)
-        {
-            // +Z is counter-clockwise in uGUI, and a notehead tilts UP to the right — a negative
-            // angle here leans it the wrong way, which is the one thing that reads as "not a
-            // note" at this size.
-            MakeOval(cell, new Vector2(-3.6f, -6.6f), new Vector2(9.2f, 6.2f), 24f);
-            MakeBar(cell, new Vector2(1.35f, 1.6f), new Vector2(2.5f, 16.4f), 0f);
-            /* Flag outline, clockwise from where it leaves the stem top. The outer edge bows
-               out to the right and down; the inner edge returns higher and closes into the
-               stem, so the shape is fat at the top and tapers to the tail — the silhouette in
-               the reference. Ear-clipped fill, so the outline just has to close. */
-            MakePoly(cell, new[]
-            {
-                new Vector2( 2.4f,  9.8f),   // leaves the stem at the top
-                new Vector2( 6.0f,  7.1f),   // outer edge: out…
-                new Vector2( 8.3f,  3.4f),
-                new Vector2( 8.6f, -0.6f),
-                new Vector2( 7.4f, -4.2f),   // …down to the tail point
-                new Vector2( 7.0f, -1.6f),   // inner edge returns, higher and tighter
-                new Vector2( 6.4f,  1.4f),
-                new Vector2( 4.6f,  4.2f),
-                new Vector2( 2.4f,  5.9f),   // closes back into the stem
-            });
-        }
-
-        /* Filled "stadium": a rotated rounded rect whose corner radius is half its short side.
-           MakeDot is a circle and MakeBar's radius is a fixed 1.25 (a brick at this size), so
-           neither can be a notehead — this is the missing fill primitive. */
-        private static void MakeOval(GameObject parent, Vector2 pos, Vector2 size, float rot)
-        {
-            var g = new GameObject("Oval", typeof(RectTransform));
-            g.transform.SetParent(parent.transform, false);
-            var r = (RectTransform)g.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
-            r.pivot = new Vector2(0.5f, 0.5f);
-            r.anchoredPosition = pos;
-            r.sizeDelta = size;
-            r.localRotation = Quaternion.Euler(0f, 0f, rot);
-            var oval = g.AddComponent<RoundedRectGraphic>();
-            oval.Radius = Mathf.Min(size.x, size.y) * 0.5f;
-            oval.color = IconCol;
-            oval.raycastTarget = false;
-        }
-
         internal static void SyncShapeLibHighlight()
         {
             if (_shapeLibCellBg == null) return;
@@ -997,35 +782,6 @@ namespace Sapphire
             _shapeLibCellBg.color = rest;
             var hover = _shapeLibCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
-        }
-
-        // Shape library: a regular pentagon, point up (the hexagon read as the magic-shape tool).
-        private static void DrawShapeIcon(GameObject cell)
-        {
-            const float R = 9.2f;
-            var p = new Vector2[5];
-            for (int i = 0; i < 5; i++)
-            {
-                float a = (90f + i * 72f) * Mathf.Deg2Rad;
-                p[i] = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * R;
-            }
-            for (int i = 0; i < 5; i++) MakeLine(cell, p[i], p[(i + 1) % 5], Stroke);
-        }
-
-        private static void MakeBar(GameObject parent, Vector2 pos, Vector2 size, float rot)
-        {
-            var g = new GameObject("Bar", typeof(RectTransform));
-            g.transform.SetParent(parent.transform, false);
-            var r = (RectTransform)g.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
-            r.pivot = new Vector2(0.5f, 0.5f);
-            r.anchoredPosition = pos;
-            r.sizeDelta = size;
-            r.localRotation = Quaternion.Euler(0f, 0f, rot);
-            var bar = g.AddComponent<RoundedRectGraphic>();
-            bar.Radius = 1.25f;
-            bar.color = new Color(0.82f, 0.82f, 0.86f, 1f);
-            bar.raycastTarget = false;
         }
 
         // ── free-angle tool ─────────────────────────────────────────────────
@@ -1079,35 +835,6 @@ namespace Sapphire
         // ── pseudo tool ─────────────────────────────────────────────────────
         // Select the tool, then left-click a tile to convert it into an N-hit pseudo (N
         // chosen in the submenu or with the matching number key). N in {2,3,4,5,6,8,10,12,16}.
-        // Pseudo: two overlapping diamond tiles (a 2-key pseudo pair).
-        private static void DrawPseudoIcon(GameObject cell)
-        {
-            MakeTile(cell, new Vector2(-4.5f, -2.5f), 9.5f, false);
-            MakeTile(cell, new Vector2(4.5f, 2.5f), 9.5f, true);
-        }
-
-        private static void MakeTile(GameObject parent, Vector2 pos, float size, bool filled)
-        {
-            var g = new GameObject("Tile", typeof(RectTransform));
-            g.transform.SetParent(parent.transform, false);
-            var rr = (RectTransform)g.transform;
-            rr.anchorMin = rr.anchorMax = new Vector2(0.5f, 0.5f);
-            rr.pivot = new Vector2(0.5f, 0.5f);
-            rr.anchoredPosition = pos;
-            rr.sizeDelta = new Vector2(size, size);
-            rr.localRotation = Quaternion.Euler(0f, 0f, 45f);
-            var t = g.AddComponent<RoundedRectGraphic>();
-            t.Radius = 2f;
-            if (filled) { t.color = IconCol; }
-            else
-            {
-                t.color = new Color(0f, 0f, 0f, 0f);
-                t.BorderWidth = Stroke;
-                t.BorderColor = IconCol;
-            }
-            t.raycastTarget = false;
-        }
-
         private static void TogglePseudo()
         {
             if (_pseudoTool) DeactivatePseudo();
@@ -1299,24 +1026,6 @@ namespace Sapphire
             if (hover != null) hover.Base = rest;
         }
 
-        // Magic shape: an actual magic circle — inscribed pentagram inside a ring, node dots on
-        // the points. The old five loose dots read as a dice face.
-        private static void DrawMagicIcon(GameObject cell)
-        {
-            const float R = 8.6f;
-            MakeRing(cell, Vector2.zero, R * 2f + Stroke, Stroke * 0.8f,
-                new Color(IconCol.r, IconCol.g, IconCol.b, 0.75f));
-            var p = new Vector2[5];
-            for (int i = 0; i < 5; i++)
-            {
-                float a = (90f + i * 72f) * Mathf.Deg2Rad;
-                p[i] = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (R - 1.2f);
-            }
-            // step by 2 → the pentagram's crossing chords
-            for (int i = 0; i < 5; i++) MakeLine(cell, p[i], p[(i + 2) % 5], Stroke * 0.9f);
-            for (int i = 0; i < 5; i++) MakeDot(cell, p[i], 2.6f);
-        }
-
         private static RoundedRectGraphic _trackCellBg;
 
         internal static void SyncTrackToolsHighlight()
@@ -1330,21 +1039,6 @@ namespace Sapphire
             if (hover != null) hover.Base = rest;
         }
 
-        // Track: a length of track the way it looks in-game — a run, a bend, a run — with the
-        // tile seams ticked across it, rather than three disconnected bars.
-        private static void DrawTrackIcon(GameObject cell)
-        {
-            var a = new Vector2(-9.5f, -6f);
-            var b = new Vector2(-1.5f, -6f);
-            var c = new Vector2(3.5f, 4.5f);
-            var d = new Vector2(9.5f, 4.5f);
-            MakeLine(cell, a, b, Stroke);
-            MakeLine(cell, b, c, Stroke);
-            MakeLine(cell, c, d, Stroke);
-            MakeBar(cell, new Vector2(-5.5f, -6f), new Vector2(5f, Stroke * 0.8f), 90f);  // seams
-            MakeBar(cell, new Vector2(6.5f, 4.5f), new Vector2(5f, Stroke * 0.8f), 90f);
-        }
-
         private static RoundedRectGraphic _decoCellBg;
 
         internal static void SyncDecoToolsHighlight()
@@ -1356,17 +1050,6 @@ namespace Sapphire
             _decoCellBg.color = rest;
             var hover = _decoCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
-        }
-
-        // picture frame with a "sun" dot and a hill bar
-        private static void DrawDecoIcon(GameObject cell)
-        {
-            MakeBar(cell, new Vector2(0f, 8f), new Vector2(18f, Stroke), 0f);
-            MakeBar(cell, new Vector2(0f, -8f), new Vector2(18f, Stroke), 0f);
-            MakeBar(cell, new Vector2(-8f, 0f), new Vector2(16f, Stroke), 90f);
-            MakeBar(cell, new Vector2(8f, 0f), new Vector2(16f, Stroke), 90f);
-            MakeDot(cell, new Vector2(-3f, 2.5f), 3f);
-            MakeBar(cell, new Vector2(2f, -3.5f), new Vector2(9f, Stroke), 35f);
         }
 
         private static void TickZipTool(scnEditor ed)
@@ -1406,28 +1089,6 @@ namespace Sapphire
                     BuildSwirlRedirect(ed, tile, charters, +1, invertFirstParity: true);
             }
             catch (Exception ex) { SapphireLog.Log("Zip: failed: " + ex.Message); }
-        }
-
-        // Zip icon: two free-angle "∠"s stacked — the zip's compressed zigzag.
-        /* Zip (드르륵): the dense accordion of alternating tiles it actually builds — a tight
-           sawtooth run on a descending diagonal. The old four-bar "Z" was indistinguishable
-           from the track tool's staircase. */
-        private static void DrawZipIcon(GameObject cell)
-        {
-            /* Shallow teeth on a steep axis: with a deep swing the segments end up steeper than
-               the run itself and the glyph reads as a vertical coil instead of a zip descending
-               across the track. Keep amp well under the along-axis spacing. */
-            const int teeth = 3;
-            const float amp = 2.4f, half = 10.5f, tilt = -34f * Mathf.Deg2Rad;
-            float cs = Mathf.Cos(tilt), sn = Mathf.Sin(tilt);
-            var p = new Vector2[teeth * 2 + 1];
-            for (int i = 0; i < p.Length; i++)
-            {
-                float t = Mathf.Lerp(-half, half, i / (float)(p.Length - 1));
-                float v = (i & 1) == 0 ? -amp : amp;
-                p[i] = new Vector2(t * cs - v * sn, t * sn + v * cs);
-            }
-            for (int i = 0; i < p.Length - 1; i++) MakeLine(cell, p[i], p[i + 1], Stroke);
         }
 
         // ── inspector tool: copy one tile's events, paste onto others ───────
@@ -1675,14 +1336,6 @@ namespace Sapphire
                 }
             }
             catch (Exception ex) { SapphireLog.Log("Inspector: paste failed: " + ex.Message); }
-        }
-
-        // Eyedropper: small bulb, short barrel, long thin needle.
-        private static void DrawDropperIcon(GameObject cellGo)
-        {
-            MakeDot(cellGo, new Vector2(6.5f, 6.5f), 4.4f);                      // bulb
-            MakeBar(cellGo, new Vector2(3.5f, 3.5f), new Vector2(6.5f, 2.8f), 45f);  // barrel
-            MakeBar(cellGo, new Vector2(-2.5f, -2.5f), new Vector2(10f, Stroke), 45f); // needle
         }
 
         // ── event palette tool ──────────────────────────────────────────────

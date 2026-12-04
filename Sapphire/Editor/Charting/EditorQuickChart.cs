@@ -990,28 +990,29 @@ namespace Sapphire
             var title = UIBuilder.Tmp(titleGo, Loc.T("Angle pad"), 12.5f, TextAnchor.MiddleLeft, Theme.Text);
             title.raycastTarget = false;
 
+            // Right to left, butted together in the settings menu's boxless style (PanelKit.HeadBtn).
+            const float bw = PanelKit.HeadBtnW;
+            PanelKit.HeadBtn(header, 2f, "×", null, Loc.T("Close"), () => { Deselect(); ClosePad(pw); }, close: true);
+            PanelKit.HeadBtn(header, 2f + bw, "+", null, Loc.T("Duplicate"), () => { Deselect();
+                SpawnPad(rr.anchoredPosition + new Vector2(26f, -26f), pw.Field != null ? pw.Field.text : "", true, RepsOf(pw)); });
+            PanelKit.HeadBtn(header, 2f + bw * 2f, "?", null, Loc.T("Angle pad help"),
+                () => { Deselect(); EditorHelp.OpenTopic("AnglePad"); });
             /* Swirl: flip the twirl on the FIRST tile. A twirl reverses the turn direction, so
                the leading one decides which way the whole run bends — the rest are relative to
                it. Dropping it reuses the same angles when the path already progresses the way
-               you want, which is the common case when a run is pasted more than once. The icon
-               is drawn, not typed: the user's fonts have no spiral glyph. */
-            // Drawn, not a glyph: "×" already means close on this very header, so clear needs a
-            // shape of its own — a bin reads as "empty this" at 24px where a letter would not.
-            MakeGlyphBtn(header, "▴", -146f, 24f, Loc.T("Minimize"), () => ToggleMinimize(pw));
-            pw.MinGlyph = header.transform.GetChild(header.transform.childCount - 1).GetComponentInChildren<TextMeshProUGUI>();
-            MakeIconBtn(header, -118f, 24f, Loc.T("Clear"), DrawClearIcon, () =>
+               you want, which is the common case when a run is pasted more than once. The
+               user's fonts have no spiral glyph, hence the icon. */
+            pw.TwirlBtn = PanelKit.HeadBtn(header, 2f + bw * 3f, null, "swirl", Loc.T("Flip the first tile's twirl"),
+                () => { Deselect(); FlipFirstTwirl(pw); });
+            // A bin, not a glyph: "×" already means close on this header.
+            PanelKit.HeadBtn(header, 2f + bw * 4f, null, "trash", Loc.T("Clear"), () =>
             {
+                Deselect();
                 if (pw.Field != null) pw.Field.text = "";
                 if (pw.Hint != null) { pw.Hint.color = Theme.TextMuted; pw.Hint.text = Loc.T(HintText); }
             });
-            pw.TwirlBtn = MakeIconBtn(header, -90f, 24f, Loc.T("Flip the first tile's twirl"),
-                DrawSwirlIcon, () => FlipFirstTwirl(pw));
-            MakeGlyphBtn(header, "?", -62f, 24f, Loc.T("Angle pad help"),
-                () => { Deselect(); EditorHelp.OpenTopic("AnglePad"); });
-            MakeGlyphBtn(header, "+", -34f, 24f, Loc.T("Duplicate"),
-                () => SpawnPad(rr.anchoredPosition + new Vector2(26f, -26f),
-                               pw.Field != null ? pw.Field.text : "", true, RepsOf(pw)));
-            MakeGlyphBtn(header, "×", -6f, 24f, Loc.T("Close"), () => ClosePad(pw));
+            pw.MinGlyph = PanelKit.HeadBtn(header, 2f + bw * 5f, "▴", null, Loc.T("Minimize"),
+                () => { Deselect(); ToggleMinimize(pw); }).GetComponentInChildren<TextMeshProUGUI>();
 
             // input field
             var fieldGo = new GameObject("Field", typeof(RectTransform));
@@ -1244,11 +1245,8 @@ namespace Sapphire
         private static void SyncTwirlBtn(Pad pw)
         {
             if (pw == null || pw.TwirlBtn == null) return;
-            var col = pw.FlipFirst ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f)
-                                   : new Color(1f, 1f, 1f, 0.07f);
-            pw.TwirlBtn.color = col;
-            var hov = pw.TwirlBtn.GetComponent<Hover>();
-            if (hov != null) hov.Rest = col;
+            PanelKit.HeadBtnRest(pw.TwirlBtn, pw.FlipFirst
+                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f) : Color.clear);
         }
 
         /* THE RUN AS IT WILL ACTUALLY BE PLACED: `reps` copies of the unit, with the very first
@@ -1475,110 +1473,6 @@ namespace Sapphire
             UIBuilder.Tmp(lGo, label, 11.5f, TextAnchor.MiddleCenter, Theme.TextMuted).raycastTarget = false;
             go.AddComponent<Hover>().Init(bg, bg.color, new Color(1f, 1f, 1f, 0.16f));
             ClickHandler.Attach(go, onClick);
-        }
-
-        /* Same cell as MakeGlyphBtn but with a DRAWN icon: the user's fonts carry no spiral, and
-           a letter standing in for one is what this button already tried. Returns the background
-           so the caller can light it to show state. */
-        private static RoundedRectGraphic MakeIconBtn(GameObject parent, float x, float size, string tip,
-                                                      Action<GameObject> draw, Action onClick)
-        {
-            var go = new GameObject("B", typeof(RectTransform));
-            go.transform.SetParent(parent.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(1f, 0.5f); r.anchorMax = new Vector2(1f, 0.5f);
-            r.pivot = new Vector2(1f, 0.5f);
-            r.anchoredPosition = new Vector2(x, 0f);
-            r.sizeDelta = new Vector2(size, size);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.07f);
-            bg.raycastTarget = true;
-            draw(go);
-            go.AddComponent<Hover>().Init(bg, bg.color, new Color(1f, 1f, 1f, 0.16f));
-            ClickHandler.Attach(go, () => { Deselect(); onClick(); });
-            HoverTip.Attach(go, tip);
-            return bg;
-        }
-
-        /* A swirl: an Archimedean spiral drawn as short chords, the same trick the toolbar icons
-           use for arcs. Two and a bit turns, tightening inward, which is what makes it read as a
-           twirl marker rather than as a circle at 24px. */
-        private static void DrawSwirlIcon(GameObject cell)
-        {
-            /* Starts at rMin, not at the centre: a spiral drawn from r=0 crowds a dozen chords
-               into the first two pixels and reads as a filled dot with a tail. Beginning off-centre
-               keeps every winding open — pitch is (rMax-rMin)/turns = 3.3px against a 1.0 stroke,
-               so 2.3px of daylight between them. */
-            const int seg = 32;
-            const float turns = 1.75f, rMin = 1.6f, rMax = 7.4f, thick = 1.0f;
-            Vector2 prev = Vector2.zero;
-            for (int i = 0; i <= seg; i++)
-            {
-                float t = i / (float)seg;
-                float a = t * turns * 2f * Mathf.PI;
-                float rad = Mathf.Lerp(rMin, rMax, t);
-                var p = new Vector2(Mathf.Cos(a) * rad, Mathf.Sin(a) * rad);
-                if (i > 0) MakeIconLine(cell, prev, p, thick);
-                prev = p;
-            }
-        }
-
-        // A bin: lid, tapered body, two ribs. Same 1.0 stroke as the swirl beside it.
-        private static void DrawClearIcon(GameObject cell)
-        {
-            const float t = 1.0f;
-            MakeIconLine(cell, new Vector2(-5.6f, 4.4f), new Vector2(5.6f, 4.4f), t);    // lid
-            MakeIconLine(cell, new Vector2(-1.8f, 6.6f), new Vector2(1.8f, 6.6f), t);    // handle
-            MakeIconLine(cell, new Vector2(-1.8f, 6.6f), new Vector2(-1.8f, 4.4f), t);
-            MakeIconLine(cell, new Vector2(1.8f, 6.6f), new Vector2(1.8f, 4.4f), t);
-            MakeIconLine(cell, new Vector2(-4.4f, 4.4f), new Vector2(-3.4f, -6.4f), t);  // body
-            MakeIconLine(cell, new Vector2(4.4f, 4.4f), new Vector2(3.4f, -6.4f), t);
-            MakeIconLine(cell, new Vector2(-3.4f, -6.4f), new Vector2(3.4f, -6.4f), t);
-            MakeIconLine(cell, new Vector2(-1.2f, 2.6f), new Vector2(-1.0f, -4.4f), t);  // ribs
-            MakeIconLine(cell, new Vector2(1.2f, 2.6f), new Vector2(1.0f, -4.4f), t);
-        }
-
-        private static void MakeIconLine(GameObject parent, Vector2 a, Vector2 b, float thick)
-        {
-            var d = b - a;
-            var g = new GameObject("S", typeof(RectTransform));
-            g.transform.SetParent(parent.transform, false);
-            var r = (RectTransform)g.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
-            r.pivot = new Vector2(0.5f, 0.5f);
-            r.anchoredPosition = (a + b) * 0.5f;
-            r.sizeDelta = new Vector2(d.magnitude + thick * 0.5f, thick);
-            r.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-            var bar = g.AddComponent<RoundedRectGraphic>();
-            bar.Radius = thick * 0.5f;
-            bar.color = Theme.Text;
-            bar.raycastTarget = false;
-        }
-
-        private static void MakeGlyphBtn(GameObject parent, string glyph, float x, float size, string tip, Action onClick)
-        {
-            var go = new GameObject("B", typeof(RectTransform));
-            go.transform.SetParent(parent.transform, false);
-            var r = (RectTransform)go.transform;
-            // right-anchored (x is negative, from the header's right edge) so it rides the edge on resize
-            r.anchorMin = new Vector2(1f, 0.5f); r.anchorMax = new Vector2(1f, 0.5f);
-            r.pivot = new Vector2(1f, 0.5f);
-            r.anchoredPosition = new Vector2(x, 0f);
-            r.sizeDelta = new Vector2(size, size);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.06f);
-            bg.raycastTarget = true;
-            var gGo = new GameObject("G", typeof(RectTransform));
-            gGo.transform.SetParent(go.transform, false);
-            var gr = (RectTransform)gGo.transform;
-            gr.anchorMin = Vector2.zero; gr.anchorMax = Vector2.one;
-            gr.offsetMin = Vector2.zero; gr.offsetMax = Vector2.zero;
-            UIBuilder.Tmp(gGo, glyph, 14f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-            go.AddComponent<Hover>().Init(bg, bg.color, new Color(1f, 1f, 1f, 0.14f));
-            ClickHandler.Attach(go, () => { Deselect(); onClick(); });
-            HoverTip.Attach(go, tip);
         }
 
         private static void MakeTextBtn(GameObject parent, string label, float x, float yBottom,
