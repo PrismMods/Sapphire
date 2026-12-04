@@ -639,5 +639,13 @@ namespace Sapphire
         {
             private static bool Prefix() { try { return !EditorMultitrack.OnStep(+1); } catch { return true; } }
         }
+
+        // PlaySound events play through their own mixer group (ConductorPlaySound, no exposed volume),
+        // so the editor's hitsound mute (HitsoundsVolume) never reached them: skip the effect instead.
+        [HarmonyPatch(typeof(ffxPlaySound), nameof(ffxPlaySound.StartEffect))]
+        internal static class PlaySoundMutePatch
+        {
+            private static bool Prefix() { try { return !Tweaks.MuteWanted(); } catch { return true; } }
+        }
     }
 }

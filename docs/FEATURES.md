@@ -861,7 +861,7 @@ Everything below writes ordinary game events, one undo per write.
 - **WASD** camera pan.
 - **Hitsounds** — the ringing-tile chip beside the edit/play mode chip (a pencil while editing,
   the two planets while playing) (or `Alt+H`) mutes the editor's hitsounds without touching the
-  game's saved volume; muted, the tile's sound waves turn into a ✕. Every hitsound picker has a `▶` to listen to it first.
+  game's saved volume, PlaySound events included; muted, the tile's sound waves turn into a ✕. Every hitsound picker has a `▶` to listen to it first.
 - **Autoplay pause and hide-UI-during-autoplay** are the game's own editor settings; `Ctrl+E` →
   Features → **Autoplay pause** shows the same three switches. Sapphire only adds a rebindable key.
 - **Autoplay-pause key**, live **tile-angle readout** — `Angle 90° at 120 BPM (240 eff BPM)`: the
