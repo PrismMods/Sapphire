@@ -654,6 +654,8 @@ namespace Sapphire
                 return;
             }
             if (!_chipsRow.gameObject.activeSelf) _chipsRow.gameObject.SetActive(true);
+            float chipY = -52f - Tweaks.AngleDropPx / Mathf.Max(0.01f, _canvas != null ? _canvas.scaleFactor : 1f);
+            if (!Mathf.Approximately(_chipsRow.anchoredPosition.y, chipY)) _chipsRow.anchoredPosition = new Vector2(0f, chipY);
 
             /* Counting this floor's events is O(all level events) and ran every frame purely
                to notice a change. A different tile or a different total already implies one,

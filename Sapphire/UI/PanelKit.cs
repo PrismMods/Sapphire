@@ -1083,6 +1083,22 @@ namespace Sapphire.UI
         private float _anim = 1f;                 // 0 hidden, 1 shown
         private bool _animWant = true;
 
+        // Opening a floating window over a docked column slides it sideways clear (the left dock wins
+        // when it can't clear both). Call before Show while hidden, so it never visibly jumps.
+        internal void ClearOfDocks()
+        {
+            if (PanelGo == null || CanvasGo == null || DockSide != 0) return;
+            var r = (RectTransform)PanelGo.transform;
+            float left = SideInset(1), right = ((RectTransform)CanvasGo.transform).rect.width - SideInset(2);
+            const float gap = 10f;   // DockMargin is 0: docks sit flush, a floating window shouldn't
+            if (left > 0f) left += gap;
+            if (SideInset(2) > 0f) right -= gap;
+            var p = r.anchoredPosition;
+            float x = Mathf.Max(p.x, left);
+            if (x + r.sizeDelta.x > right) x = Mathf.Max(left, right - r.sizeDelta.x);
+            if (!Mathf.Approximately(x, p.x)) r.anchoredPosition = new Vector2(x, p.y);
+        }
+
         internal void Show(bool on)
         {
             if (PanelGo == null) return;

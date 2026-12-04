@@ -49,6 +49,7 @@ namespace Sapphire
             if (!K.Built) { BuildShell(); _shownCount = -1; }
             if (_shownCount != s.EventPresets.Count || _content == null || _content.childCount == 0)
                 Rebuild(s);
+            if (!K.Visible) K.ClearOfDocks();
             K.Show(true);
             TickScroll();
             TickResize();

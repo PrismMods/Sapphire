@@ -299,6 +299,20 @@ namespace Sapphire
 
         // Left-click a tile to convert it. The key count comes from the submenu only: binding
         // it to the digits trapped the user in the tool, since digits also switch tools.
+        // Lowest edge of an open submenu, in screen px from the top (0 = none): the tile-angle
+        // readout moves below it instead of sitting under the menu.
+        internal static float SubmenuBottomPx()
+        {
+            return Mathf.Max(BottomPx(_pseudoMenuGo), Mathf.Max(BottomPx(_zipMenuGo), BottomPx(_cameraMenuGo)));
+        }
+        private static readonly Vector3[] _corners = new Vector3[4];
+        private static float BottomPx(GameObject go)
+        {
+            if (go == null || !go.activeInHierarchy) return 0f;
+            ((RectTransform)go.transform).GetWorldCorners(_corners);   // overlay canvas: world = screen px
+            return Screen.height - _corners[0].y;
+        }
+
         private static void TickPseudoTool(scnEditor ed)
         {
             int selCount = 0;

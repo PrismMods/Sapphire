@@ -536,9 +536,24 @@ namespace Sapphire
 
         private static GameObject _angleGo;
         private static TextMeshProUGUI _angleText;
+        private static Canvas _angleCanvas;
+
+        /* Screen px the readout and the event chips under it sit lowered by: eased toward the edge
+           of an open toolbar submenu (the readout's anchor 0.93 is 7% down), back to 0 when it closes. */
+        internal static float AngleDropPx { get; private set; }
+
+        private static void TickAngleDrop()
+        {
+            float target = Mathf.Max(0f, EditorToolbar.SubmenuBottomPx() + 8f - Screen.height * 0.07f);
+            float d = UI.UiAnim.Enabled
+                ? Mathf.Lerp(AngleDropPx, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 3f / UI.UiAnim.Sec))
+                : target;
+            AngleDropPx = Mathf.Abs(d - target) < 0.5f ? target : d;
+        }
 
         internal static void TickTileAngle()
         {
+            TickAngleDrop();
             var s = MainClass.Settings;
             scnEditor ed = null;
             bool want = false;
@@ -613,6 +628,12 @@ namespace Sapphire
                 eff += frac < 1e-4 || frac > 1.0 - 1e-4 ? "  ·  " + Loc.T("on beat")
                     : "  ·  " + string.Format(Loc.T("{0}° to next beat"), ((1.0 - frac) * 180.0).ToString("0.##"));
             }
+            if (_angleText != null && _angleCanvas != null)
+            {
+                float y = -AngleDropPx / Mathf.Max(0.01f, _angleCanvas.scaleFactor);
+                var rt = _angleText.rectTransform;
+                if (!Mathf.Approximately(rt.anchoredPosition.y, y)) rt.anchoredPosition = new Vector2(0f, y);
+            }
             if (_angleText != null && (!Mathf.Approximately(deg, _lastAngleDeg)
                                        || count != _lastAngleCount
                                        || !Mathf.Approximately(sum, _lastAngleSum)
@@ -646,7 +667,7 @@ namespace Sapphire
         {
             _angleGo = new GameObject("SapphireTileAngle", typeof(RectTransform));
             Object.DontDestroyOnLoad(_angleGo);
-            var canvas = _angleGo.AddComponent<Canvas>();
+            var canvas = _angleCanvas = _angleGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 900;
             var scaler = _angleGo.AddComponent<UnityEngine.UI.CanvasScaler>();
@@ -679,6 +700,7 @@ namespace Sapphire
             if (_angleGo != null) Object.Destroy(_angleGo);
             _angleGo = null;
             _angleText = null;
+            _angleCanvas = null;
         }
     }
 }
