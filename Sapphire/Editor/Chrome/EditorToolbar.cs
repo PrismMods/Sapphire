@@ -222,6 +222,7 @@ namespace Sapphire
             if (Keybinds.Down(Bind.QuickChart)) { ToggleQuickChart(); return; }
             if (Keybinds.Down(Bind.HzTool)) { EditorHzTool.Toggle(); return; }
             if (Keybinds.Down(Bind.HitsoundToggle)) { Tweaks.ToggleHitsounds(); return; }
+            if (Keybinds.Down(Bind.ModeToggle)) { Tweaks.TogglePlayMode(); return; }
 
             // Default , / . are bare keys unbound in the game (only Ctrl+,/. rotate floors, and
             // ctrl already returned above) — no keybind suppression needed. Down() matches Shift

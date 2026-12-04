@@ -3074,24 +3074,10 @@ namespace Sapphire
             /* One chip, not two. EDIT and PLAY are the only modes and they are mutually
                exclusive, so a pair of switches could express a third state — neither — that
                means nothing. The chip reads as the mode you are IN and clicking swaps it. */
-            _emBg = MakeModeChip(0f, 30f, null, out _, () =>
-            {
-                try
-                {
-                    var s = MainClass.Settings;
-                    if (s == null) return;
-                    bool toPlay = !s.PlayModeEnabled;
-                    s.PlayModeEnabled = toPlay;
-                    s.EditorModeEnabled = !toPlay;
-                    UI.UICore.OnSettingsChanged?.Invoke();
-                    var ed = scnEditor.instance;
-                    if (ed != null) ed.ShowNotification(Loc.T(toPlay ? "Play mode" : "Edit mode"), null, 1.25f);
-                }
-                catch { }
-            });
+            _emBg = MakeModeChip(0f, 30f, null, out _, Tweaks.TogglePlayMode);
             _emIcon = UI.PanelKit.Icon(_emBg.gameObject, "mode_edit", Color.white);
             _pmShown = null;
-            UI.HoverTip.Attach(_emBg.gameObject, Loc.T("Edit / play mode"));
+            UI.HoverTip.Attach(_emBg.gameObject, Loc.T("Edit / play mode") + " (" + Keybinds.Label(Bind.ModeToggle) + ")");
             // Lit = hitsounds audible, like AUTO lit = autoplay on. Beside the mode: both are what
             // a run sounds and acts like.
             _hitBg = MakeModeChip(36f, 30f, null, out _, Tweaks.ToggleHitsounds);

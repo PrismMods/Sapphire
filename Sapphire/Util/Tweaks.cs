@@ -438,6 +438,23 @@ namespace Sapphire
             catch { }
         }
 
+        // Edit <-> play: the two are exclusive, so one flip sets both (mode chip and its hotkey).
+        internal static void TogglePlayMode()
+        {
+            try
+            {
+                var s = MainClass.Settings;
+                if (s == null) return;
+                bool toPlay = !s.PlayModeEnabled;
+                s.PlayModeEnabled = toPlay;
+                s.EditorModeEnabled = !toPlay;
+                UI.UICore.OnSettingsChanged?.Invoke();
+                var ed = scnEditor.instance;
+                if (ed != null) ed.ShowNotification(Loc.T(toPlay ? "Play mode" : "Edit mode"), null, 1.25f);
+            }
+            catch { }
+        }
+
         private static bool? _muteApplied;
 
         // Editor only (the master switch follows too): a real level keeps its hitsounds.

@@ -781,7 +781,11 @@ namespace Sapphire
             internal bool Minimized;
             internal float RestoreH;
             internal readonly List<GameObject> Folded = new List<GameObject>();   // body children hidden by Minimize
-            internal TextMeshProUGUI MinGlyph;
+            internal Image MinIcon;
+            internal TextMeshProUGUI FieldText;
+            internal Vector2 FieldRest;         // the text rect's unscrolled position
+            internal RectTransform Caret;       // TMP's caret, a copy of the text rect
+            internal GameObject FieldBar;       // the field's scrollbar, shown only while the text overflows
         }
 
         /* Minimize folds the pad to its header (drag, buttons and Enter-to-place keep working);
@@ -804,10 +808,10 @@ namespace Sapphire
             {
                 foreach (var go in pw.Folded) if (go != null) go.SetActive(true);
                 pw.Folded.Clear();
-                rr.sizeDelta = new Vector2(rr.sizeDelta.x, Mathf.Max(pw.RestoreH, 150f));
+                rr.sizeDelta = new Vector2(rr.sizeDelta.x, Mathf.Max(pw.RestoreH, 156f));
                 pw.Minimized = false;
             }
-            if (pw.MinGlyph != null) pw.MinGlyph.text = pw.Minimized ? "▾" : "▴";
+            if (pw.MinIcon != null) pw.MinIcon.sprite = PanelKit.IconSprite(pw.Minimized ? "win_restore" : "win_min");
         }
 
         private const int MaxReps = 999;
@@ -866,7 +870,42 @@ namespace Sapphire
             for (int i = 0; i < _pads.Count; i++)
             {
                 var pw = _pads[i];
-                if (pw == null || pw.Stepper == null || pw.RepsRect == null) continue;
+                if (pw == null) continue;
+                // Per-frame too: typing and resizing the pad both change whether the text fits.
+                if (pw.Field != null && pw.FieldBar != null && pw.FieldText != null && !pw.Minimized)
+                {
+                    bool empty = pw.Field.text.Length == 0;
+                    bool spill = !empty && pw.FieldText.preferredHeight > pw.FieldText.rectTransform.rect.height + 1f;
+                    if (pw.FieldBar.activeSelf != spill) pw.FieldBar.SetActive(spill);
+                    // Text that fits sits centred like a one-line field; once it spills it reads
+                    // from the top and TMP scrolls it, so a scroll offset only lives while it spills.
+                    var align = spill ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.Left;
+                    if (pw.FieldText.alignment != align) pw.FieldText.alignment = align;
+                    var tr = pw.FieldText.rectTransform;
+                    var rest = pw.FieldRest;
+                    /* An empty field holds only TMP's zero-width caret marker, which middle
+                       alignment does not centre like a real line: the caret sat at the top until
+                       the first key. TMP draws the caret from that marker's ascender..descender, so
+                       centre that measured box instead of trusting the alignment. */
+                    if (empty)
+                    {
+                        var ti = pw.FieldText.textInfo;
+                        if (ti != null && ti.characterCount > 0)
+                            rest.y += tr.rect.center.y - (ti.characterInfo[0].ascender + ti.characterInfo[0].descender) / 2f;
+                    }
+                    if (!spill && tr.anchoredPosition != rest) tr.anchoredPosition = rest;
+                    // TMP copies the text rect onto its caret only when it scrolls the text itself
+                    // (its LateUpdate copy is skipped on desktop), so a move made here must be
+                    // mirrored or the caret drifts off the text.
+                    if (pw.Caret == null)
+                    {
+                        var c = pw.Field.GetComponentInChildren<TMP_SelectionCaret>(true);
+                        if (c != null) pw.Caret = c.rectTransform;
+                    }
+                    if (pw.Caret != null && pw.Caret.anchoredPosition != tr.anchoredPosition)
+                        pw.Caret.anchoredPosition = tr.anchoredPosition;
+                }
+                if (pw.Stepper == null || pw.RepsRect == null) continue;
                 bool over = false;
                 try { over = RectTransformUtility.RectangleContainsScreenPoint(pw.RepsRect, m, null); } catch { }
                 if (pw.Stepper.activeSelf != over) pw.Stepper.SetActive(over);
@@ -943,9 +982,10 @@ namespace Sapphire
             if (_canvasGo != null && !_canvasGo.activeSelf) _canvasGo.SetActive(true);
             // Taller than the content strictly needs: the button row is lifted clear of the
             // bottom-right resize grip (22px hit zone) so Place stays clickable to its own edge.
-            // Height is the sum of the rows, not a guess: header 28 + field to -66 + hint row to
-            // -90, then a 8px breather, the 30px button row and 26px of bottom margin that lifts
-            // it clear of the resize grip's 22px corner zone.
+            // Height is the sum of the rows, not a guess: header 28, a 32px field, the hint row
+            // 66-86 up from the bottom, then the 30px button row on 26px of bottom margin that
+            // lifts it clear of the resize grip's 22px corner zone. Rows below the field ride the
+            // bottom edge, so a taller pad grows the field.
             const float w = 300f, h = 156f, pad = 10f;
 
             var pw = new Pad();
@@ -986,7 +1026,7 @@ namespace Sapphire
             titleGo.transform.SetParent(header.transform, false);
             var tr = (RectTransform)titleGo.transform;
             tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(pad, 0f); tr.offsetMax = new Vector2(-170f, 0f);
+            tr.offsetMin = new Vector2(pad, 0f); tr.offsetMax = new Vector2(-140f, 0f);
             var title = UIBuilder.Tmp(titleGo, Loc.T("Angle pad"), 12.5f, TextAnchor.MiddleLeft, Theme.Text);
             title.raycastTarget = false;
 
@@ -1004,48 +1044,76 @@ namespace Sapphire
                user's fonts have no spiral glyph, hence the icon. */
             pw.TwirlBtn = PanelKit.HeadBtn(header, 2f + bw * 3f, null, "swirl", Loc.T("Flip the first tile's twirl"),
                 () => { Deselect(); FlipFirstTwirl(pw); });
-            // A bin, not a glyph: "×" already means close on this header.
-            PanelKit.HeadBtn(header, 2f + bw * 4f, null, "trash", Loc.T("Clear"), () =>
-            {
-                Deselect();
-                if (pw.Field != null) pw.Field.text = "";
-                if (pw.Hint != null) { pw.Hint.color = Theme.TextMuted; pw.Hint.text = Loc.T(HintText); }
-            });
-            pw.MinGlyph = PanelKit.HeadBtn(header, 2f + bw * 5f, "▴", null, Loc.T("Minimize"),
-                () => { Deselect(); ToggleMinimize(pw); }).GetComponentInChildren<TextMeshProUGUI>();
+            pw.MinIcon = PanelKit.HeadBtn(header, 2f + bw * 4f, null, "win_min", Loc.T("Minimize"),
+                () => { Deselect(); ToggleMinimize(pw); }).transform.Find("Icon").GetComponent<Image>();
 
-            // input field
+            /* Input field: a masked box the text wraps and scrolls inside (EditorScript's editor is
+               built the same way), with a right column for the clear bin and the scrollbar. */
             var fieldGo = new GameObject("Field", typeof(RectTransform));
             fieldGo.transform.SetParent(root.transform, false);
             var fr = (RectTransform)fieldGo.transform;
-            fr.anchorMin = new Vector2(0f, 1f); fr.anchorMax = new Vector2(1f, 1f);
-            fr.pivot = new Vector2(0.5f, 1f);
-            fr.offsetMin = new Vector2(pad, -66f); fr.offsetMax = new Vector2(-pad, -34f);
+            fr.anchorMin = Vector2.zero; fr.anchorMax = Vector2.one;
+            fr.offsetMin = new Vector2(pad, 90f); fr.offsetMax = new Vector2(-pad, -34f);
             var fbg = fieldGo.AddComponent<RoundedRectGraphic>();
             fbg.Radius = 5f;
             fbg.color = new Color(1f, 1f, 1f, 0.07f);
             fbg.BorderWidth = 1f;
             fbg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
             fbg.raycastTarget = true;
+            fieldGo.AddComponent<RectMask2D>();
+            var codeGo = new GameObject("Code", typeof(RectTransform));
+            codeGo.transform.SetParent(fieldGo.transform, false);
+            var cr = (RectTransform)codeGo.transform;
+            cr.anchorMin = Vector2.zero; cr.anchorMax = Vector2.one;
+            cr.offsetMin = Vector2.zero; cr.offsetMax = new Vector2(-36f, 0f);
+            codeGo.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.001f);   // click target
             var ftGo = new GameObject("Text", typeof(RectTransform));
-            ftGo.transform.SetParent(fieldGo.transform, false);
+            ftGo.transform.SetParent(codeGo.transform, false);
             var ftr = (RectTransform)ftGo.transform;
             ftr.anchorMin = Vector2.zero; ftr.anchorMax = Vector2.one;
-            ftr.offsetMin = new Vector2(8f, 0f); ftr.offsetMax = new Vector2(-8f, 0f);
-            var ftxt = UIBuilder.Tmp(ftGo, initial ?? "", 14f, TextAnchor.MiddleLeft, Theme.Text);
+            // Side insets go in the text margin, not the rect: after every delete TMP pulls a text rect
+            // that rests off x = 0 back to 0, and TickSteppers snapped it back (the Backspace jitter).
+            ftr.offsetMin = new Vector2(0f, 3f); ftr.offsetMax = new Vector2(0f, -3f);
+            var ftxt = UIBuilder.Tmp(ftGo, initial ?? "", 14f, TextAnchor.MiddleLeft, Theme.Text);   // TickSteppers top-aligns it on spill
+            ftxt.margin = new Vector4(8f, 0f, 2f, 0f);
             ftxt.richText = false;
-            var field = UIBuilder.BuildInputField(fieldGo, ftxt);
-            field.lineType = TMP_InputField.LineType.SingleLine;
+            ftxt.enableWordWrapping = true;
+            var field = UIBuilder.BuildInputField(codeGo, ftxt);
+            field.lineType = TMP_InputField.LineType.MultiLineSubmit;   // wraps, and Enter still places
+            // Letters other than the twirl mark are never valid here; a pasted newline becomes a space.
+            field.onValidateInput = (vText, vAt, ch) => ch == '\n' || ch == '\r' ? ' '
+                : char.IsLetter(ch) && ch != 't' && ch != 'T' ? '\0' : ch;
+            var fbar = EventRows.TallBar(fr);
+            field.verticalScrollbar = fbar;
+            field.enabled = false; field.enabled = true;   // OnEnable hooks the bar up
+            fbar.gameObject.SetActive(false);              // TickSteppers shows it once the text spills
             field.text = initial ?? "";
             pw.Field = field;
+            pw.FieldText = ftxt;
+            pw.FieldRest = ftr.anchoredPosition;
+            pw.FieldBar = fbar.gameObject;
+
+            // Clear: a bin at the field's top-right, beside the text it empties.
+            var clrGo = new GameObject("Clear", typeof(RectTransform));
+            clrGo.transform.SetParent(fieldGo.transform, false);
+            var clr = (RectTransform)clrGo.transform;
+            clr.anchorMin = clr.anchorMax = clr.pivot = new Vector2(1f, 1f);
+            clr.anchoredPosition = new Vector2(-9f, 0f);
+            clr.sizeDelta = new Vector2(bw, 32f);
+            PanelKit.HeadBtn(clrGo, 0f, null, "trash", Loc.T("Clear"), () =>
+            {
+                Deselect();
+                if (pw.Field != null) pw.Field.text = "";
+                if (pw.Hint != null) { pw.Hint.color = Theme.TextMuted; pw.Hint.text = Loc.T(HintText); }
+            });
 
             // hint line
             var hintGo = new GameObject("Hint", typeof(RectTransform));
             hintGo.transform.SetParent(root.transform, false);
             var hir = (RectTransform)hintGo.transform;
-            hir.anchorMin = new Vector2(0f, 1f); hir.anchorMax = new Vector2(1f, 1f);
-            hir.pivot = new Vector2(0.5f, 1f);
-            hir.offsetMin = new Vector2(pad, -90f); hir.offsetMax = new Vector2(-pad - 68f, -70f);
+            hir.anchorMin = Vector2.zero; hir.anchorMax = new Vector2(1f, 0f);
+            hir.pivot = new Vector2(0.5f, 0f);
+            hir.offsetMin = new Vector2(pad, 66f); hir.offsetMax = new Vector2(-pad - 68f, 86f);
             pw.Hint = UIBuilder.Tmp(hintGo, Loc.T(HintText), 10.5f, TextAnchor.MiddleLeft, Theme.TextMuted);
             pw.Hint.raycastTarget = false;
 
@@ -1058,9 +1126,8 @@ namespace Sapphire
             var repsGo = new GameObject("Reps", typeof(RectTransform));
             repsGo.transform.SetParent(root.transform, false);
             var rpr = (RectTransform)repsGo.transform;
-            rpr.anchorMin = rpr.anchorMax = new Vector2(1f, 1f);
-            rpr.pivot = new Vector2(1f, 1f);
-            rpr.anchoredPosition = new Vector2(-pad, -70f);
+            rpr.anchorMin = rpr.anchorMax = rpr.pivot = new Vector2(1f, 0f);
+            rpr.anchoredPosition = new Vector2(-pad, 66f);
             rpr.sizeDelta = new Vector2(52f, 20f);
             var rpbg = repsGo.AddComponent<RoundedRectGraphic>();
             rpbg.Radius = 5f;
@@ -1086,9 +1153,8 @@ namespace Sapphire
             var rlGo = new GameObject("x", typeof(RectTransform));
             rlGo.transform.SetParent(root.transform, false);
             var rlr = (RectTransform)rlGo.transform;
-            rlr.anchorMin = rlr.anchorMax = new Vector2(1f, 1f);
-            rlr.pivot = new Vector2(1f, 1f);
-            rlr.anchoredPosition = new Vector2(-pad - 56f, -70f);
+            rlr.anchorMin = rlr.anchorMax = rlr.pivot = new Vector2(1f, 0f);
+            rlr.anchoredPosition = new Vector2(-pad - 56f, 66f);
             rlr.sizeDelta = new Vector2(14f, 20f);
             UIBuilder.Tmp(rlGo, "×", 11.5f, TextAnchor.MiddleRight, Theme.TextMuted).raycastTarget = false;
 
@@ -1132,7 +1198,7 @@ namespace Sapphire
             // Resizable like the MSM/MH popups — grip at the bottom-right; content is anchored
             // (header/field/hint stretch, buttons ride the edges) so it re-fits width automatically.
             // Floors: both bottom buttons + margins across, and every row stacked down.
-            ResizeHandle.AttachAll(rr, true, 262f, 150f);
+            ResizeHandle.AttachAll(rr, true, 262f, h);
 
             _pads.Add(pw);
             if (focus) try { field.ActivateInputField(); } catch { }

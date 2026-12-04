@@ -107,7 +107,7 @@ play controls stay on screen) and these keys are live
 | `Shift+O` | **Hold** — prompt duration → Hold event. |
 | `Shift+I` | **Hold + extra hits** — prompt hold length, first hit, spacing and lane (beats). The hold is cut at each extra hit into a chain of Hold tiles after the selected one: each extra hit is a fresh press that carries the hold on, so letting go of the earlier key is safe. Lane `1` also draws the hits on a multitrack lane beside the hold (gaps up to 2 beats). |
 | `U` | **Edit** the selected tile's event: one event opens its parameters; several open a numbered list previewing every parameter (pick with `1`–`9` or a click). `Enter` applies and closes, `Esc` closes, `Tab` moves between fields. |
-| `Shift+G` | **Angle pad** — a floating field that appends a whole run of tiles. `▴` in its header folds it to the title bar. |
+| `Shift+G` | **Angle pad** — a floating field that appends a whole run of tiles. `−` in its header folds it to the title bar. |
 | `Shift+K` | Toggle quick chart mode itself (works while the mode is off). |
 | `Shift+F` | **Hz tool** — charting by frequency (see below); works with the mode off too. |
 
@@ -118,6 +118,10 @@ Space-separated **relative** angles (charter convention: `180` = straight, `90` 
 - **Math** per token — `180-30`, `360/8`, `2*45`.
 - **Twirl** — a trailing `t` twirls that tile: `30t 30t 180`.
 - **Group repeat** — parenthesise and multiply: `(30t 150 180 180 180)*4`. Groups can nest.
+
+`t` is the only letter the field takes; other letters are ignored as you type. A long run wraps
+onto more lines and scrolls, with a scrollbar once it outgrows the field (resize the pad taller
+for more room).
 
 Angle pads **are duplicable** (each keeps its own value as a scratch preset) and draggable.
 Turning the mode on opens a pad in the **top-right corner** (clear of the toolbar's drop-down
@@ -145,8 +149,7 @@ tile of *every* copy, whereas as a count the expression stays one **unit**, so f
 twirl costs only the first pass — which is the point when the path already enters turning the way
 you want. The spin carries across repetitions, so the rest continue correctly from there.
 
-The header also carries a **clear** button (bin icon — `×` already means close on that row) and
-**`?`** for the pad's help page.
+The bin at the field's top-right **clears** it, and **`?`** in the header opens the pad's help page.
 
 **Add to Shape Library** — the grey button beside Place saves the pad's expression (repeats
 included) into the shape
@@ -776,7 +779,7 @@ Everything below writes ordinary game events, one undo per write.
   tile's bpm after SetSpeed, and the rate it is actually hit at (bpm × 180/angle, so a 90° tile
   reads double). Toggle the bpm part in `Ctrl+E` → Features → **Effective BPM**.
 - **Edit / Play mode** — one chip above the timeline, left of the difficulty chip; clicking it
-  swaps the two. There is no third state, so the chip always reads the mode you are in.
+  swaps the two (or `Alt+M`). There is no third state, so the chip always reads the mode you are in.
   - **Edit** is the clean charting screen: Sapphire overlays and the key viewer stand down, and
     the game's difficulty / no-fail / autoplay icons and hit error meter hide. Starting a
     playtest turns autoplay on — uncheck **Autoplay in edit mode** (`Ctrl+E` → Features) if you
@@ -801,6 +804,7 @@ Everything below writes ordinary game events, one undo per write.
 | `[` / `]` | tile selected | Previous / next event category (`Shift` = first / last) |
 | `Alt+Backspace` | tile selected | Delete every event on the selected tile(s) |
 | `Alt+H` | editor | Hitsounds on / off |
+| `Alt+M` | editor | Edit / play mode |
 | `,` / `.` | editor | Previous tool / saved slot (`Shift+.` saves slot) |
 | `Shift+K` | editor | Toggle Quick chart mode (the toolbar `Q` cell does the same) |
 | `Shift+F` | editor | Toggle the Hz tool |

@@ -237,11 +237,13 @@ namespace Sapphire
                 entries.Add(Row(Loc.T(label), ed => EditorTrackKit.ToggleHideMidspins(ed, mids)));
             }
 
-            const float rowH = 30f, padY = 6f, width = 190f;
-            float y = -padY;
+            const float rowH = 30f, padY = 6f;
+            float y = -padY, width = 190f;
             foreach (var e in entries)
             {
-                MakeRow(panelGo.transform, e.Key, e.Value, y, rowH);
+                var t = MakeRow(panelGo.transform, e.Key, e.Value, y, rowH);
+                // As wide as the longest label, so its right inset matches the left (row 6 + label 12 a side).
+                width = Mathf.Max(width, Mathf.Ceil(t.GetPreferredValues(e.Key).x) + 36f);
                 y -= rowH;
             }
             panel.sizeDelta = new Vector2(width, -y + padY);
@@ -301,7 +303,7 @@ namespace Sapphire
             });
         }
 
-        private static void MakeRow(Transform panel, string label, Action onClick, float y, float rowH)
+        private static TextMeshProUGUI MakeRow(Transform panel, string label, Action onClick, float y, float rowH)
         {
             var rowGo = new GameObject("Row", typeof(RectTransform));
             rowGo.transform.SetParent(panel, false);
@@ -324,9 +326,10 @@ namespace Sapphire
             var tr = (RectTransform)txtGo.transform;
             tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
             tr.offsetMin = new Vector2(12f, 0f); tr.offsetMax = new Vector2(-12f, 0f);
-            UIBuilder.Tmp(txtGo, label, 14f, TextAnchor.MiddleLeft, Theme.Text);
+            var tmp = UIBuilder.Tmp(txtGo, label, 14f, TextAnchor.MiddleLeft, Theme.Text);
 
             UI.ClickHandler.Attach(rowGo, () => { CloseMenu(); onClick(); });
+            return tmp;
         }
 
         private static void CloseMenu()

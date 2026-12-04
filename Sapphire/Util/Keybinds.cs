@@ -24,6 +24,7 @@ namespace Sapphire
         DeleteTileEvents, HitsoundToggle,
         ChartHelper,
         MtSwap,
+        ModeToggle,
     }
 
     /* Sapphire's rebindable keys.
@@ -92,6 +93,8 @@ namespace Sapphire
             // U is not a tile key and the game binds only Ctrl+U, so Shift+U is clear.
             new Def(Bind.ChartHelper,    "Tools",        "Chart helper",            KeyCode.U, true),
             new Def(Bind.MtSwap,         "Experimental", "Multitrack: edit as track / back", KeyCode.None, false),
+            // Alt+M: no Prism mod or game chord uses it, and Option+M is no macOS dead key.
+            new Def(Bind.ModeToggle,     "Playback",     "Edit / play mode",        KeyCode.M, false, true),
         };
 
         // Bumped on every change. Per-frame consumers (the key-hint card) fold this into their

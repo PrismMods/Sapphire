@@ -778,7 +778,7 @@ namespace Sapphire
             field.onValueChanged.AddListener(_ => fit());
         }
 
-        private static Scrollbar TallBar(RectTransform field)
+        internal static Scrollbar TallBar(RectTransform field)
         {
             var go = new GameObject("SB", typeof(RectTransform));
             go.transform.SetParent(field, false);
