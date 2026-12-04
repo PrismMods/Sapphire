@@ -362,6 +362,28 @@ namespace Sapphire
             Finish(editor, p.From);
         }
 
+        // Stair steps: positionOffset on every Nth tile after From, carried onward (justThisTile off).
+        // Reuses a tile's own carried PositionTrack, so Apply again rewrites instead of stacking.
+        internal static int Stairs(int from, int to, int every, Vector2 offset)
+        {
+            scnEditor editor = scnEditor.instance;
+            var floorEvents = BuildFloorEvents(editor);
+            every = Math.Max(1, every);
+            int n = 0;
+            for (int floor = from + every; floor <= to; floor += every)
+            {
+                LevelEvent ev = null;
+                if (floorEvents.TryGetValue(floor, out var evs) && evs.TryGetValue(LevelEventType.PositionTrack, out var list))
+                    ev = list.Find(e => !(e["justThisTile"] is bool b && b));
+                if (ev == null) { ev = new LevelEvent(floor, LevelEventType.PositionTrack); editor.events.Add(ev); }
+                ev.disabled["positionOffset"] = false;
+                ev["positionOffset"] = offset;
+                n++;
+            }
+            Finish(editor, from);
+            return n;
+        }
+
         // ── generate track from an angle string ("45 90T 135 …", T = twirl) ──
 
         internal static void ParseAngleData(string trackAngleData, out List<float> angles, out List<bool> twirls)

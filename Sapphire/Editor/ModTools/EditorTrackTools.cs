@@ -53,6 +53,10 @@ namespace Sapphire
         private static bool _szPlaOn = true; private static float _szPlaA = 100f, _szPlaB = 100f;
         private static Ease _szEase = Ease.Linear;
 
+        // stairs tab: TAKIO's 30/210 runs, broken into steps by a PositionTrack every 6 tiles
+        private static int _stFrom, _stTo = -1, _stEvery = 6;
+        private static float _stX = 1.5f, _stY = 0.75f;
+
         // multi tab
         private static int _muMode;   // 0 copies, 1 animate
         private static int _muFrom, _muTo = -1;
@@ -219,6 +223,14 @@ namespace Sapphire
             }));
         }
 
+        private static void DoStairs()
+        {
+            var range = ResolveRange(_stFrom, _stTo);
+            int n = 0;
+            Run(Loc.T("Stairs"), () => n = TrackToolsEngine.Stairs(range.Item1, range.Item2, _stEvery, new Vector2(_stX, _stY)));
+            if (n > 0) SetStatus(string.Format(Loc.T("{0} steps"), n));
+        }
+
         private static void DoMulti()
         {
             var range = ResolveRange(_muFrom, _muTo);
@@ -286,8 +298,8 @@ namespace Sapphire
 
             float y = -34f;
             y = K.TabRow(y, new[] { Loc.T("Fade in"), Loc.T("Fade out"), Loc.T("Explode"),
-                                    Loc.T("Size"), Loc.T("Multi"), Loc.T("Generate") }, _tab,
-                         i => { _tab = i; _status = ""; Refresh(); }, perRow: 3);
+                                    Loc.T("Size"), Loc.T("Multi"), Loc.T("Generate"), Loc.T("Stairs") }, _tab,
+                         i => { _tab = i; _status = ""; Refresh(); }, perRow: 4);
 
             switch (_tab)
             {
@@ -297,6 +309,7 @@ namespace Sapphire
                 case 3: y = BuildSize(y); break;
                 case 4: y = BuildMulti(y); break;
                 case 5: y = BuildGenerate(y); break;
+                case 6: y = BuildStairs(y); break;
             }
 
             _statusTmp = K.Status(_status, y);
@@ -343,6 +356,19 @@ namespace Sapphire
             y = EaseRow(y, () => _szEase, v => _szEase = v);
             y -= 4f;
             return K.PrimaryRow(y, Loc.T("Apply"), DoSize);
+        }
+
+        private static float BuildStairs(float y)
+        {
+            y = RangeRow(y, () => _stFrom, () => _stTo, (a, b) => { _stFrom = a; _stTo = b; });
+            y = FieldRow(y, Loc.T("Every N tiles"), _stEvery.ToString(), v =>
+            { float f; if (ExprEval.TryParseFloat(v, out f)) _stEvery = Mathf.Max(1, Mathf.RoundToInt(f)); });
+            y = FieldRow(y, Loc.T("X offset"), _stX.ToString("0.###"), v =>
+            { float f; if (ExprEval.TryParseFloat(v, out f)) _stX = f; });
+            y = FieldRow(y, Loc.T("Y offset"), _stY.ToString("0.###"), v =>
+            { float f; if (ExprEval.TryParseFloat(v, out f)) _stY = f; });
+            y -= 4f;
+            return K.PrimaryRow(y, Loc.T("Apply"), DoStairs);
         }
 
         private static float BuildMulti(float y)

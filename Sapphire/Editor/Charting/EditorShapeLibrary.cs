@@ -225,7 +225,7 @@ namespace Sapphire
                 {
                     ShapeEntry s = sh;
                     var rgo = RailRow(y, rowH, PanelKit.Tint(s.Id == _selId));
-                    var lbl = RailLabel(rgo, s.Name, 18f, rw - (s.BuiltIn ? 24f : 44f), Theme.Text, 12f);
+                    var lbl = RailLabel(rgo, s.BuiltIn ? Loc.T(s.Name) : s.Name, 18f, rw - (s.BuiltIn ? 24f : 44f), Theme.Text, 12f);
                     lbl.raycastTarget = false;
                     UI.ClickHandler.Attach(rgo.gameObject, () => { _selId = s.Id; _formOpen = false; _scroll = 0f; BuildRail(); BuildPreview(); });
                     if (!s.BuiltIn)
@@ -301,7 +301,7 @@ namespace Sapphire
 
         private static float AddShapeBlock(float y, float w, ShapeEntry sh, ShapeVariant v)
         {
-            EventRows.Label(_content, sh.Name + " · " + v.K + "-key", 0f, y, w, CapH, Theme.Text);
+            EventRows.Label(_content, (sh.BuiltIn ? Loc.T(sh.Name) : sh.Name) + " · " + v.K + "-key", 0f, y, w, CapH, Theme.Text);
             y -= CapH + 2f;
 
             double[] rel = CurRel(sh, v);

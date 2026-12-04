@@ -51,13 +51,17 @@ Other QoL tools:
   in the editor, the filters play mode would have on at the selected tile (every filter event up
   to that hit, at its end value); it follows the selection and turns off when the manager closes.
 - **Event presets** — save named bundles of events (via the Inspector) and stamp them back.
+- **Track tools → Stairs** — breaks a straight run into steps, the way TAKIO does its `30 210` runs: a
+  PositionTrack offset (default 1.5, 0.75) on every Nth tile of the range (default 6), carried onward.
+  The range's first tile stays put; applying again rewrites those events instead of stacking.
 - **VFX window** — a tab on the right rail (drag it off or onto the left rail like any rail panel)
   with ready-made camera, screen and tile effects distilled from charts that build them by hand: zoom kick, kick sway, zoom breathe, elastic tilt
   settle, wind-up release, freeze-frame tile lock, flash zoom-out drop, impact, section drop, filter
-  kick loop, approach blink + streak, twist reveal and exit trail. Tile effects act on the stamped
+  kick loop, approach blink + streak, twist reveal, exit trail and slash reveal. Tile effects act on the stamped
   tile and the next few: rainbow pseudo (a chord tile stretches in over-bright with a rainbow neon
   cycle and bursts into a beam on the hit), over-bright from here (200% opacity), staggered pop-in,
-  staggered rise (200%), spin-in, rainbow section, hit flash and beam burst. Hovering one plays it
+  staggered rise (200%), spin-in, rainbow section, hit flash, beam burst, neon burst, side beam and
+  fade in ahead (from INVERSION's and TAKIO's charts). Hovering one plays it
   at the selected tile (or the one nearest the view centre) on a loop, without touching the level:
   camera, tile moves, flashes and shakes show; filters, bloom and recolours don't, and a moved tile's
   icon hides while it plays. A click loads one into the Inspector; right-click tiles to stamp it. The
@@ -248,7 +252,7 @@ A dockable, resizeable palette of reusable **shapes** — each a base angle subd
 key-count variants, inserted as a repeating pseudo. Docked in a side panel, or narrower than
 480, it stacks the category list above the shape instead of beside it, and the angle fields wrap.
 
-- **Categories** — a collapsible rail: **Built-in** (90° / 120° / 240° / 270°) and **Circles** (345° / 348.75°:
+- **Categories** — a collapsible rail: **Built-in** (90° / 120° / 240° / 270°, plus **Twirl ladder**: TAKIO's `330 210t 30 150t` and its 10-tile phrase) and **Circles** (345° / 348.75°:
   2-key pseudo circles of 24 and 32 units) plus your own categories. `+ Category` / `+ Shape`; rename inline; `×` deletes (with a confirmation popup).
 - **Variants** — each shape offers key-count variants (e.g. 2-key, 3-key). Per variant:
   - **Editable angles** — each tile's charter is a field; editing one rebalances the others so

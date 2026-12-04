@@ -38,9 +38,10 @@ namespace Sapphire
         public readonly double Base;
         public readonly KeyVariant[] Variants;
         public string Category = ShapeStore.BuiltInCat;
+        public string Label;   // a figure's name instead of its angle sum
         public ShapeDef(double baseAngle, params KeyVariant[] variants) { Base = baseAngle; Variants = variants; }
 
-        public string Name => Base.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "°";
+        public string Name => Label ?? Base.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "°";
 
         private int GenericDefaultN
         {
@@ -103,6 +104,11 @@ namespace Sapphire
             new ShapeDef(240, new KeyVariant(2, new double[] { 30, 210 }, new bool[] { false, false }),
                               new KeyVariant(3, new double[] { 30, 30, 180 }, new bool[] { true, true, false })),
             new ShapeDef(270, new KeyVariant(2, new double[] { 30, 240 }, new bool[] { false, false })),
+            // Straight pseudo-and-twirl ladder, and the 10-tile phrase TAKIO builds it into.
+            new ShapeDef(720, new KeyVariant(4, new double[] { 330, 210, 30, 150 }, new bool[] { false, true, false, true }, 2),
+                              new KeyVariant(10, new double[] { 30, 150, 330, 210, 30, 150, 330, 210, 30, 330 },
+                                             new bool[] { false, false, false, true, false, true, false, true, false, true }, 1))
+                { Label = "Twirl ladder" },
             // Pseudo circles, from 이하늘's charts (tuforums creator 2085).
             new ShapeDef(345, new KeyVariant(2, new double[] { 30, 315 }, new bool[] { false, false }))
                 { Category = ShapeStore.CirclesCat },

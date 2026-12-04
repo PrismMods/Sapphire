@@ -6,7 +6,7 @@ using UnityEngine;
 namespace Sapphire
 {
     /* Built-in VFX presets, distilled from charts that do these by hand (TUF creator 2085's
-       camera work, INVERSION's track effects). Each builds a fresh event list on one tile; timing
+       camera work, INVERSION's and TAKIO's track effects). Each builds a fresh event list on one tile; timing
        rides on angleOffset (180° = one beat), so the stamp keeps its rhythm on any tile.
        Values are given as plain data: enums by name, Vector2 as float[2]. Optional fields the
        preset does not name are switched off, so a camera move never snaps a field it didn't mean. */
@@ -116,6 +116,20 @@ namespace Sapphire
                 E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "opacity", 10000, "ease", "Linear"),
                 E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "opacity", 0, "ease", "OutElastic"),
                 E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "scale", V(0f, 10000f), "ease", "OutCirc") }),
+            S(Tiles, "Neon burst", "On the hit this tile and the next 9 snap to 250% size at 444% opacity and spring back over 6 beats, staying at 300% with a gold neon glow.", () => new[] {
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(9), "gapLength", 0, "duration", 0, "scale", V(250f, 250f), "opacity", 444, "ease", "Linear"),
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(9), "gapLength", 0, "duration", 6, "scale", V(100f, 100f), "opacity", 300, "ease", "OutElastic"),
+                E(LevelEventType.RecolorTrack, 0, "startTile", R(0), "endTile", R(9), "gapLength", 0, "duration", 0, "trackColor", "debb7b", "trackStyle", "Neon", "trackGlowIntensity", 100, "ease", "Linear") }),
+            // The tile itself is the marker: parked 4 left and hidden, it flies in and becomes the beam.
+            S(Tiles, "Side beam", "The tile waits hidden 4 tiles to the left; 8 beats before its hit it springs in to 150% and slides 3 tiles right. On the hit it becomes a screen-wide gold neon line that collapses over 8 beats.", () => new[] {
+                E(LevelEventType.PositionTrack, 0, "positionOffset", V(-4f, 0f), "relativeTo", R(0), "scale", 0, "justThisTile", true, "editorOnly", false),
+                E(LevelEventType.ColorTrack, 0, "trackColor", "debb7b", "trackStyle", "NeonLight", "trackGlowIntensity", 100, "justThisTile", true),
+                E(LevelEventType.MoveTrack, -8, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 8, "scale", V(150f, 150f), "opacity", 200, "ease", "OutElastic"),
+                E(LevelEventType.MoveTrack, -8, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 8, "positionOffset", V(3f, float.NaN), "ease", "InBack"),
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "scale", V(10000f, 75f), "opacity", 1000, "ease", "Linear"),
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 8, "scale", V(float.NaN, 0f), "opacity", 1000, "ease", "OutElastic") }),
+            S(Tiles, "Fade in ahead", "From here on, tiles fade in 34 beats before they are reached and stay after they are passed.", () => new[] {
+                E(LevelEventType.AnimateTrack, 0, "trackAnimation", "Fade", "beatsAhead", 34, "trackDisappearAnimation", "None", "beatsBehind", 4) }),
 
             // ── tile loops (stamped onto the following tiles by a Floor RepeatEvents) ──
             S(Loops, "Approach blink + streak", "Each upcoming tile flickers 16, 14 and 10 beats before it is reached, and the tile just passed stretches into a white streak. Runs for 40 tiles.", () => new[] {
@@ -136,6 +150,11 @@ namespace Sapphire
             S(Loops, "Exit trail", "Each tile drifts down-left and fades as soon as it is passed. Runs for 32 tiles.", () => new[] {
                 E(LevelEventType.MoveTrack, 0, "startTile", R(-1), "endTile", R(-1), "gapLength", 0, "duration", 2, "positionOffset", V(-0.2f, -0.5f), "opacity", 0, "ease", "InCirc", "eventTag", "sapTrail"),
                 E(LevelEventType.RepeatEvents, 0, "repeatType", "Floor", "floorCount", 32, "executeOnCurrentFloor", true, "tag", "sapTrail") }),
+            S(Loops, "Slash reveal", "Each tile flashes in 4 beats early as a thin white slash turned 30°, then springs back into shape at 300% with a gold neon-light glow. Runs for 16 tiles.", () => new[] {
+                E(LevelEventType.MoveTrack, -4, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "positionOffset", V(0.1f, float.NaN), "rotationOffset", -30, "scale", V(25f, 200f), "opacity", 999, "ease", "OutCirc", "eventTag", "sapSlash"),
+                E(LevelEventType.MoveTrack, -4, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 6, "rotationOffset", 0, "scale", V(100f, 100f), "opacity", 300, "ease", "OutElastic", "eventTag", "sapSlash"),
+                E(LevelEventType.RecolorTrack, -4, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "trackColor", "debb7b", "trackStyle", "NeonLight", "trackGlowIntensity", 100, "ease", "Linear", "eventTag", "sapSlash"),
+                E(LevelEventType.RepeatEvents, 0, "repeatType", "Floor", "floorCount", 16, "executeOnCurrentFloor", true, "tag", "sapSlash") }),
         };
 
         // Built on click, never at type init: a field a game update renamed must not take the
