@@ -22,6 +22,7 @@ namespace Sapphire
         internal static void Tick()
         {
             EditorPicks.Tick();
+            BeatDrops.Tick();
             var s = MainClass.Settings;
             scnEditor ed = null;
             bool want = false;
@@ -78,6 +79,7 @@ namespace Sapphire
         internal static void Dispose()
         {
             EditorPicks.Dispose();
+            BeatDrops.Dispose();
             CloseMenu();
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
             _canvasGo = null; _canvasRect = null;
@@ -170,6 +172,7 @@ namespace Sapphire
                 {
                     Row(Loc.T("Create multitrack from picked tiles"), ed => { EditorMultitrack.CreateFrom(ed, EditorPicks.All); EditorPicks.Clear(); }),
                     Row(Loc.T("Clear picks"), _ => EditorPicks.Clear()),
+                    Row(Loc.T("Beat drops…"), BeatDrops.Open),
                 }
                 : multi
                 ? new List<KeyValuePair<string, Action>>
@@ -193,7 +196,6 @@ namespace Sapphire
                     Row(Loc.T("Paste"),     ed => { if (!EditorToolbar.PasteEventClip(ed, true)) ed.PasteFloors(false); }),
                     Row(Loc.T("Delete"),    ed => ed.DeleteSingleSelection(false)),
                 };
-            if (multi) entries.Insert(0, Row(Loc.T("Select midspins"), EditorPicks.PickMidspins));
             if (!picks && EditorPatterns.TabAvailable())
             {
                 entries.Add(Row(Loc.T("Hide / show tile"), EditorTrackKit.ToggleHideSelection));
@@ -212,6 +214,11 @@ namespace Sapphire
                     entries.Add(Row(Loc.T("Retime…"), _ => EditorPatterns.OpenTab(3)));
                     entries.Add(Row(Loc.T("Patterns…"), _ => EditorPatterns.OpenTab(0)));
                 }
+            }
+            if (multi)
+            {
+                entries.Add(Row(Loc.T("Select midspins"), EditorPicks.PickMidspins));
+                entries.Add(Row(Loc.T("Beat drops…"), BeatDrops.Open));
             }
 
             const float rowH = 30f, padY = 6f, width = 190f;

@@ -511,7 +511,7 @@ namespace Sapphire
             Move(floor, tag, 0, beats, DG.Tweening.Ease.Linear, "positionOffset", to);
 
         // A MoveDecorations with ONLY the named fields enabled.
-        private static LevelEvent Move(int floor, string tag, double offset, double beats, DG.Tweening.Ease ease, params object[] kv)
+        internal static LevelEvent Move(int floor, string tag, double offset, double beats, DG.Tweening.Ease ease, params object[] kv)
         {
             var e = new LevelEvent(floor, LevelEventType.MoveDecorations);
             e["tag"] = tag;

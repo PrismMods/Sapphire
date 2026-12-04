@@ -212,6 +212,8 @@
         <Compile Include="Editor\Charting\MultitrackBake.cs" />
         <Compile Include="Editor\Charting\MultitrackInsert.cs" />
         <Compile Include="Editor\Charting\MultitrackInsertWriter.cs" />
+        <Compile Include="Editor\Charting\BeatDrops.cs" />
+        <Compile Include="Editor\Charting\BeatDropLayout.cs" />
         <Compile Include="Editor\Charting\MultitrackMove.cs" />
         <Compile Include="Editor\Charting\EditorMultitrack.cs" />
         <Compile Include="Editor\Charting\LevelApply.cs" />

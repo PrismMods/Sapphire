@@ -364,6 +364,11 @@ static class T {
 
       var up = MultitrackLayout.FromPicks(new[] { 2.0, 3.0 }, new[] { 270.0, 270.0 }, new[] { 90.0, 90.0 }, new[] { false, false }, 60);
       Check(Near(up.Angles[0], 90) && Near(up.LeadSec, 0.5), "the lead-in enters the first pick the way the main track does");
+      // Beat drops: a dropper is busy from its fall (hit − fall beats) to its reset (hit + fade beats).
+      var lanes = MultitrackLayout.DropLanes(new[] { 57.6, 57.75, 57.9, 58.05, 60.0 }, new[] { 0.075, 0.075, 0.075, 0.075, 0.075 }, 4, 1);
+      Check(string.Join(",", lanes) == "0,1,2,0,0", "overlapping falls take the next dropper, a free one is reused: " + string.Join(",", lanes));
+      Check(string.Join(",", MultitrackLayout.DropLanes(new[] { 2.0, 1.0 }, new[] { 1.0, 1.0 }, 4, 1)) == "1,0", "lanes follow time, returned in input order");
+      Check(string.Join(",", MultitrackLayout.DropLanes(new[] { 0.0, 5.0 }, new[] { 1.0, 1.0 }, 4, 1)) == "0,1", "a reset at the very moment of the next fall takes another dropper");
       var moved = MultitrackModel.Parse(new MultitrackModel { FromMain = true }.Serialize());
       Check(moved != null && moved.FromMain && !MultitrackModel.Parse(new MultitrackModel().Serialize()).FromMain, "made-from-main round trip");
     }

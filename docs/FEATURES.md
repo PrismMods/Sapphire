@@ -408,6 +408,16 @@ right sidebar works the same way; it just starts with no tabs on it.
   and the inspector's paste land on every pick, as do event paste (`Ctrl+V`), *Delete events on
   tile* (`Alt+Backspace`), digit-key placement and bulk edit. A plain click on the level or Esc
   drops the picks. An Alt-click on empty space is still free angle.
+- **Beat drops** — *Beat drops…* (at the bottom of the picks' and the multi-selection's menu, under
+  *Select midspins*) opens a window that puts a marker tile on screen and, for each pick, a fake
+  midspin that falls into it and lands on that tile's hit (pick the chord tiles or their midspins).
+  It sets how fast they drop — the fall time in beats, or the same as a drop speed in tiles per
+  beat — plus the drop height, fade time and the marker's camera position (defaults 4 / 4 / 1 /
+  (3, −1), kept for the session); *Apply to picked tiles* writes them. The marker and droppers are camera-relative Floor objects in the
+  level's track colour (`sapDropMarker`, `sapDrop1`…), made once and reused; a dropper is added only
+  while the others are still falling. The marker fades in before the first drop and out after the
+  last. Each pick gets four moves (event tag `sapDrops`), all one undo step; running it again on
+  the same tiles replaces their moves.
 - **Timeline heights** — drag the strip's top edge to scale the event lanes (now up to 400 units
   rather than a fixed ceiling), and drag the **audio track's** own top edge to size just that
   track. They are separate grips because they hold different kinds of content and one control for

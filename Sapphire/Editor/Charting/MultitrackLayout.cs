@@ -184,6 +184,38 @@ namespace Sapphire
             return p;
         }
 
+        /* Beat drops (BeatDrops): which dropper each hit's fall uses. A dropper is busy from its fall's
+           start (hit − fall beats) to its reset (hit + fade beats), beats at that hit's own tempo (spb,
+           seconds); the lowest free one takes the next fall in time, a new one when none is. A reset
+           at the very moment of a fall counts as busy: the two moves would race. Falls and fades are
+           per note, so a dropper stays busy until the latest reset it has taken. */
+        internal static int[] DropLanes(IList<double> hits, IList<double> spbs, IList<double> falls, IList<double> fades)
+        {
+            int n = hits.Count;
+            var order = new int[n];
+            for (int i = 0; i < n; i++) order[i] = i;
+            Array.Sort(order, (a, b) => hits[a].CompareTo(hits[b]));
+            var free = new List<double>();   // per dropper: when its reset lands
+            var lane = new int[n];
+            foreach (int i in order)
+            {
+                double start = hits[i] - falls[i] * spbs[i];
+                int k = free.FindIndex(t => t < start - 1e-6);
+                if (k < 0) { k = free.Count; free.Add(double.MinValue); }
+                free[k] = Math.Max(free[k], hits[i] + fades[i] * spbs[i]);
+                lane[i] = k;
+            }
+            return lane;
+        }
+
+        internal static int[] DropLanes(IList<double> hits, IList<double> spbs, double fall, double fade)
+        {
+            var falls = new double[hits.Count];
+            var fades = new double[hits.Count];
+            for (int i = 0; i < falls.Length; i++) { falls[i] = fall; fades[i] = fade; }
+            return DropLanes(hits, spbs, falls, fades);
+        }
+
         internal static double HostOffset(double fakeBeat, double startBeat, double hostBpm, double fakeBpm)
             => 180.0 * (startBeat + fakeBeat * hostBpm / fakeBpm);
 
