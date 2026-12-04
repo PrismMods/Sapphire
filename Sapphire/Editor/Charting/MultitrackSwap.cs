@@ -199,10 +199,12 @@ namespace Sapphire
             // Played in the track editor, its floors come and go as the fake tiles will: the main track's
             // way at the host, or (Custom) not at all.
             if (!m.Mimic) anim = new TileAnim();
+            // The sub level counts the lead in its own bpm (m.Bpm); keep it as long as the main track's.
+            double lead = anim.Bpm > 0 ? m.Bpm / anim.Bpm : 1;
             sub.trackSettings["trackAnimation"] = (TrackAnimationType)anim.In;
-            sub.trackSettings["beatsAhead"] = (float)anim.Ahead;
+            sub.trackSettings["beatsAhead"] = (float)(anim.Ahead * lead);
             sub.trackSettings["trackDisappearAnimation"] = (TrackAnimationType2)anim.Out;
-            sub.trackSettings["beatsBehind"] = (float)anim.Behind;
+            sub.trackSettings["beatsBehind"] = (float)(anim.Behind * lead);
             return sub;
         }
 

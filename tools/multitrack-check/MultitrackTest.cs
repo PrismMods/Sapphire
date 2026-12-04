@@ -289,6 +289,16 @@ static class T {
       var drop = MultitrackLayout.AnimMoves(at3, new[] { new TileAnim { In = 7 }, new TileAnim { In = 7, Ahead = 1 }, new TileAnim { In = 7 } }, 2, 120, 120, 1, 1);
       var dp = drop.Find(x => x.Tile == 1 && x.Appear && x.Pos != null);
       Check(dp != null && Near(dp.Offset, 180) && Near(dp.Beats, 1), "Drop: starts twice the lead early, falls for the lead");
+      // scnGame.ApplyEventsToFloors: the lead counts beats of the AnimateTrack's tempo, never the tile's own.
+      var fast = new[] { new FakeTile { Beat = 0, Speed = 1 }, new FakeTile { X = 1, Beat = 1, Speed = 4 } };
+      Check(Near(MultitrackLayout.AnimMoves(fast, new[] { grow, grow }, 4, 120, 120, 1, 1).Find(x => x.Tile == 1 && x.Appear).Offset, 720),
+            "a fast tile's lead is in the reference tempo's beats");
+      var ref60 = new TileAnim { In = 4, Ahead = 1, Bpm = 60 };
+      Check(Near(MultitrackLayout.AnimMoves(at3, new[] { ref60, ref60, ref60 }, 2, 120, 120, 1, 1).Find(x => x.Tile == 1 && x.Appear).Offset, 180),
+            "a 60 BPM AnimateTrack leads by a whole second");
+      var far = new TileAnim { In = 4, Ahead = 3 };
+      Check(Near(MultitrackLayout.AnimMoves(at3, new[] { far, far, far }, 0, 120, 120, 1, 1, -100).Find(x => x.Tile == 1 && x.Appear).Offset, -100),
+            "a long lead may start before the host floor, down to the song's start");
       var sa = MultitrackLayout.AnimMoves(at3, new[] { new TileAnim { In = 1 }, new TileAnim { In = 1 }, new TileAnim { In = 1 } }, 0, 120, 120, 1, 5);
       var sb = MultitrackLayout.AnimMoves(at3, new[] { new TileAnim { In = 1 }, new TileAnim { In = 1 }, new TileAnim { In = 1 } }, 0, 120, 120, 1, 5);
       Check(Near(sa[0].Pos[0], sb[0].Pos[0]) && Math.Abs(sa[0].Pos[0]) <= 4 / 1.5, "Assemble: the scatter is seeded, within 4 world units");
@@ -299,22 +309,20 @@ static class T {
     {
       // Hit stand-ins: the main floor's own animation, in seconds, around the hold slide's end.
       double[] none = { 0, 0 };
-      var shrink = MultitrackLayout.StandInMoves(new TileAnim { Out = 4, Behind = 0.5 }, null, new[] { 1.0, 0 }, none, 1, 2, 0.5, 1);
+      var shrink = MultitrackLayout.StandInMoves(new TileAnim { Out = 4, Behind = 0.5, Bpm = 120 }, null, new[] { 1.0, 0 }, none, 1, 2, 0.5, 1);
       Check(shrink.Count == 1 && Near(shrink[0].Offset, 2.25) && Near(shrink[0].Beats, 0.25) && shrink[0].Scale == 0,
             "stand-in shrinks Behind×spb after the next tile, for min(spb/2, 0.5) s");
       var ret = MultitrackLayout.StandInMoves(new TileAnim { Out = 3 }, null, new[] { 1.0, 0 }, new[] { 0.6, 0 }, 1, 2, 0.5, 1);
       Check(ret.Count == 1 && ret[0].Pos != null && Near(ret[0].Pos[0], 1) && Near(ret[0].Pos[1], 0), "stand-in retracts into the next tile from its slide's end");
       var sc = MultitrackLayout.StandInMoves(new TileAnim { Out = 1 }, null, new[] { 1.0, 0 }, new[] { 0.6, 0 }, 1, 2, 0.5, 3);
       Check(sc.Count == 1 && Math.Abs(sc[0].Pos[0] - 0.6) <= 4 / 1.5 + 1e-6, "stand-in scatters from its slide's end");
-      var fade = MultitrackLayout.StandInMoves(new TileAnim { In = 6, Ahead = 2 }, new[] { -1.0, 0 }, null, none, 3, 0, 0.5, 1);
+      var fade = MultitrackLayout.StandInMoves(new TileAnim { In = 6, Ahead = 2, Bpm = 120 }, new[] { -1.0, 0 }, null, none, 3, 0, 0.5, 1);
       var fst = fade.Find(x => x.Start); var fin = fade.Find(x => x.Appear);
       Check(fade.Count == 2 && fst != null && fst.Opacity == 0 && fin != null && Near(fin.Offset, 2) && fin.Opacity == 1,
             "stand-in fades in Ahead×spb before its own hit; the last tile never leaves");
-      var slowIn = MultitrackLayout.StandInMoves(new TileAnim { In = 6, Ahead = 8 }, new[] { -1.0, 0 }, null, none, 10, 0, 2.4, 1, 9.9, 0.0375);
+      var slowIn = MultitrackLayout.StandInMoves(new TileAnim { In = 6, Ahead = 8, Bpm = 1600 }, new[] { -1.0, 0 }, null, none, 10, 0, 2.4, 1);
       var sl = slowIn.Find(x => x.Appear);
-      Check(sl != null && Near(sl.Offset, 9.6), "a slow stand-in appears no earlier than the tile before it (not 8 of its own beats = 19 s early)");
-      var fastIn = MultitrackLayout.StandInMoves(new TileAnim { In = 6, Ahead = 2 }, new[] { -1.0, 0 }, null, none, 3, 0, 0.5, 1, 2.5, 0.5);
-      Check(Near(fastIn.Find(x => x.Appear).Offset, 2), "a stand-in after a slower tile keeps its own lead");
+      Check(sl != null && Near(sl.Offset, 9.7), "stand-in leads by Ahead beats of the AnimateTrack tempo, not its own (8 × 0.0375 s)");
       var ext = MultitrackLayout.StandInMoves(new TileAnim { In = 3 }, new[] { -1.0, 0.5 }, new[] { 1.0, 0 }, new[] { 0.6, 0 }, 3, 4, 0.5, 1);
       var es = ext.Find(x => x.Start);
       Check(es != null && Near(es.Pos[0], -1) && Near(es.Pos[1], 0.5), "stand-in extends from the tile before (the slide comes later)");

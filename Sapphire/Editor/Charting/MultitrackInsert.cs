@@ -46,6 +46,7 @@ namespace Sapphire
         public bool ShiftOnHead;                   // on the head (mvh=); older inserts put it on the next tile (mv=)
         public bool Stick;                         // a stickToFloors PositionTrack on the next tile (stk=1)
         public bool HideBack;                      // a Hide on the next tile putting the level's back (hid=1)
+        public bool ColorBack;                     // a ColorTrack on the next tile putting the track colour back (col=1)
     }
 
     /* Hidden hits on the main track that move no visible tile and no main hit. A hit at fraction f
@@ -59,6 +60,17 @@ namespace Sapphire
     internal static class MultitrackInsert
     {
         internal const double Tap = 0.5;   // degrees between presses that share an instant
+
+        /* The floors a split hides with a clear ColorTrack: its head and pieces, all but a chord's last
+           piece (that main hit itself). Three or more carry one ColorTrack from the head and get the
+           colour back on `back`: the chord's last piece, else the next main tile (-1: the track ends).
+           Fewer: one just-this-tile ColorTrack each (back -1). Returns how many floors hide. */
+        internal static int ClearRun(int head, int n, bool chord, int after, out int back)
+        {
+            int len = chord ? n - 1 : n;
+            back = len < 3 ? -1 : chord ? head + n - 1 : after;
+            return len;
+        }
 
         // The planet's whole turn on the tile, a hold's extra turns included.
         internal static double Sweep(MainTile t) =>

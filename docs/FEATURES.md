@@ -752,7 +752,8 @@ Everything below writes ordinary game events, one undo per write.
   Sapphire doesn't show it over the level, and play turns it on), size, colours (a new track starts with the game's default track colour, #debb7b,
   and the level's track style), hiding outside the run (the planets hide with it), the **tile animation** (*Like the main
   track*, the default: each fake tile appears and goes as the game's AnimateTrack makes the main
-  track's tiles do at the host, then as the track's own AnimateTrack says, in the track editor's
+  track's tiles do at the host (the lead counted in the tempo where that AnimateTrack sits, as the
+  game counts it, so a fast or slow fake tile keeps the main track's timing), then as the track's own AnimateTrack says, in the track editor's
   playtest too; *Custom*: fading passed tiles and the reveal and appear rows below), a **fake end tile** (Portal icon on the last tile; a SetSpeed in the track shows the game's
   rabbit/snail on its tile) and a **hit event tag**:
   events carrying that event tag are copied onto every fake hit (keep the originals off). A
@@ -806,8 +807,10 @@ Everything below writes ordinary game events, one undo per write.
   the host. A hit within 5 ms of a main hit becomes a chord (a second press half a degree later), except
   a track's end tile, which is that main hit and adds no press. Split
   tiles are hidden and drawn again by a floor decoration that appears and goes with the level's tile
-  animation at that tile, never before the tile before it (the game counts *beats ahead* in a tile's
-  own beats, so a slow tile would show long before the track around it); every sync first puts every
+  animation at that tile, its lead counted in the tempo where the AnimateTrack sits, as the game
+  counts it. Three or more hidden floors in a row share one clear ColorTrack carried from the first,
+  with the track colour back on the next tile (when that colour is a single one; an animated colour
+  gets one just-this-tile ColorTrack per floor, so its pattern never restarts); every sync first puts every
   tile back. The track's own hitsound stays and plays over the presses (pick None for the presses alone). Hits inside a hold keep
   the hold on its first key: the tap runs through two invisible midspins and an auto one
   (AutoPlayTiles) carries the planet onto the rest of the hold, so letting go of that key still

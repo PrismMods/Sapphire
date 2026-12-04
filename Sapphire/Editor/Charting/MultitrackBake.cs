@@ -109,9 +109,14 @@ namespace Sapphire
             var own = Decode(m.EventsJson).FindAll(e => e.eventType == LevelEventType.AnimateTrack);
             own.Sort((x, y) => x.floor.CompareTo(y.floor));
             var r = new TileAnim[t.Length];
+            double last = cur.Bpm;
             for (int i = 0, k = 0; i < t.Length; i++)
             {
-                while (k < own.Count && own[k].floor <= i) Animate(ref cur, own[k++]);
+                while (k < own.Count && own[k].floor <= i)
+                {
+                    double sp = t[K(t, own[k].floor)].Speed;
+                    Animate(ref cur, own[k++], ref last, m.Bpm * (sp > 0 ? sp : 1));
+                }
                 r[i] = cur;
             }
             return r;
@@ -121,20 +126,32 @@ namespace Sapphire
         {
             var ld = ed.levelData;
             var cur = new TileAnim { In = (int)ld.trackAnimation, Out = (int)ld.trackDisappearAnimation,
-                                     Ahead = ld.trackBeatsAhead, Behind = ld.trackBeatsBehind };
+                                     Ahead = ld.trackBeatsAhead, Behind = ld.trackBeatsBehind, Bpm = ld.bpm };
             var main = ed.events.FindAll(e => e != null && e.eventType == LevelEventType.AnimateTrack && e.floor <= host);
             main.Sort((x, y) => x.floor.CompareTo(y.floor));
-            foreach (var e in main) Animate(ref cur, e);
+            var fl = ADOBase.lm.listFloors;
+            double last = ld.bpm;
+            foreach (var e in main)
+            {
+                float sp = e.floor < fl.Count ? fl[e.floor].speed : 1f;
+                Animate(ref cur, e, ref last, ld.bpm * (sp > 0 ? sp : 1));
+            }
             return cur;
         }
 
-        // scnGame.ApplyEventsToFloors: each half only when its type is on.
-        private static void Animate(ref TileAnim a, LevelEvent e)
+        /* scnGame.ApplyEventsToFloors: each half only when its type is on. Ahead and Behind count beats
+           of the tempo at this event's floor, or (appear half off) at the AnimateTrack before it.
+           last: that tempo so far, moved on to bpm (this floor's) either way. */
+        private static void Animate(ref TileAnim a, LevelEvent e, ref double last, double bpm)
         {
             bool off;
+            double prev = last;
+            last = bpm;
             try
             {
-                if (!(e.disabled != null && e.disabled.TryGetValue("trackAnimation", out off) && off))
+                bool appear = !(e.disabled != null && e.disabled.TryGetValue("trackAnimation", out off) && off);
+                a.Bpm = appear ? bpm : prev;
+                if (appear)
                 { a.In = Convert.ToInt32(e["trackAnimation"]); a.Ahead = e.GetFloat("beatsAhead"); }
                 if (!(e.disabled != null && e.disabled.TryGetValue("trackDisappearAnimation", out off) && off))
                 { a.Out = Convert.ToInt32(e["trackDisappearAnimation"]); a.Behind = e.GetFloat("beatsBehind"); }

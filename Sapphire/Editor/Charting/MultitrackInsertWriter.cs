@@ -18,7 +18,8 @@ namespace Sapphire
        next insert, or RemoveAll, puts the tile back first. ColorTrack, Hide and Twirl encode only
        their own properties (no eventTag survives a save), so what is ours is known by place: the
        floors after a marked head, the head's see-through ColorTrack, and the next tile's Hide that
-       turns icons back on (marker "hid=1"; Hide carries floor to floor). The head and the floors
+       turns icons back on (marker "hid=1"; Hide carries floor to floor), or the track colour (marker
+       "col=1", after a run cleared by one carried ColorTrack). The head and the floors
        after it are hidden; a split tile is drawn again by a stand-in floor decoration, a chord's
        last floor (the tile itself, half a degree off) is left showing. A split hold (marker adds
        "g=3 hold=<turns> dist=<distanceMultiplier>", the head's own Hold before it was cut down to
@@ -118,7 +119,10 @@ namespace Sapphire
                         he["distanceMultiplier"] = 0;
                     }
                     ed.events.Add(mark);
-                    ed.events.Add(Hidden(h));
+                    int after = o.Tile + 1 < main.Count ? first[o.Tile + 1] : -1;
+                    int colorAt, cleared = MultitrackInsert.ClearRun(h, n, o.Kind == InsertKind.Chord, after, out colorAt);
+                    string colorBack = cleared >= 3 ? CarriedColor(ed, h, h + cleared - 1) : null;   // null: clear floor by floor
+                    ed.events.Add(Hidden(h, colorBack != null));
                     if (inHold && quiet)
                     {
                         // Every piece is a hold with its own start/end sounds, all at the player's taps.
@@ -167,16 +171,23 @@ namespace Sapphire
                             }
                             // Clear only, never scale 0: a hold bar takes its width at each end from the
                             // floors before and after its hold tile (scrHoldRenderer _StartWidth/_EndWidth).
-                            ed.events.Add(Hidden(fl));
+                            if (colorBack == null) ed.events.Add(Hidden(fl));
                             pieces.Add(Sticky(fl));
                             ed.events.Add(pieces[pieces.Count - 1]);
                             continue;
                         }
                         if (j == n - 1 && o.Kind == InsertKind.Chord) continue;
-                        ed.events.Add(Hidden(fl));
+                        if (colorBack == null) ed.events.Add(Hidden(fl));
                         if (o.Facings[j] == MultitrackLayout.MidspinAngle) ed.events.Add(Shrunk(fl));
                     }
-                    int after = o.Tile + 1 < main.Count ? first[o.Tile + 1] : -1;
+                    if (colorBack != null && colorAt >= 0)
+                    {
+                        // Ahead of the tile's own ColorTracks (a floor applies its events in list order), so theirs still win.
+                        var cb = ColorBack(colorAt, colorBack);
+                        int at = ed.events.FindIndex(e => e != null && e.floor == colorAt && e.eventType == LevelEventType.ColorTrack);
+                        if (at < 0) ed.events.Add(cb); else ed.events.Insert(at, cb);
+                        if (colorAt == after) mark["comment"] = (string)mark["comment"] + " col=1";
+                    }
                     if (n > 1 && !iconsHidden && after >= 0 && FirstHide(ed, after) == null)
                     {
                         var shown = new LevelEvent(after, LevelEventType.Hide);
@@ -208,8 +219,7 @@ namespace Sapphire
                         // The hidden floor's own appear/disappear animation (the level's, at this tile) runs on its stand-in.
                         foreach (var a in MultitrackLayout.StandInMoves(MultitrackBake.MainAnim(ed, h), o.Tile > 0 ? V(before[si]) : null,
                                      hasNext ? V(reach[si]) : null, V(spot), main[o.Tile].Sec, hasNext ? main[o.Tile + 1].Sec : 0,
-                                     main[o.Tile].Spb, si + 1, o.Tile > 0 ? main[o.Tile - 1].Sec : double.NaN,
-                                     o.Tile > 0 ? main[o.Tile - 1].Spb : 0))
+                                     main[o.Tile].Spb, si + 1))
                             ed.events.Add(Animate(id, a, secs, main, first));
                         si++;
                         ed.AddDecoration(d, -1);
@@ -284,6 +294,7 @@ namespace Sapphire
                 if (mk.Radius >= 2) { var b = LastRadius(ed, mk.Head + mk.Added + 1, false); if (b != null) comments.Add(b); }
                 if (mk.Stick) { var k = LastSticky(ed, mk.Head + mk.Added + 1); if (k != null) comments.Add(k); }
                 if (mk.HideBack) { var k = FirstHide(ed, mk.Head + mk.Added + 1); if (k != null) comments.Add(k); }
+                if (mk.ColorBack) { var k = FirstColorBack(ed, mk.Head + mk.Added + 1); if (k != null) comments.Add(k); }
                 if (!double.IsNaN(mk.ShiftX)) { var s = LastShift(ed, mk.ShiftOnHead ? mk.Head : mk.Head + mk.Added + 1, mk.ShiftX, mk.ShiftY); if (s != null) comments.Add(s); }
             }
             ed.events.RemoveAll(e => e != null && (comments.Contains(e) || Ours(e, heads, added)));
@@ -374,7 +385,52 @@ namespace Sapphire
 
         private static bool IsHidden(LevelEvent e)
         {
-            try { return Equals(e["justThisTile"], true) && Str(e, "trackColor") == Clear && Str(e, "secondaryTrackColor") != MultitrackMove.Mark; } catch { return false; }
+            try { return (Equals(e["justThisTile"], true) || ColorOnly(e)) && Str(e, "trackColor") == Clear && Str(e, "secondaryTrackColor") != MultitrackMove.Mark; } catch { return false; }
+        }
+
+        // A carried ColorTrack that sets the colour alone (ours: a run's clear and the colour back after it).
+        private static bool ColorOnly(LevelEvent e)
+        {
+            if (e == null || e.eventType != LevelEventType.ColorTrack || e.disabled == null) return false;
+            try { if (Equals(e["justThisTile"], true)) return false; } catch { return false; }
+            foreach (var kv in e.disabled)
+                if (kv.Key != "justThisTile" && kv.Value == (kv.Key == "trackColor")) return false;
+            return true;
+        }
+
+        private static LevelEvent FirstColorBack(scnEditor ed, int floor)
+        {
+            foreach (var e in ed.events)
+                if (e != null && e.floor == floor && ColorOnly(e) && Str(e, "trackColor") != Clear) return e;
+            return null;
+        }
+
+        /* The colour a run's carried clear hands back: the level's, then each carried ColorTrack's up to
+           the head (ours left out). null when that colour is not Single there (a ColorTrack setting the
+           type restarts an animated colour's phase: scnGame.ApplyEventsToFloors, tempStartOfColorChange)
+           or another ColorTrack sits on the run's later floors: those clear floor by floor. */
+        private static string CarriedColor(scnEditor ed, int head, int last)
+        {
+            try
+            {
+                var ld = ed.levelData;
+                var type = ld.trackColorType;
+                string color = ColorUtility.ToHtmlStringRGBA(ld.trackColor).ToLowerInvariant();
+                int typeAt = int.MinValue, colorAt = int.MinValue;
+                bool off;
+                foreach (var e in ed.events)
+                {
+                    if (e == null || !e.active || e.eventType != LevelEventType.ColorTrack) continue;
+                    if (e.floor > head && e.floor <= last) return null;
+                    if (e.floor > head || Equals(e["justThisTile"], true) || IsHidden(e)) continue;
+                    if (e.floor >= typeAt && !(e.disabled.TryGetValue("trackColorType", out off) && off))
+                    { typeAt = e.floor; type = (TrackColorType)Convert.ToInt32(e["trackColorType"]); }
+                    if (e.floor >= colorAt && !(e.disabled.TryGetValue("trackColor", out off) && off))
+                    { colorAt = e.floor; color = Str(e, "trackColor"); }
+                }
+                return type == TrackColorType.Single && !string.IsNullOrEmpty(color) ? color : null;
+            }
+            catch { return null; }
         }
 
         private static InsertMarker Marker(LevelEvent e)
@@ -382,7 +438,7 @@ namespace Sapphire
             if (e == null || e.eventType != LevelEventType.EditorComment) return null;
             string c = Str(e, "comment");
             if (c == null || !c.StartsWith(Prefix, StringComparison.Ordinal)) return null;
-            double orig = double.NaN, mx = double.NaN, my = double.NaN; int n = -1, g = 1, hold = -1, dist = -1, rad = 0; bool onHead = false, stick = false, hideBack = false;
+            double orig = double.NaN, mx = double.NaN, my = double.NaN; int n = -1, g = 1, hold = -1, dist = -1, rad = 0; bool onHead = false, stick = false, hideBack = false, colorBack = false;
             foreach (var p in c.Substring(Prefix.Length).Split(' '))
             {
                 if (p.StartsWith("orig=", StringComparison.Ordinal))
@@ -394,6 +450,7 @@ namespace Sapphire
                 else if (p.StartsWith("rad=", StringComparison.Ordinal)) rad = ParseInt(p.Substring(4), 0);
                 else if (p == "stk=1") stick = true;
                 else if (p == "hid=1") hideBack = true;
+                else if (p == "col=1") colorBack = true;
                 else if (p.StartsWith("mv=", StringComparison.Ordinal) || p.StartsWith("mvh=", StringComparison.Ordinal))
                 {
                     onHead = p[2] == 'h';
@@ -406,7 +463,8 @@ namespace Sapphire
                 }
             }
             return new InsertMarker { Head = e.floor, Orig = orig, Added = n, Group = g, HoldTurns = hold, HoldDist = dist, Radius = rad,
-                                      ShiftX = mx, ShiftY = my, ShiftOnHead = onHead, Stick = stick, HideBack = hideBack };
+                                      ShiftX = mx, ShiftY = my, ShiftOnHead = onHead, Stick = stick, HideBack = hideBack,
+                                      ColorBack = colorBack };
         }
 
         // [heading, 999×g]… then the tile's facing: 999 exactly where the pattern puts it, before the last floor.
@@ -431,15 +489,31 @@ namespace Sapphire
 
         // ── events ─────────────────────────────────────────────────────
 
-        private static LevelEvent Hidden(int floor)
+        // Clear on its own floor, or (carry) from it on, setting the colour alone (the type stays Single).
+        private static LevelEvent Hidden(int floor, bool carry = false)
         {
             var e = new LevelEvent(floor, LevelEventType.ColorTrack);
             e["trackColorType"] = TrackColorType.Single;
             e["trackColor"] = Clear;
             e["secondaryTrackColor"] = Clear;
             e["trackGlowIntensity"] = 0f;
-            e["justThisTile"] = true;
+            e["justThisTile"] = !carry;
+            if (carry) SetColorOnly(e);
             return e;
+        }
+
+        private static LevelEvent ColorBack(int floor, string color)
+        {
+            var e = new LevelEvent(floor, LevelEventType.ColorTrack);
+            e["trackColor"] = color;
+            e["justThisTile"] = false;
+            SetColorOnly(e);
+            return e;
+        }
+
+        private static void SetColorOnly(LevelEvent e)
+        {
+            foreach (var k in new List<string>(e.disabled.Keys)) if (k != "justThisTile") e.disabled[k] = k != "trackColor";
         }
 
         private static LevelEvent Auto(int floor, bool on)

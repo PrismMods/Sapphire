@@ -49,11 +49,12 @@ namespace Sapphire
     }
 
     // The game's AnimateTrack as one tile takes it: appear type (TrackAnimationType), disappear type
-    // (TrackAnimationType2), and its lead / trail in that tile's own beats.
+    // (TrackAnimationType2), its lead / trail in beats of Bpm: the tempo at the AnimateTrack's floor
+    // (scnGame.ApplyEventsToFloors), or the one before it when the appear half is off. 0 = the track's.
     internal struct TileAnim
     {
         public int In, Out;
-        public double Ahead, Behind;
+        public double Ahead, Behind, Bpm;
     }
 
     // One move on one fake tile copying the game's own tile appear / disappear (ffxFloorAppearPlus,
@@ -414,11 +415,12 @@ namespace Sapphire
                                 : EndOffset(t, startBeat, hostBpm, fakeBpm);
 
         /* The game's tile animation, per fake tile (ffxFloorAppearPlus / ffxFloorDisappearPlus, IL):
-           a tile appears Ahead of its own beats before its hit (Drop / Rise: twice that, falling for
-           Ahead) and disappears Behind beats after the planet reaches the next tile, each over
-           min(half its beat, 0.5 s). Offsets the game gives in world units are 1.5 to a tile; its
-           random ones come from a seeded Random here, so a rebuild keeps them. */
-        internal static List<AnimMove> AnimMoves(FakeTile[] t, IList<TileAnim> anim, double startBeat, double hostBpm, double fakeBpm, double size, int seed)
+           a tile appears Ahead beats of its AnimateTrack's tempo before its hit (Drop / Rise: twice
+           that, falling for Ahead) and disappears Behind of them after the planet reaches the next
+           tile, each over min(half its own beat, 0.5 s). minOffset: the song's start, in host degrees.
+           Offsets the game gives in world units are 1.5 to a tile; its random ones come from a seeded
+           Random here, so a rebuild keeps them. */
+        internal static List<AnimMove> AnimMoves(FakeTile[] t, IList<TileAnim> anim, double startBeat, double hostBpm, double fakeBpm, double size, int seed, double minOffset = 0)
         {
             double world = size / 1.5;   // t is already scaled by size
             var list = new List<AnimMove>();
@@ -429,10 +431,11 @@ namespace Sapphire
                 var rnd = new Random(seed * 7919 + i);
                 double spb = 60 / (fakeBpm * (t[i].Speed > 0 ? t[i].Speed : 1));
                 double beats = Math.Min(0.5 * spb, 0.5) / hostSpb;
+                double lead = 60 / (a.Bpm > 0 ? a.Bpm : fakeBpm);
                 if (a.In > 0 && a.In <= 8)
                 {
                     bool fall = a.In == 7 || a.In == 8;
-                    double at = Math.Max(0, HostOffset(t[i].Beat, startBeat, hostBpm, fakeBpm) - (fall ? 2 : 1) * a.Ahead * spb * deg);
+                    double at = Math.Max(minOffset, HostOffset(t[i].Beat, startBeat, hostBpm, fakeBpm) - (fall ? 2 : 1) * a.Ahead * lead * deg);
                     var s = new AnimMove { Tile = i, Start = true };
                     var e = new AnimMove { Tile = i, Appear = true, Offset = at, Beats = beats, Ease = "OutSine" };
                     switch (a.In)
@@ -451,7 +454,7 @@ namespace Sapphire
                         case 6: s.Opacity = 0; e.Opacity = 1; e.Ease = "Linear"; break;
                         default:          // Drop / Rise: falls the whole lead, full size an eighth in
                             s.Scale = 0; s.Pos = new[] { 0.0, (a.In == 7 ? 8 : -8) * world };
-                            e.Pos = new[] { 0.0, 0.0 }; e.Beats = a.Ahead * spb / hostSpb; e.Ease = "Linear";
+                            e.Pos = new[] { 0.0, 0.0 }; e.Beats = a.Ahead * lead / hostSpb; e.Ease = "Linear";
                             list.Add(new AnimMove { Tile = i, Appear = true, Offset = at, Beats = e.Beats / 8, Ease = "OutQuad", Scale = 100 });
                             break;
                     }
@@ -460,7 +463,7 @@ namespace Sapphire
                 }
                 if (a.Out > 0 && a.Out <= 6 && i + 1 < t.Length)
                 {
-                    double at = HostOffset(t[i + 1].Beat, startBeat, hostBpm, fakeBpm) + a.Behind * spb * deg;
+                    double at = HostOffset(t[i + 1].Beat, startBeat, hostBpm, fakeBpm) + a.Behind * lead * deg;
                     var e = new AnimMove { Tile = i, Offset = at, Beats = beats, Ease = "OutSine" };
                     switch (a.Out)
                     {
@@ -484,27 +487,18 @@ namespace Sapphire
            (Start moves at 0). prev/next: the tiles around it, in tiles from its spot; spot: where
            its hold slide leaves it ({0,0} off a hold), already added to a leaving move's Pos. */
         internal static List<AnimMove> StandInMoves(TileAnim a, double[] prev, double[] next, double[] spot,
-                                                    double sec, double nextSec, double spb, int seed,
-                                                    double prevSec = double.NaN, double prevSpb = 0)
+                                                    double sec, double nextSec, double spb, int seed)
         {
             var t = new List<FakeTile>();
-            bool known = prev != null && !double.IsNaN(prevSec) && prevSpb > 0;
-            if (prev != null) t.Add(known ? new FakeTile { X = prev[0], Y = prev[1], Beat = prevSec, Speed = 1 / prevSpb }
-                                          : new FakeTile { X = prev[0], Y = prev[1], Beat = sec - spb, Speed = 1 / spb });
+            if (prev != null) t.Add(new FakeTile { X = prev[0], Y = prev[1], Beat = sec - spb, Speed = 1 / spb });
             int me = t.Count;
             t.Add(new FakeTile { Beat = sec, Speed = 1 / spb });
             if (next != null) t.Add(new FakeTile { X = next[0] - spot[0], Y = next[1] - spot[1], Beat = nextSec, Speed = 1 / spb });
             var anim = new TileAnim[t.Count];
             for (int i = 0; i < anim.Length; i++) anim[i] = a;
-            var all = AnimMoves(t.ToArray(), anim, 0, 60, 60, 1, seed);
-            var list = all.FindAll(x => x.Tile == me);
-            // Ahead counts the tile's own beats, so a slow tile would pop in long before the track
-            // around it: it comes no earlier than the tile before it.
-            double floor = double.NegativeInfinity;
-            if (known) foreach (var x in all) if (x.Tile == 0 && x.Appear) floor = Math.Max(floor, x.Offset);
+            var list = AnimMoves(t.ToArray(), anim, 0, 60, 60, 1, seed).FindAll(x => x.Tile == me);
             foreach (var x in list)
             {
-                if (x.Appear && x.Offset < floor) x.Offset = floor;
                 x.Offset /= 180;
                 if (x.Pos != null && !x.Start && !x.Appear) { x.Pos[0] += spot[0]; x.Pos[1] += spot[1]; }
             }

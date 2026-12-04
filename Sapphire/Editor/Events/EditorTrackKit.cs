@@ -429,8 +429,7 @@ namespace Sapphire
                 double[] prev = h > 0 ? MultitrackInsertWriter.V(((Vector2)floors[h - 1].transform.position - at) / ts) : null;
                 double[] next = MultitrackInsertWriter.V(((Vector2)floors[l + 1].transform.position - at) / ts);
                 foreach (var a in MultitrackLayout.StandInMoves(MultitrackBake.MainAnim(ed, h), prev, next, new double[] { 0, 0 },
-                             main[h].Sec, main[l + 1].Sec, main[h].Spb, h + 1,
-                             h > 0 ? main[h - 1].Sec : double.NaN, h > 0 ? main[h - 1].Spb : 0))
+                             main[h].Sec, main[l + 1].Sec, main[h].Spb, h + 1))
                     ed.events.Add(MultitrackInsertWriter.Animate(id, a, secs, main, same));
                 ed.AddDecoration(d, -1);
             }

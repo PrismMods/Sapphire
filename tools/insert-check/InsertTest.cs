@@ -182,6 +182,13 @@ static class T {
     MultitrackInsert.DropEndOnMain(eh, main);
     Check(eh.Count == 2, "end between main hits kept, got " + string.Join(",", eh));
 
+    // Hidden floors: one carried clear ColorTrack for 3+, the colour back after the run.
+    int cb;
+    Check(MultitrackInsert.ClearRun(10, 4, false, 14, out cb) == 4 && cb == 14, "split of 4: colour back on the next main tile");
+    Check(MultitrackInsert.ClearRun(10, 4, true, 14, out cb) == 3 && cb == 13, "chord of 4: its last piece (the main hit) shows, colour back there");
+    Check(MultitrackInsert.ClearRun(10, 5, false, -1, out cb) == 5 && cb == -1, "track ends with the run: nothing to restore");
+    Check(MultitrackInsert.ClearRun(10, 2, false, 12, out cb) == 2 && cb == -1, "two floors: just-this-tile each, no restore");
+
     Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
     Environment.Exit(fails == 0 ? 0 : 1);
   }

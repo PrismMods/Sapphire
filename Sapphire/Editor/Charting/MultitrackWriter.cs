@@ -447,8 +447,11 @@ namespace Sapphire
                     s["eventTag"] = m.Tag;
                     Add(ed, s);
                 }
+            // A lead may start before the host floor, back to the song's start (angleOffset may go negative).
+            double songStart = 0;
+            try { songStart = -180 * ADOBase.lm.listFloors[host].entryTime * hostBpm / 60; } catch { }
             if (anims != null)
-                foreach (var a in MultitrackLayout.AnimMoves(t, anims, m.StartBeat, hostBpm, m.Bpm, m.Size, m.Id))
+                foreach (var a in MultitrackLayout.AnimMoves(t, anims, m.StartBeat, hostBpm, m.Bpm, m.Size, m.Id, songStart))
                 {
                     var kv = new List<object>();
                     if (a.Opacity.HasValue) { kv.Add("opacity"); kv.Add((float)(a.Opacity.Value * m.Opacity)); }
