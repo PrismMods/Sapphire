@@ -657,10 +657,10 @@ With the tool on, click the selected tile again to CAPTURE its events. Right-cli
 Overlays every MoveCamera keyframe: cyan dots (orange = player-relative) joined by dotted lines.
 
 <b>How to use</b>
-Click a dot for its details card and the framed-area box. ▶ on the card previews that move with its real duration and ease.
+Click a dot for its details card and the framed-area box. ▶ on the card plays that move on the editor's real camera, as play shows it: from the view play has just before it, with its real duration and ease. ■, Esc or a click on the level stops it; the camera then goes back to where it was.
 
 <b>Submenu</b>
-▶ Play all — run the whole sequence. ▶ Sel — from the selected keyframe. Gaps — wait out the real beat gaps between events.
+▶ Play all — the whole sequence on the real camera. ▶ Selected — from the selected keyframe. Play Gaps — wait out the real beat gaps between events. Audio — play the song alongside (on by default).
 
 <b>Keys</b>
 9 — toggle (no tile selected).");
@@ -795,7 +795,7 @@ Each edit touches only this track's own decorations — never the level's others
 
             Add(d, "SapphireCameraCard", "Camera keyframe card",
 @"<b>What it does</b>
-Details for the selected camera keyframe: floor, relativeTo, offset, zoom, rotation, duration, ease. ▶ previews the move on the overlay box.");
+Details for the selected camera keyframe: floor, relativeTo, offset, zoom, rotation, duration, ease. ▶ plays the move on the real camera; ■ stops it.");
 
             Add(d, "SapphireEasePicker", "Ease picker",
 @"<b>What it does</b>
@@ -883,10 +883,13 @@ Type a value to set AND enable that property; CLEAR a field to disable it (the p
 
             Add(d, "CameraMenu", "Camera playback",
 @"<b>What it does</b>
-Plays the camera keyframe sequence on the overlay.
+Plays the camera keyframe sequence on the editor's real camera with the game's own camera code: position, rotation, zoom, ease and relativeTo as in play. The path overlay hides while it plays. When it ends, or on ■, Esc, a click on the level or Play, the camera goes back to where it was.
 
 <b>Buttons</b>
-▶ Play all — from the first keyframe. ▶ Sel — from the selected one. Gaps — hold each keyframe until the next event's real song time (cutting long tweens short, like the game would).");
+▶ Play all — from the first keyframe. ▶ Selected — from the selected one. Play Gaps — start each keyframe at its real song time (a later one cuts a long tween short, like the game would); off, they play back to back. Audio — play the song alongside, from where the preview starts (on by default); it puts the keyframes on song time, as Play Gaps does.
+
+<b>Note</b>
+The editor has no moving ball, so a player-relative camera follows the tile the song has reached (with Play Gaps) or the keyframe's own tile.");
 
             Add(d, "GraphBtn", "GRAPH button",
 @"<b>What it does</b>

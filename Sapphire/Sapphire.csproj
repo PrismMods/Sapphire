@@ -173,6 +173,7 @@
         <Compile Include="Editor\Chrome\EditorPicks.cs" />
         <Compile Include="Editor\Events\EditorCopyPanel.cs" />
         <Compile Include="Editor\Timeline\EditorCameraPath.cs" />
+        <Compile Include="Editor\Timeline\EditorCameraPreview.cs" />
         <Compile Include="Editor\Chrome\EditorMasterSwitch.cs" />
         <Compile Include="Editor\Level\EditorGameSettings.cs" />
         <Compile Include="Editor\Chrome\EditorVfxPreview.cs" />

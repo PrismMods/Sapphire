@@ -115,6 +115,13 @@ namespace Sapphire
             private static void Postfix() { try { Tweaks.TickControlsTip(); } catch { } }
         }
 
+        // A camera-path preview hands the editor camera back before play sets the camera up.
+        [HarmonyPatch(typeof(scnEditor), "Play")]
+        private static class CameraPreviewPlayPatch
+        {
+            private static void Prefix() { try { EditorCameraPreview.Stop(); } catch { } }
+        }
+
         /* The editor's info splash (scnEditor.notificationText — "Level saved", tool feedback,
            etc.) SLIDES in from off-screen (DOAnchorPosX) near the top, where Sapphire's file
            menu bar now covers it. While the suite is active, re-home it to screen centre and

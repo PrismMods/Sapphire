@@ -656,21 +656,22 @@ namespace Sapphire
 
         // Camera submenu: sits beside the toolbar (the pseudo submenu owns the space below it).
         // ▶ Play all runs the whole keyframe sequence; "Gaps" makes it wait out the real beat
-        // gaps between events (time-accurate) instead of playing back-to-back.
-        private static RoundedRectGraphic _cameraGapsBg;
+        // gaps between events (time-accurate) instead of playing back-to-back; "Audio" plays the
+        // song alongside (on by default; it implies Gaps).
+        private static RoundedRectGraphic _cameraGapsBg, _cameraAudioBg;
 
         private static void ShowCameraMenu()
         {
             _cameraMenuWant = true;
             if (_cameraMenuGo != null) { _cameraMenuGo.SetActive(true); SyncCameraGaps(); return; }
-            const float pad = 7f, bh = 34f, gap = 5f, playW = 96f, selW = 92f, gapsW = 100f;
+            const float pad = 7f, bh = 34f, gap = 5f, playW = 96f, selW = 92f, gapsW = 100f, audioW = 72f;
             _cameraMenuGo = new GameObject("CameraMenu", typeof(RectTransform));
             _cameraMenuGo.transform.SetParent(_canvasGo.transform, false);
             var r = (RectTransform)_cameraMenuGo.transform;
             r.anchorMin = r.anchorMax = new Vector2(0.5f, 1f);
             r.pivot = new Vector2(0.5f, 1f);
             r.anchoredPosition = new Vector2(0f, -64f); // below the bar, like the other submenus
-            r.sizeDelta = new Vector2(pad * 2f + playW + gap + selW + gap + gapsW, bh + pad * 2f);
+            r.sizeDelta = new Vector2(pad * 2f + playW + gap + selW + gap + gapsW + gap + audioW, bh + pad * 2f);
             var bg = _cameraMenuGo.AddComponent<RoundedRectGraphic>();
             bg.Radius = 12f;
             bg.color = new Color(0.07f, 0.07f, 0.09f, 0.9f);
@@ -683,6 +684,8 @@ namespace Sapphire
                 EditorCameraPath.PlayAllFromSelection);
             _cameraGapsBg = MakeCameraMenuBtn("Gaps", Loc.T("Play Gaps"), pad + playW + gap + selW + gap, gapsW, bh,
                 () => { EditorCameraPath.UseGaps = !EditorCameraPath.UseGaps; SyncCameraGaps(); });
+            _cameraAudioBg = MakeCameraMenuBtn("Audio", Loc.T("Audio"), pad + playW + gap + selW + gap + gapsW + gap, audioW, bh,
+                () => { EditorCameraPath.UseAudio = !EditorCameraPath.UseAudio; SyncCameraGaps(); });
             SyncCameraGaps();
         }
 
@@ -715,10 +718,10 @@ namespace Sapphire
 
         private static void SyncCameraGaps()
         {
-            if (_cameraGapsBg == null) return;
-            _cameraGapsBg.color = EditorCameraPath.UseGaps
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.06f);
+            var on = new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f);
+            var off = new Color(1f, 1f, 1f, 0.06f);
+            if (_cameraGapsBg != null) _cameraGapsBg.color = EditorCameraPath.UseGaps ? on : off;
+            if (_cameraAudioBg != null) _cameraAudioBg.color = EditorCameraPath.UseAudio ? on : off;
         }
 
         // ── quick-chart mode toggle (a mode, not a click-tool: gates EditorQuickChart + hides

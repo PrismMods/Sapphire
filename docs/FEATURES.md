@@ -27,7 +27,7 @@ An Adobe-style toolbar replaces the event palette. Digit keys
 | **Circular path** | Build arcs / circles / stars as midspin sequences. |
 | **Free angle** | Free-rotate a tile by dragging (hold **Left-Alt** or arm the tool; an Alt-click *on* a tile picks it instead); right-click stays free for the tile menu. |
 | **Pseudo (동타)** | Turn a tile into a beat-neutral pseudo (single-click or multi-select batch), with midspin/twirl constructions and retune. One-row menu: mode (Flip direction / Keep direction / Insert / Midspin), side (▲ Upwards / ▼ Downwards), Keys, Angle (one number or a per-tap list, ▾ presets). The other side adds a Twirl on the tile and, unless the mode flips direction, one back on the tile after the pseudo, so later tiles keep their spin and timing; a tile that turns keeps its own side. A Twirl that lands on a SetSpeed of ×1.5 or more (either way) gets a warning. |
-| **Camera path** | On-screen FreeCamera path overlay: click-inspect keyframes, ▶ preview, play-all with beat gaps. |
+| **Camera path** | On-screen FreeCamera path overlay: click-inspect keyframes; ▶ preview and play-all (with beat gaps) move the editor's real camera through the moves with the game's own camera code, with the song playing alongside (**Audio**, on by default), then put it back. |
 | **Zip** | Replace a tile with a zip: 360° total split evenly across N keys (min 4) |
 | **VFX preview** | VFX only mode — hides all UI (including the game's) to preview visuals; persists into play mode, ESC to exit. |
 | **Inspector** | Eyedropper: left-click captures a tile's events, right-click pastes onto tiles. The copy panel also works as a paste filter. |

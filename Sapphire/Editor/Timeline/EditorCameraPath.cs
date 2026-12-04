@@ -17,9 +17,9 @@ namespace Sapphire
        CLICK a keyframe dot to inspect it: a details card (floor, relativeTo, offset, zoom,
        rotation, duration, ease) plus a dotted box showing the area the camera frames there —
        half-height = scrCamera.DefaultCameraOrthoSize(5) × zoom/100, width by screen aspect,
-       rotated by the cumulative camera rotation. The card's ▶ previews the move: the box
-       animates from the previous keyframe's pos/zoom/rot to this one over the event's duration
-       (beats → seconds at the tile's BPM) with its DOTween ease. */
+       rotated by the cumulative camera rotation. The card's ▶ (and the toolbar's Play all) play
+       the moves on the editor's real camera through the game's own effect code
+       (EditorCameraPreview); the overlay hides meanwhile and the camera goes back afterwards. */
     internal static class EditorCameraPath
     {
         private struct Key
@@ -33,6 +33,7 @@ namespace Sapphire
             public float rot;      // cumulative, deg
             public float duration; // beats
             public DG.Tweening.Ease ease;
+            public ADOFAI.LevelEvent ev;
         }
 
         private static bool _on;
@@ -47,14 +48,9 @@ namespace Sapphire
         private static int _sig;
         private static int _cooldown;
 
-        // preview animation state
-        private static bool _playing;
-        private static bool _seq;               // playing the whole sequence key-by-key
-        internal static bool UseGaps;           // sequence waits out the real beat gaps between events
-        private static float[] _gaps = new float[0]; // key i start → key i+1 start, seconds
-        private static float _playT0, _playDur;
-        private static Vector2 _fromPos; private static float _fromZoom, _fromRot;
-        private static GameObject _playBtnGo;   // hidden for duration-0 events
+        internal static bool UseGaps;           // Play all waits out the real beat gaps between events
+        internal static bool UseAudio = true;   // previews play the song alongside
+        private static TMPro.TextMeshProUGUI _playGlyph;   // ▶, or ■ while a preview plays
 
         // details card (screen-space, follows the selected dot)
         private static GameObject _uiCanvasGo;
@@ -79,10 +75,13 @@ namespace Sapphire
             if (ed == null || ed.playMode || !MainClass.EditorSuiteOn) { Hide(); Deselect(); return; }
 
             HandleClick(ed);
+            EditorCameraPreview.Tick();
+            bool playing = EditorCameraPreview.Playing;
+            if (_rootGo != null && _rootGo.activeSelf == playing) _rootGo.SetActive(!playing); // the real view is the preview
+            if (playing) FollowPlaying();
+            if (_playGlyph != null) { string g = playing ? "■" : "▶"; if (_playGlyph.text != g) _playGlyph.text = g; }
             FollowCard(ed);
-            if (_playing) TickPreview();
-            if (_seq) TickSequence();
-            if (_playing || _seq) return; // don't rebuild (and kill the box) mid-animation
+            if (playing) return; // no rebuild mid-preview
 
             if (--_cooldown > 0 && _rootGo != null) return;
             _cooldown = 10;
@@ -118,10 +117,11 @@ namespace Sapphire
         internal static void Dispose()
         {
             _on = false;
+            EditorCameraPreview.Stop();
             Hide();
             if (_uiCanvasGo != null) UnityEngine.Object.Destroy(_uiCanvasGo);
             _uiCanvasGo = null; _uiCanvasRect = null; _cardGo = null; _cardText = null;
-            _playBtnGo = null; _dotSprite = null; _sel = -1; _playing = false; _seq = false;
+            _playGlyph = null; _dotSprite = null; _sel = -1;
         }
 
         private static void Hide()
@@ -129,78 +129,49 @@ namespace Sapphire
             // Destroying the root takes the pooled dots with it — drop the stale references.
             if (_rootGo != null) UnityEngine.Object.Destroy(_rootGo);
             _dotPool.Clear(); _dotUsed = 0;
-            _rootGo = null; _selGo = null; _playing = false;
+            _rootGo = null; _selGo = null;
         }
 
         private static void Deselect()
         {
-            _sel = -1; _playing = false; _seq = false;
+            _sel = -1;
+            EditorCameraPreview.Stop();
             if (_selGo != null) { UnityEngine.Object.Destroy(_selGo); _selGo = null; }
             if (_cardGo != null) _cardGo.SetActive(false);
         }
 
-        // ── sequence playback (toolbar "Play all") ──────────────────────────
-        internal static void PlayAll() { PlayAllFrom(false); }
-        internal static void PlayAllFromSelection() { PlayAllFrom(true); }
+        // ── playback on the real camera (card ▶, toolbar Play all) ──────────
+        internal static void PlayAll() { if (_on) EditorCameraPreview.Play(null, true, UseGaps, UseAudio); }
 
-        private static void PlayAllFrom(bool fromSelection)
+        internal static void PlayAllFromSelection()
         {
-            if (!_on || _keys.Count == 0) return;
-            int start = fromSelection && _sel >= 0 && _sel < _keys.Count ? _sel : 0;
-
-            // Beat gaps: real seconds between event floors, straight from the game
-            // (CalculateFloorEntryTimes fills scrFloor.entryTime with full speed/pause semantics).
-            _gaps = new float[_keys.Count];
-            if (UseGaps)
-            {
-                try
-                {
-                    if (ADOBase.lm != null) ADOBase.lm.CalculateFloorEntryTimes();
-                    var fl = scnEditor.instance.floors;
-                    for (int i = 0; i + 1 < _keys.Count; i++)
-                    {
-                        int a = _keys[i].floor, b = _keys[i + 1].floor;
-                        if (fl != null && a >= 0 && a < fl.Count && b >= 0 && b < fl.Count
-                            && fl[a] != null && fl[b] != null)
-                            _gaps[i] = Mathf.Max(0.05f, (float)(fl[b].entryTime - fl[a].entryTime));
-                    }
-                }
-                catch { }
-            }
-
-            _seq = true;
-            _sel = start;
-            ShowSelection();
-            StartPreview();
+            if (_on) EditorCameraPreview.Play(_sel >= 0 && _sel < _keys.Count ? _keys[_sel].ev : null, true, UseGaps, UseAudio);
         }
 
-        // With gaps ON a key holds until the next event's real start time (cutting a still-running
-        // tween short, like a later MoveCamera would); OFF plays back-to-back.
-        private static void TickSequence()
+        // ▶ plays the selected keyframe from the view play has just before it; ■ stops.
+        private static void TogglePreview()
         {
-            bool last = _sel + 1 >= _keys.Count;
-            bool advance;
-            if (!last && UseGaps && _sel >= 0 && _sel < _gaps.Length && _gaps[_sel] > 0f)
-                advance = Time.unscaledTime - _playT0 >= _gaps[_sel];
-            else
-                advance = !_playing;
-            if (advance) AdvanceSequence();
+            if (EditorCameraPreview.Playing) { EditorCameraPreview.Stop(); return; }
+            if (_sel >= 0 && _sel < _keys.Count) EditorCameraPreview.Play(_keys[_sel].ev, false, false, UseAudio);
         }
 
-        private static void AdvanceSequence()
+        // The card follows the keyframe the preview is on.
+        private static void FollowPlaying()
         {
-            if (_sel + 1 >= _keys.Count) { if (!_playing) _seq = false; return; }
-            _sel++;
-            _playing = false;
-            ShowSelection();
-            StartPreview();
+            var cur = EditorCameraPreview.Current;
+            if (cur == null || (_sel >= 0 && _sel < _keys.Count && _keys[_sel].ev == cur)) return;
+            int i = _keys.FindIndex(k => k.ev == cur);
+            if (i >= 0) { _sel = i; ShowSelection(); }
         }
 
         // ── interaction ─────────────────────────────────────────────────────
         private static void HandleClick(scnEditor ed)
         {
-            if (!Input.GetMouseButtonDown(0) || _keys.Count == 0) return;
+            if (!Input.GetMouseButtonDown(0)) return;
             try { if (EditorToolbar.PointerOverSapphireUI()) return; } catch { }
+            // A click on the level ends a preview; it picks nothing (the dots are hidden meanwhile).
+            if (EditorCameraPreview.Playing) { EditorCameraPreview.Stop(); return; }
+            if (_keys.Count == 0) return;
             Camera cam = EdCam(ed);
             if (cam == null) return;
             Vector2 w = cam.ScreenToWorldPoint(Input.mousePosition);
@@ -212,7 +183,6 @@ namespace Sapphire
             }
             if (best < 0) { Deselect(); return; }
             _sel = best;
-            _playing = false; _seq = false;
             ShowSelection();
         }
 
@@ -229,7 +199,7 @@ namespace Sapphire
             if (_sel < 0 || _sel >= _keys.Count || _rootGo == null) return;
             var k = _keys[_sel];
 
-            // Viewport box, built in LOCAL space so the preview can move/rotate/scale the parent.
+            // Viewport box: the area the camera frames at this keyframe (edges in local space).
             _selGo = new GameObject("Viewport");
             _selGo.transform.SetParent(_rootGo.transform, false);
             float halfH = 5f * Mathf.Max(1f, k.zoom) / 100f; // scrCamera.DefaultCameraOrthoSize
@@ -242,10 +212,8 @@ namespace Sapphire
             _selGo.transform.position = new Vector3(k.pos.x, k.pos.y, 0f);
             _selGo.transform.rotation = Quaternion.Euler(0f, 0f, k.rot);
 
-            // details card (no ▶ for instant, duration-0 moves)
             EnsureCard();
             _cardGo.SetActive(true);
-            if (_playBtnGo != null) _playBtnGo.SetActive(k.duration > 0.001f);
             _cardText.text =
                 "MoveCamera · floor " + k.floor + "\n"
                 + RelName(k.rel) + "  offset (" + k.off.x.ToString("0.##") + ", " + k.off.y.ToString("0.##") + ")\n"
@@ -264,61 +232,6 @@ namespace Sapphire
                 case 4: return "Last position (no rot)";
                 default: return "relativeTo " + rel;
             }
-        }
-
-        // ── preview animation ───────────────────────────────────────────────
-        private static void StartPreview()
-        {
-            if (_sel < 0 || _sel >= _keys.Count || _selGo == null) return;
-            var to = _keys[_sel];
-            if (_sel > 0)
-            {
-                var p = _keys[_sel - 1];
-                _fromPos = p.pos; _fromZoom = p.zoom; _fromRot = p.rot;
-            }
-            else
-            {
-                // before the first event: the camera sits on the start with default zoom/rot
-                scnEditor ed = null; try { ed = scnEditor.instance; } catch { }
-                _fromPos = ed != null ? FloorPos(ed, 0) : to.pos;
-                _fromZoom = 100f; _fromRot = 0f;
-            }
-
-            // duration is in beats → seconds at the event tile's bpm (level bpm × tile speed)
-            float bpm = 100f;
-            try
-            {
-                var ld = scnGame.instance != null ? scnGame.instance.levelData : null;
-                if (ld != null && ld.bpm > 1f) bpm = ld.bpm;
-                var fl = scnEditor.instance.floors;
-                if (fl != null && to.floor >= 0 && to.floor < fl.Count && fl[to.floor] != null
-                    && fl[to.floor].speed > 0.01f) bpm *= fl[to.floor].speed;
-            }
-            catch { }
-            _playDur = Mathf.Max(0.05f, to.duration * 60f / bpm);
-            _playT0 = Time.unscaledTime;
-            _playing = true;
-        }
-
-        private static void TickPreview()
-        {
-            if (_selGo == null || _sel < 0 || _sel >= _keys.Count) { _playing = false; return; }
-            var to = _keys[_sel];
-            float t = Time.unscaledTime - _playT0;
-            float e;
-            if (t >= _playDur) { e = 1f; _playing = false; }
-            else
-            {
-                try { e = DG.Tweening.Core.Easing.EaseManager.Evaluate(to.ease, null, t, _playDur, 1.70158f, 0f); }
-                catch { e = t / _playDur; }
-            }
-            // LerpUnclamped so Back/Elastic eases overshoot like the game
-            Vector2 pos = _fromPos + (to.pos - _fromPos) * e;
-            float rot = _fromRot + (to.rot - _fromRot) * e;
-            float zoom = Mathf.Max(1f, _fromZoom + (to.zoom - _fromZoom) * e);
-            _selGo.transform.position = new Vector3(pos.x, pos.y, 0f);
-            _selGo.transform.rotation = Quaternion.Euler(0f, 0f, rot);
-            _selGo.transform.localScale = Vector3.one * (zoom / Mathf.Max(1f, to.zoom));
         }
 
         // keep the card pinned next to the selected dot on screen
@@ -393,10 +306,9 @@ namespace Sapphire
             var gr = (RectTransform)glyphGo.transform;
             gr.anchorMin = Vector2.zero; gr.anchorMax = Vector2.one;
             gr.offsetMin = Vector2.zero; gr.offsetMax = Vector2.zero;
-            var glyph = UIBuilder.Tmp(glyphGo, "▶", 13f, TextAnchor.MiddleCenter, Theme.Text);
-            glyph.raycastTarget = false;
-            UI.ClickHandler.Attach(btnGo, StartPreview);
-            _playBtnGo = btnGo;
+            _playGlyph = UIBuilder.Tmp(glyphGo, "▶", 13f, TextAnchor.MiddleCenter, Theme.Text);
+            _playGlyph.raycastTarget = false;
+            UI.ClickHandler.Attach(btnGo, TogglePreview);
         }
 
         // ── path math ───────────────────────────────────────────────────────
@@ -456,7 +368,7 @@ namespace Sapphire
                 _keys.Add(new Key
                 {
                     pos = p, player = isPlayer, floor = e.floor, rel = rel, off = off,
-                    zoom = zoom, rot = rot, duration = dur, ease = ease
+                    zoom = zoom, rot = rot, duration = dur, ease = ease, ev = e
                 });
             }
         }
@@ -494,10 +406,9 @@ namespace Sapphire
            rebuilt on selection change, not on pan. */
         private static void Rebuild(Rect view)
         {
-            // Preserve Hide()'s side effects for callers (selection box drops, playback stops)
-            // without tearing down the dot objects.
+            // Preserve Hide()'s side effect for callers (the selection box drops) without tearing
+            // down the dot objects.
             if (_selGo != null) { UnityEngine.Object.Destroy(_selGo); _selGo = null; }
-            _playing = false;
             if (_rootGo == null) _rootGo = new GameObject("SapphireCameraPath");
             _dotUsed = 0;
 
