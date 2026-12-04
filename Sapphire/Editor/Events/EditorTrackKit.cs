@@ -395,6 +395,9 @@ namespace Sapphire
             }
         }
 
+        // A hidden midspin's stand-in (the decoration menu's folder).
+        internal static bool Owns(string tag) => MultitrackLayout.HasToken(tag, DressTag);
+
         private static int Twirls(scnEditor ed, int floor)
         {
             int n = 0;

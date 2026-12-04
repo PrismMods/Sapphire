@@ -94,17 +94,23 @@ namespace Sapphire
             long h = 17;
             h = h * 31 + (_decoGrid ? 1 : 0);
             h = h * 31 + _search.GetHashCode();
-            h = h * 31 + _decoSel;
             try
             {
                 var decos = DecoList(ed);
                 h = h * 31 + (decos != null ? decos.Count : 0);
                 foreach (var t in _decoExpanded) h = h * 31 + t.GetHashCode();
                 if (decos != null) for (int i = 0; i < decos.Count; i++) h = h * 31 + DecoTag(decos[i]).GetHashCode();
-                if (_decoSel >= 0 && decos != null && _decoSel < decos.Count)
+                // the game's selection is the browser's, so a scene click shows here too
+                var sel = ed.selectedDecorations;
+                if (sel != null)
                 {
-                    var dd = EditorEvents.EventData(decos[_decoSel]);
-                    if (dd != null) foreach (var kv in dd) h = h * 31 + (kv.Value != null ? kv.Value.GetHashCode() : 0);
+                    h = h * 31 + sel.Count;
+                    foreach (var e in sel) h = h * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(e);
+                    if (sel.Count == 1 && sel[0] != null)
+                    {
+                        var dd = EditorEvents.EventData(sel[0]);
+                        if (dd != null) foreach (var kv in dd) h = h * 31 + (kv.Value != null ? kv.Value.GetHashCode() : 0);
+                    }
                 }
             }
             catch { }
@@ -154,8 +160,17 @@ namespace Sapphire
         }
 
         // ── decoration browser (Sapphire-native; replaces the game's deco panel) ──
-        private static int _decoSel = -1;   // index into ed.decorations, -1 = none
+        // The selection IS the game's selectedDecorations (what Delete, Duplicate, Bulk edit and
+        // the gizmos act on); _sel is its copy as of the last render, for highlighting.
+        private static readonly System.Collections.Generic.HashSet<ADOFAI.LevelEvent> _sel =
+            new System.Collections.Generic.HashSet<ADOFAI.LevelEvent>();
+        // Finder-style rows in screen order, each a decoration or a folder header standing for all
+        // it holds, for Shift ranges; _anchor is the key of the last row clicked without Shift.
+        private struct VisRow { public object Key; public ADOFAI.LevelEvent[] Members; }
+        private static readonly System.Collections.Generic.List<VisRow> _vis = new System.Collections.Generic.List<VisRow>();
+        private static object _anchor;
         private static bool _decoGrid;       // false = grouped list, true = thumbnail grid
+        private static bool _byTag = true;   // false: plain decorations in level order (Sapphire's folders stay)
         // Folders are COLLAPSED by default — track the ones the user has expanded.
         private static readonly System.Collections.Generic.HashSet<string> _decoExpanded =
             new System.Collections.Generic.HashSet<string>();
@@ -184,7 +199,8 @@ namespace Sapphire
         // selected" never has two answers.
         internal static void ClearDecoSelection()
         {
-            _decoSel = -1;
+            _sel.Clear();
+            _anchor = null;
             _sig = 0;
         }
 
@@ -264,33 +280,65 @@ namespace Sapphire
             return DecoType(evt) + "  " + name + (tile.HasValue ? "   · T" + tile.Value : "");
         }
 
-        // Select by LevelEvent, never by index: the int overload indexes
-        // scrDecorationManager.allDecorations, which is a DIFFERENT list from
-        // levelData.decorations (our _decoSel space) and drifts whenever a deco fails to
-        // instantiate — an off-by-N there means acting on the wrong decoration.
-        private static void SelectDecoEvent(scnEditor ed, ADOFAI.LevelEvent evt)
+        // Finder rules: a click selects the row (a folder row = everything in it), Cmd/Ctrl+click
+        // adds or removes it, Shift+click selects every row from the last clicked one to this.
+        private static void ClickRow(scnEditor ed, int vi)
         {
-            ed.SelectDecoration(evt, false, false, false, false); // no camera jump, no game panel
+            if (vi < 0 || vi >= _vis.Count) return;
+            var row = _vis[vi];
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            bool add = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                    || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand);
+            int a = -1;
+            if (shift && _anchor != null)
+                for (int k = 0; k < _vis.Count; k++) if (Equals(_vis[k].Key, _anchor)) { a = k; break; }
+            if (a >= 0)
+            {
+                _sel.Clear();
+                for (int k = Mathf.Min(a, vi); k <= Mathf.Max(a, vi); k++)
+                    foreach (var e in _vis[k].Members) _sel.Add(e);
+            }
+            else if (add)
+            {
+                bool all = true;
+                foreach (var e in row.Members) if (!_sel.Contains(e)) { all = false; break; }
+                foreach (var e in row.Members) { if (all) _sel.Remove(e); else _sel.Add(e); }
+                _anchor = row.Key;
+            }
+            else
+            {
+                _sel.Clear();
+                foreach (var e in row.Members) _sel.Add(e);
+                _anchor = row.Key;
+            }
+            ApplySelection(ed, true);
         }
 
-        private static void SelectDeco(scnEditor ed, int i)
+        private static void SelectOnly(scnEditor ed, ADOFAI.LevelEvent evt)
         {
-            _decoSel = (_decoSel == i) ? -1 : i;
+            _sel.Clear(); _sel.Add(evt); _anchor = evt;
+            ApplySelection(ed, true);
+        }
+
+        // Makes the game's selection exactly _sel, one SelectDecoration each like its own paste
+        // and range select. One decoration also opens the inspector; more (or none) close it.
+        // By LevelEvent, never by index: the int overload indexes scrDecorationManager.allDecorations,
+        // a DIFFERENT list from levelData.decorations that drifts whenever a deco fails to
+        // instantiate. No camera jump, no game panel.
+        private static void ApplySelection(scnEditor ed, bool inspector)
+        {
             try
             {
-                var decos = DecoList(ed);
-                if (_decoSel >= 0 && decos != null && _decoSel < decos.Count) SelectDecoEvent(ed, decos[_decoSel]);
-                else ed.DeselectAllDecorations();
+                ed.DeselectAllDecorations();   // a held Ctrl would otherwise toggle the first one off
+                bool first = true;
+                foreach (var e in _sel) { ed.SelectDecoration(e, false, false, !first, false); first = false; }
             }
-            catch { }
-            try
+            catch (Exception ex) { SapphireLog.Log("Deco select failed: " + ex.Message); }
+            if (inspector)
             {
-                var decos2 = DecoList(ed);
-                if (_decoSel >= 0 && decos2 != null && _decoSel < decos2.Count)
-                    EditorDecoInspector.Show(decos2[_decoSel]);
+                if (_sel.Count == 1) { foreach (var e in _sel) EditorDecoInspector.Show(e); }
                 else EditorDecoInspector.Close();
             }
-            catch { }
             _sig = 0;
         }
 
@@ -300,41 +348,27 @@ namespace Sapphire
             {
                 var dec = ed.AddDecoration(type);   // append at end, returns the new event
                 ed.UpdateDecorationObjects();
-                var decos = DecoList(ed);
-                _decoSel = decos != null && dec != null ? decos.IndexOf(dec) : -1;
                 // A fresh deco is untagged and tag folders start COLLAPSED — without this the
                 // new item (and its inspector) is invisible and the add looks like a no-op.
-                if (dec != null) ExpandFor(dec);
-                // Keep the game's selectedDecorations in sync so Delete/gizmos act on this one.
-                // Same guard for both: an IndexOf miss must leave the browser and the inspector
-                // agreeing on "unselected", not just one of them.
-                if (_decoSel >= 0) { SelectDecoEvent(ed, dec); EditorDecoInspector.Show(dec); }
+                if (dec != null) { ExpandFor(dec); SelectOnly(ed, dec); }
             }
             catch (Exception ex) { SapphireLog.Log("Deco add failed: " + ex.Message); }
             _sig = 0;
         }
 
-        // DuplicateDecorations() -> MultiCopyDecorations() + PasteDecorations(true), which ends
-        // with the GAME's selectedDecorations pointing at the copies while _decoSel/inspector
-        // still point at the original. Resync to the copy (last of the game's selection) the
-        // same way AddDeco resyncs a freshly-added row — same guard shape, leave selection alone
-        // on any miss rather than guessing.
+        // DuplicateDecorations() -> MultiCopyDecorations() + PasteDecorations(true): it copies what
+        // the game has selected and ends with the copies selected, so re-assert ours first and
+        // read the copies back after. One copy also gets its folder opened and the inspector.
         private static void DuplicateDeco(scnEditor ed)
         {
+            if (_sel.Count == 0) return;
             try
             {
+                ApplySelection(ed, false);
                 ed.DuplicateDecorations();
-                var sel = ed.selectedDecorations;
-                if (sel == null || sel.Count == 0) { _sig = 0; return; }
-                var copy = sel[sel.Count - 1];
-                var decos = DecoList(ed);
-                int idx = decos != null && copy != null ? decos.IndexOf(copy) : -1;
-                if (idx >= 0)
-                {
-                    _decoSel = idx;
-                    ExpandFor(copy);
-                    EditorDecoInspector.Show(copy);
-                }
+                _sel.Clear();
+                foreach (var e in ed.selectedDecorations) if (e != null) _sel.Add(e);
+                if (_sel.Count == 1) foreach (var e in _sel) { _anchor = e; ExpandFor(e); EditorDecoInspector.Show(e); }
             }
             catch (Exception ex) { SapphireLog.Log("Deco duplicate failed: " + ex.Message); }
             _sig = 0;
@@ -342,18 +376,16 @@ namespace Sapphire
 
         private static void DeleteDeco(scnEditor ed)
         {
-            var decos = DecoList(ed);
-            if (decos == null || _decoSel < 0 || _decoSel >= decos.Count) return;
+            if (_sel.Count == 0) return;
             try
             {
-                // The game deletes whatever sits in selectedDecorations, so re-assert our row as
-                // THE selection first (ignoreDeselection:false clears the rest) — otherwise a
-                // stale viewport multi-selection would get taken out with it.
-                SelectDecoEvent(ed, decos[_decoSel]);
+                // The game deletes whatever sits in selectedDecorations: re-assert exactly the
+                // rows shown selected first, so nothing else goes with them.
+                ApplySelection(ed, false);
                 ed.DeleteMultiSelectionDecorations();   // same path the game's Delete keybind uses
             }
             catch (Exception ex) { SapphireLog.Log("Deco delete failed: " + ex.Message); }
-            _decoSel = -1;
+            _sel.Clear(); _anchor = null;
             EditorDecoInspector.Close();
             _sig = 0;
         }
@@ -361,8 +393,10 @@ namespace Sapphire
         private static float RenderDecoBrowser(scnEditor ed, float y)
         {
             var decos = DecoList(ed);
-            if (decos != null && _decoSel >= decos.Count) _decoSel = -1;
-            bool hasSel = _decoSel >= 0;
+            _sel.Clear();
+            try { foreach (var e in ed.selectedDecorations) if (e != null) _sel.Add(e); } catch { }
+            _vis.Clear();
+            bool hasSel = _sel.Count > 0;
 
             float w = _ctx.PanelW - Pad * 2f;
             float bw = (w - Gap * 2f) / 3f;
@@ -397,8 +431,11 @@ namespace Sapphire
             var delTxt = delBg.GetComponentInChildren<TMPro.TMP_Text>();
             if (delTxt != null) delTxt.color = hasSel ? Theme.DangerText : new Color(1f, 0.48f, 0.48f, 0.35f);
             y -= RowH + Gap;
-            EventRows.Cell(_content, _decoGrid ? Loc.T("View: Grid (thumbnails)") : Loc.T("View: List"), Pad, y, w, RowH,
+            float hw = (w - Gap) / 2f;
+            EventRows.Cell(_content, _decoGrid ? Loc.T("View: Grid (thumbnails)") : Loc.T("View: List"), Pad, y, hw, RowH,
                 () => { _decoGrid = !_decoGrid; _sig = 0; }, true);
+            EventRows.Cell(_content, _byTag ? Loc.T("Group by tags: on") : Loc.T("Group by tags: off"), Pad + hw + Gap, y, hw, RowH,
+                () => { _byTag = !_byTag; _sig = 0; }, true);
             y -= RowH + Gap * 2f;
 
             if (decos == null || decos.Count == 0)
@@ -406,10 +443,11 @@ namespace Sapphire
                 EventRows.Label(_content, Loc.T("(no decorations)"), Pad, y, w, RowH, Theme.TextMuted);
                 return y - RowH - Gap;
             }
-            if (_decoGrid) return RenderDecoGridBody(ed, decos, y);
 
             // group indices by tag, preserving first-seen order; a multitrack's many tile/planet
-            // tags go in one Multitracks folder, one group per track, instead of flooding the list
+            // tags go in one Multitracks folder, one group per track, instead of flooding the list,
+            // and the beat drops' marker and droppers in one Beat drops folder. With grouping by
+            // tag off, every other decoration is one headerless run in level order.
             var order = new System.Collections.Generic.List<string>();
             var groups = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<int>>();
             var mtOrder = new System.Collections.Generic.List<string>();
@@ -422,6 +460,9 @@ namespace Sapphire
                 var o = mt != null ? mtOrder : order;
                 var g = mt != null ? mtGroups : groups;
                 if (mt != null) { if (!groups.ContainsKey(MtFolder)) { groups[MtFolder] = null; order.Add(MtFolder); } tag = mt; }
+                else if (BeatDrops.Owns(tag)) tag = DropFolder;
+                else if (EditorTrackKit.Owns(tag)) tag = HideMidFolder;
+                else if (!_byTag) tag = FlatRun;
                 System.Collections.Generic.List<int> lst;
                 if (!g.TryGetValue(tag, out lst)) { lst = new System.Collections.Generic.List<int>(); g[tag] = lst; o.Add(tag); }
                 lst.Add(i);
@@ -431,22 +472,31 @@ namespace Sapphire
             {
                 if (tag == MtFolder)
                 {
-                    bool open = GroupHeader(Loc.T("Multitracks") + "   (" + mtOrder.Count + ")", MtFolder, 0f, w, ref y);
+                    var mtAll = new System.Collections.Generic.List<int>();
+                    foreach (var k in mtOrder) mtAll.AddRange(mtGroups[k]);
+                    bool open = GroupHeader(Loc.T("Multitracks") + "   (" + mtOrder.Count + ")", MtFolder, 0f, w, ref y, ed, decos, mtAll);
                     if (!open) continue;
                     foreach (var k in mtOrder)
-                        if (GroupHeader(k + "   (" + mtGroups[k].Count + ")", MtFolder + k, 10f, w, ref y))
-                            y = GroupRows(ed, decos, mtGroups[k], 20f, w, y);
+                        if (GroupHeader(k + "   (" + mtGroups[k].Count + ")", MtFolder + k, 10f, w, ref y, ed, decos, mtGroups[k]))
+                            y = Members(ed, decos, mtGroups[k], 20f, w, y);
                     continue;
                 }
                 var lst = groups[tag];
-                if (GroupHeader((tag.Length == 0 ? Loc.T("(untagged)") : tag) + "   (" + lst.Count + ")", tag, 0f, w, ref y))
-                    y = GroupRows(ed, decos, lst, 10f, w, y);
+                if (tag == FlatRun) { y = Members(ed, decos, lst, 0f, w, y); continue; }
+                if (tag == DropFolder || tag == HideMidFolder)
+                {
+                    if (GroupHeader(Loc.T(tag == DropFolder ? "Beat drops" : "Hidden midspins") + "   (" + lst.Count + ")", tag, 0f, w, ref y, ed, decos, lst))
+                        y = Members(ed, decos, lst, 10f, w, y);
+                    continue;
+                }
+                if (GroupHeader((tag.Length == 0 ? Loc.T("(untagged)") : tag) + "   (" + lst.Count + ")", tag, 0f, w, ref y, ed, decos, lst))
+                    y = Members(ed, decos, lst, 10f, w, y);
             }
             return y;
         }
 
         // \u0001 can't be typed into a tag, so the folder keys never clash with a real tag group.
-        private const string MtFolder = "\u0001multitracks";
+        private const string MtFolder = "\u0001multitracks", DropFolder = "\u0001beatdrops", HideMidFolder = "\u0001hidemid", FlatRun = "\u0001flat";
 
         private static string MultitrackGroup(ADOFAI.LevelEvent evt, string tag)
         {
@@ -458,18 +508,30 @@ namespace Sapphire
         private static void ExpandFor(ADOFAI.LevelEvent evt)
         {
             string tag = DecoTag(evt), mt = MultitrackGroup(evt, tag);
-            if (mt == null) { _decoExpanded.Add(tag); return; }
+            if (mt == null) { _decoExpanded.Add(BeatDrops.Owns(tag) ? DropFolder : EditorTrackKit.Owns(tag) ? HideMidFolder : tag); return; }
             _decoExpanded.Add(MtFolder); _decoExpanded.Add(MtFolder + mt);
         }
 
-        // Collapsed by default; returns whether it is open.
-        private static bool GroupHeader(string label, string key, float indent, float w, ref float y)
+        // Collapsed by default; returns whether it is open. Finder-style: the arrow opens and
+        // closes it, the rest of the row selects everything in it.
+        private static bool GroupHeader(string label, string key, float indent, float w, ref float y,
+                                        scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos,
+                                        System.Collections.Generic.List<int> members)
         {
             bool expanded = _decoExpanded.Contains(key);
-            var hbg = EventRows.Cell(_content, (expanded ? "‹  " : "›  ") + label, Pad + indent, y, w - indent, RowH,
-                () => { if (!_decoExpanded.Remove(key)) _decoExpanded.Add(key); _sig = 0; },
-                false, TextAnchor.MiddleLeft);
-            hbg.color = new Color(1f, 1f, 1f, 0.06f);
+            var arr = new ADOFAI.LevelEvent[members.Count];
+            int n = 0;
+            for (int k = 0; k < arr.Length; k++) { arr[k] = decos[members[k]]; if (_sel.Contains(arr[k])) n++; }
+            int vi = _vis.Count;
+            _vis.Add(new VisRow { Key = key, Members = arr });
+            var hbg = EventRows.Cell(_content, (expanded ? "▾  " : "▸  ") + label, Pad + indent, y, w - indent, RowH,
+                () => ClickRow(ed, vi), false, TextAnchor.MiddleLeft);
+            hbg.color = n == 0 ? new Color(1f, 1f, 1f, 0.06f)
+                : new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, n == arr.Length ? 0.4f : 0.18f);
+            // the arrow's own hit area, over the row's left end
+            var arrow = EventRows.Cell(_content, "", Pad + indent, y, 26f, RowH,
+                () => { if (!_decoExpanded.Remove(key)) _decoExpanded.Add(key); _sig = 0; }, false);
+            arrow.color = new Color(0f, 0f, 0f, 0f);
             y -= RowH + Gap;
             return expanded;
         }
@@ -477,12 +539,14 @@ namespace Sapphire
         private static float GroupRows(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos,
                                        System.Collections.Generic.List<int> lst, float indent, float w, float y)
         {
-            foreach (int idx in lst)
+            foreach (int i in lst)
             {
-                int i = idx;
-                var rbg = EventRows.Cell(_content, "    " + DecoLabel(decos[i], i), Pad + indent, y, w - indent, RowH,
-                    () => SelectDeco(ed, i), false, TextAnchor.MiddleLeft);
-                if (i == _decoSel) rbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f);
+                var e = decos[i];
+                int vi = _vis.Count;
+                _vis.Add(new VisRow { Key = e, Members = new[] { e } });
+                var rbg = EventRows.Cell(_content, "    " + DecoLabel(e, i), Pad + indent, y, w - indent, RowH,
+                    () => ClickRow(ed, vi), false, TextAnchor.MiddleLeft);
+                if (_sel.Contains(e)) rbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f);
                 y -= RowH + Gap;
             }
             return y;
@@ -499,33 +563,35 @@ namespace Sapphire
             return DecoDataStr(evt, "decorationImage").ToLowerInvariant().Contains(q);
         }
 
-        // Thumbnail gallery of every decoration (DecoPreview: sprite, live snapshot, or type icon).
-        // Click a cell = same select+inspect as the list.
-        private static float RenderDecoGridBody(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos, float y)
-        {
-            float w = _ctx.PanelW - Pad * 2f;
-            const float gap = 6f, lblH = 16f, target = 76f;
-            int cols = Mathf.Max(1, Mathf.FloorToInt((w + gap) / (target + gap)));
-            float cw = (w - gap * (cols - 1)) / cols;
-            float cellH = cw + lblH;   // square thumb + label strip
-            float gridTop = y;
+        // List and grid share the folders; only how a folder's decorations show differs.
+        private static float Members(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos,
+                                     System.Collections.Generic.List<int> lst, float indent, float w, float y)
+            => _decoGrid ? GridRows(ed, decos, lst, indent, w, y) : GroupRows(ed, decos, lst, indent, w, y);
 
-            int shown = 0;
-            for (int i = 0; i < decos.Count; i++)
+        // One folder's thumbnails (DecoPreview: sprite, live snapshot, or type icon), indented
+        // under its header. Click a cell = same select+inspect as the list.
+        private static float GridRows(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos,
+                                      System.Collections.Generic.List<int> lst, float indent, float w, float y)
+        {
+            float gw = w - indent;
+            const float gap = 6f, lblH = 16f, target = 76f;
+            int cols = Mathf.Max(1, Mathf.FloorToInt((gw + gap) / (target + gap)));
+            float cw = (gw - gap * (cols - 1)) / cols;
+            float cellH = cw + lblH;   // square thumb + label strip
+            for (int k = 0; k < lst.Count; k++)
             {
-                if (!Matches(decos[i], i)) continue;   // the grid filters on the same terms
-                int col = shown % cols, row = shown / cols;
-                float cx = Pad + col * (cw + gap);
-                float cy = gridTop - row * (cellH + gap);
-                DecoGridCell(ed, decos[i], i, cx, cy, cw, cellH, lblH, i == _decoSel);
-                shown++;
+                int i = lst[k], col = k % cols, row = k / cols;
+                var e = decos[i];
+                int vi = _vis.Count;
+                _vis.Add(new VisRow { Key = e, Members = new[] { e } });
+                DecoGridCell(ed, e, vi, Pad + indent + col * (cw + gap), y - row * (cellH + gap), cw, cellH, lblH,
+                    _sel.Contains(e));
             }
-            int rows = (shown + cols - 1) / cols;
-            y = gridTop - rows * (cellH + gap) - Gap;
-            return y;
+            int rows = (lst.Count + cols - 1) / cols;
+            return y - rows * (cellH + gap) - Gap;
         }
 
-        private static void DecoGridCell(scnEditor ed, ADOFAI.LevelEvent evt, int idx,
+        private static void DecoGridCell(scnEditor ed, ADOFAI.LevelEvent evt, int vi,
             float x, float yTop, float cw, float cellH, float lblH, bool sel)
         {
             var cellGo = new GameObject("DecoCell", typeof(RectTransform));
@@ -539,7 +605,7 @@ namespace Sapphire
             bg.Radius = 5f;
             bg.color = sel ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f)
                            : new Color(1f, 1f, 1f, 0.05f);
-            UI.ClickHandler.Attach(cellGo, () => SelectDeco(ed, idx));
+            UI.ClickHandler.Attach(cellGo, () => ClickRow(ed, vi));
 
             // thumbnail (square, top of the cell)
             float pad = 5f, thumb = cw - pad * 2f;

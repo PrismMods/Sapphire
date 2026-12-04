@@ -19,7 +19,7 @@ namespace Sapphire
         private const float PanelW = 720f, HeaderH = 28f, ColMinW = 230f, PreviewMax = 140f;
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
-        private static Vector2 _size = new Vector2(PanelW, 440f);
+        private static Vector2 _size = new Vector2(PanelW, 470f);   // tall enough for a tile object's three columns
         private static RectTransform _viewport, _content;
         private static float _scroll;
         private static ADOFAI.LevelEvent _evt;

@@ -339,7 +339,7 @@ namespace Sapphire
 
             float w = _ctx.PanelW - Pad * 2f;
             var bg = EventRows.Cell(_content,
-                Loc.T("Artist permission") + ": " + ApprovalText(lvl) + "   " + (_approvalOpen ? "‹" : "›"),
+                Loc.T("Artist permission") + ": " + ApprovalText(lvl) + "   " + (_approvalOpen ? "▾" : "▸"),
                 Pad, y, w, RowH,
                 () => { _approvalOpen = !_approvalOpen; _sig = 0; }, false, TextAnchor.MiddleLeft);
             bg.color = ApprovalTint(lvl);

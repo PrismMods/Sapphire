@@ -155,6 +155,20 @@ namespace Sapphire
             else ed.UpdateDecorationObject(d);
         }
 
+        // A beat drops object: the marker or a numbered dropper (the decoration menu's folder).
+        internal static bool Owns(string tag)
+        {
+            foreach (var t in (tag ?? "").Split(' '))
+            {
+                if (t == Marker) return true;
+                if (t.Length <= Dropper.Length || !t.StartsWith(Dropper, StringComparison.Ordinal)) continue;
+                bool digits = true;
+                for (int i = Dropper.Length; i < t.Length; i++) digits &= char.IsDigit(t[i]);
+                if (digits) return true;
+            }
+            return false;
+        }
+
         private static void Notify(scnEditor ed, string msg)
         {
             try { ed.ShowNotification(msg, null, 0f); } catch { }

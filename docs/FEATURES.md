@@ -480,7 +480,16 @@ right sidebar works the same way; it just starts with no tabs on it.
   is set.
 - **Decoration browser** — list grouped by tag (collapsible folders) or a thumbnail grid. A
   multitrack's tiles and planets sit in one **Multitracks** folder, one group per track, with the
-  tiles under inserted hits in their own group.
+  tiles under inserted hits in their own group; the beat drops' marker and droppers sit in one
+  **Beat drops** folder, and the stand-in tiles of hidden midspins in one **Hidden midspins**
+  folder. *Group by tags* turns tag folders off: every other decoration is then one list in level
+  order, while the Multitracks, Beat drops and Hidden midspins folders stay. An open folder's arrow
+  points down (`▾`), a closed one right (`▸`).
+  Selecting works like Finder, in the list and the grid alike: click a folder's arrow to open or
+  close it, click a row to select it (a folder row selects everything in it), Shift+click to
+  select a range, Cmd/Ctrl+click to add or remove a row. The selection is the game's own, so
+  decorations picked in the scene show here too, and `Duplicate`, `Delete` and bulk edit act on
+  all of it.
   `+ Decoration` picks the type (**image / text / object / particle / component**), `Duplicate`
   copies the selection, and `Delete` removes it. Selecting a row opens the **decoration
   inspector** in its own floating, resizable, dockable window (closing it also clears the
