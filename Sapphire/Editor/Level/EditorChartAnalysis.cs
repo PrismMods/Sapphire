@@ -44,6 +44,9 @@ namespace Sapphire
             public float AudioFrom, AudioTo;   // the curve either side of the change
             public float AudioRatio;  // AudioTo / AudioFrom, <=0 when unknown
             public bool Disagrees;    // the song did not do what the chart says it did
+            public bool Ramp;         // a rit/accel: one row for its steps (BaseTempo.Ramps)
+            public int Last;          // a ramp's last tile
+            public float Map;         // the tempo map's BPM there, <=0 without a map
         }
 
         private static readonly System.Collections.Generic.List<Change> _changes =
@@ -120,7 +123,6 @@ namespace Sapphire
             if (res != null && res.Curve == null) AudioAnalysis.BeginCurve(res);
 
             float prevSpeed = 0f;
-            int subdiv = 0, magic = 0, tempo = 0, disagree = 0;
             for (int i = 0; i < floors.Count; i++)
             {
                 var f = floors[i];
@@ -141,17 +143,84 @@ namespace Sapphire
                 c.Kind = Classify(c.Ratio);
                 c.Audio = AudioAnalysis.TempoAt(res, c.Time);
                 MeasureAudio(res, ref c);
+                _changes.Add(c);
+                prevSpeed = sp;
+            }
+            if (Tweaks.LiteralBase(floors, baseBpm, out _, out var secs, out var lit, out var seg))
+            {
+                CollapseRamps(floors, offset, res, BaseTempo.Ramps(secs, lit, seg));
+                var st = MainClass.Settings;
+                var map = st != null && st.FeatTempoMap && !MultitrackSwap.Active ? TempoMapStore.Get(ed) : null;
+                if (map != null) CheckMap(floors, offset, map, lit);
+            }
+            int subdiv = 0, magic = 0, tempo = 0, disagree = 0;
+            foreach (var c in _changes)
+            {
                 if (c.Kind == Kind.Subdivision) subdiv++;
                 else if (c.Kind == Kind.MagicShape) magic++;
                 else tempo++;
                 if (c.Disagrees) disagree++;
-                _changes.Add(c);
-                prevSpeed = sp;
             }
             _summary = string.Format("{0} {1}   ·   {2} {3}   ·   {4} {5}   ·   {6} {7}",
                 subdiv, Loc.T("subdivision"), magic, Loc.T("magic shape"),
                 tempo, Loc.T("tempo change"), disagree, Loc.T("to check"));
         }
+
+        // A ramp's tempo-change rows become one row; subdivision and magic-shape rows inside it stay.
+        private static void CollapseRamps(System.Collections.Generic.List<scrFloor> floors, float offset,
+                                          AudioAnalysis.Result res, System.Collections.Generic.List<BaseTempo.Ramp> ramps)
+        {
+            if (ramps.Count == 0) return;
+            var kept = new System.Collections.Generic.List<Change>();
+            int r = 0, added = -1;
+            foreach (var c in _changes)
+            {
+                while (r < ramps.Count && ramps[r].Last < c.Floor) r++;
+                bool inRamp = c.Kind == Kind.TempoChange && r < ramps.Count && c.Floor >= ramps[r].First;
+                if (!inRamp) { kept.Add(c); continue; }
+                if (added == r) continue;
+                added = r;
+                var rp = ramps[r];
+                var row = new Change
+                {
+                    Floor = rp.First, Last = rp.Last, Ramp = true, Kind = Kind.TempoChange,
+                    From = (float)rp.From, To = (float)rp.To, Ratio = (float)(rp.To / rp.From),
+                    Time = (float)floors[rp.First].entryTime + offset,
+                };
+                // The song across the whole ramp, compared in the octave like a single change.
+                if (res != null && res.Curve != null)
+                {
+                    float a = AudioAnalysis.TempoAt(res, row.Time), b = AudioAnalysis.TempoAt(res, (float)floors[rp.Last].entryTime + offset);
+                    if (a > 0f && b > 0f)
+                    {
+                        row.AudioFrom = a; row.AudioTo = b; row.AudioRatio = b / a;
+                        row.Disagrees = Mathf.Abs(Mathf.Log(FoldRatio(row.AudioRatio) / FoldRatio(row.Ratio))) > 0.06f;
+                    }
+                }
+                kept.Add(row);
+            }
+            _changes.Clear();
+            _changes.AddRange(kept);
+        }
+
+        /* Every row against the tempo map: the chart's literal base there, brought into the map's
+           octave (the chart's octave is a charting choice), more than 2% off the map is a finding.
+           A ramp is checked at both ends. */
+        private static void CheckMap(System.Collections.Generic.List<scrFloor> floors, float offset, TempoMap map, double[] lit)
+        {
+            for (int k = 0; k < _changes.Count; k++)
+            {
+                var c = _changes[k];
+                c.Map = (float)map.BpmAt(c.Time);
+                bool off = MapOff(lit[c.Floor], c.Map);
+                if (c.Ramp) off |= MapOff(lit[c.Last], map.BpmAt(floors[c.Last].entryTime + offset));
+                c.Disagrees |= off;
+                _changes[k] = c;
+            }
+        }
+
+        private static bool MapOff(double chart, double map)
+            => map > 0 && chart > 0 && System.Math.Abs(chart * TempoApply.Octave(map, chart) / map - 1) > 0.02;
 
         /* Power of two first, then the small rationals a magic shape produces. Anything left is
            a real tempo change — which is the only class worth a charter's attention. */
@@ -289,8 +358,13 @@ namespace Sapphire
                         AudioAnalysis.ToBand(c.AudioFrom), AudioAnalysis.ToBand(c.AudioTo),
                         FoldRatio(c.AudioRatio))
                     : Loc.T("song —");
-                string line = string.Format("{0}  #{1}   {2:0.#}→{3:0.#}  ×{4:0.###}   {5}   {6}",
-                    Clock(c.Time), c.Floor, c.From, c.To, c.Ratio, kind, audio);
+                string line = c.Ramp
+                    ? string.Format("{0}  #{1}   {2}   {3}", Clock(c.Time), c.Floor,
+                        string.Format(Loc.T(c.To < c.From ? "rit {0} → {1} · {2} tiles" : "accel {0} → {1} · {2} tiles"),
+                            c.From.ToString("0.#"), c.To.ToString("0.#"), c.Last - c.Floor + 1), audio)
+                    : string.Format("{0}  #{1}   {2:0.#}→{3:0.#}  ×{4:0.###}   {5}   {6}",
+                        Clock(c.Time), c.Floor, c.From, c.To, c.Ratio, kind, audio);
+                if (c.Map > 0f) line += string.Format("   {0} {1:0.#}", Loc.T("map"), c.Map);
                 EventRows.Label(_content, line, 0f, y, w, RowStep, col);
                 y -= RowStep;
             }

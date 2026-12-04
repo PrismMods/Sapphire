@@ -628,10 +628,22 @@ namespace Sapphire
             {
                 int i = fl.seqID;
                 double tileBpm = levelBpm * fl.speed;
-                double beat = _beat[i] + (fl.extraBeats + 2.0 * fl.holdLength) * _base[i] / tileBpm;
+                double beat, gap;
+                if (_walkMap != null)
+                {
+                    // On the map's grid: the next beat's time, quoted at this tile's speed.
+                    double tS = fl.entryTime + _walkShift + (fl.extraBeats + 2.0 * fl.holdLength) * 60.0 / tileBpm;
+                    beat = _walkMap.BeatAt(tS) - _walkB1;
+                    gap = 180.0 * tileBpm / 60.0 * (_walkMap.TimeAt(System.Math.Ceiling(beat) + _walkB1) - tS);
+                }
+                else
+                {
+                    beat = _beat[i] + (fl.extraBeats + 2.0 * fl.holdLength) * _base[i] / tileBpm;
+                    gap = (1.0 - (beat - System.Math.Floor(beat))) * 180.0 * tileBpm / _base[i];
+                }
                 double frac = beat - System.Math.Floor(beat);
                 eff += frac < 1e-4 || frac > 1.0 - 1e-4 ? "  ·  " + Loc.T("on beat")
-                    : "  ·  " + string.Format(Loc.T("{0}° to next beat"), ((1.0 - frac) * 180.0 * tileBpm / _base[i]).ToString("0.##"));
+                    : "  ·  " + string.Format(Loc.T("{0}° to next beat"), gap.ToString("0.##"));
             }
             if (_angleText != null && _angleCanvas != null)
             {
@@ -657,7 +669,9 @@ namespace Sapphire
         /* The note a sweep plays in the base tempo (180° there = one beat = ♩): dotted values get a
            dot, triplets a ³. Glyphs come from SapphireSymbols (Misc Symbols block). */
         private static readonly float[] NoteDeg = { 270f, 180f, 135f, 120f, 90f, 60f, 45f, 30f };
-        private static readonly string[] NoteGlyph = { "\u2669.", "\u2669", "\u266A.", "\u2669\u00B3", "\u266A", "\u266A\u00B3", "\u266C", "\u266C\u00B3" };
+        // Triplets: a raised "3" at 70%; the font's ³ (U+00B3) drew too small to read.
+        private const string Three = "<size=70%><voffset=0.45em>3</voffset></size>";
+        private static readonly string[] NoteGlyph = { "\u2669.", "\u2669", "\u266A.", "\u2669" + Three, "\u266A", "\u266A" + Three, "\u266C", "\u266C" + Three };
 
         private static string Note(float deg)
         {
@@ -669,35 +683,107 @@ namespace Sapphire
         /* The base tempo, read off the chart the way Chart Analysis reads it: a speed change that
            is a power of two or a magic-shape ratio keeps the base (a subdivision, not new music),
            anything else moves it by that ratio folded into the octave. It starts at the level BPM
-           folded into the band charters write a base in (AudioAnalysis.ToBand, 80-300). _beat[i]
-           counts base beats from tile 1's hit to tile i's, through every sweep, pause and hold at
-           its own speed, so speed sections, pauses and holds all move the grid as they move the song.
-           ponytail: walks every floor up to the selection each frame (cheap next to the editor's
-           own per-frame work); cache on an edit signature if huge levels show it. */
-        private static double[] _base = new double[0], _beat = new double[0];
+           folded into the band charters write a base in (AudioAnalysis.ToBand, 80-300); then each
+           such stretch takes the octave it spends the most time in (BaseTempo.Octaves), so a slow
+           intro charted at half time doesn't halve the whole chart. _beat[i] counts base beats from
+           tile 1's hit to tile i's, through every sweep, pause and hold at its own speed, so speed
+           sections, pauses and holds all move the grid as they move the song.
+           ponytail: walks every floor each frame (cheap next to the editor's own per-frame work);
+           cache on an edit signature if huge levels show it. */
+        private static double[] _base = new double[0], _beat = new double[0], _raw = new double[0], _bpm = new double[0], _secs = new double[0];
+        private static int[] _seg = new int[0];
+
+        // Pass 1 + octave vote over every floor into _bpm/_secs/_raw/_seg; the octave per segment.
+        private static int[] BasePass(System.Collections.Generic.List<scrFloor> floors, double levelBpm)
+        {
+            int n = floors.Count;
+            if (_raw.Length != n)
+            {
+                _base = new double[n]; _beat = new double[n]; _raw = new double[n];
+                _bpm = new double[n]; _secs = new double[n]; _seg = new int[n];
+            }
+            float prev = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                var f = floors[i];
+                float sp = f != null && f.speed > 0f ? f.speed : (prev > 0f ? prev : 1f);
+                prev = sp;
+                _bpm[i] = levelBpm * sp;
+                _secs[i] = i >= 1 && f != null ? (f.angleLength / System.Math.PI + f.extraBeats + 2.0 * f.holdLength) * 60.0 / _bpm[i] : 0.0;
+            }
+            int segs = BaseTempo.Raw(_bpm, _secs, r => EditorChartAnalysis.KeepsBase((float)r),
+                r => EditorChartAnalysis.FoldRatio((float)r), b => AudioAnalysis.ToBand((float)b), _raw, _seg);
+            return BaseTempo.Octaves(_bpm, _secs, _seg, _raw, segs);
+        }
+
+        // The level's tempo map, when the readout follows one (feature on, the main level).
+        private static TempoMap _walkMap;
+        private static double _walkShift, _walkB1;
+
+        private static TempoMap ReadoutMap()
+        {
+            var s = MainClass.Settings;
+            if (s == null || !s.FeatTempoMap || MultitrackSwap.Active) return null;
+            try { return TempoMapStore.Get(scnEditor.instance); } catch { return null; }
+        }
 
         private static bool WalkBase(System.Collections.Generic.List<scrFloor> floors, double levelBpm, int upTo)
         {
+            _walkMap = null;
             try
             {
                 if (floors == null || levelBpm <= 0.0 || upTo < 0 || upTo >= floors.Count) return false;
-                if (_base.Length < floors.Count) { _base = new double[floors.Count + 256]; _beat = new double[floors.Count + 256]; }
-                double basis = 0.0, beat = 0.0;
-                float prev = 0f;
+                var map = ReadoutMap();
+                if (map != null) return WalkMap(floors, map, upTo);
+                var oct = BasePass(floors, levelBpm);
+                double beat = 0.0;
                 for (int i = 0; i <= upTo; i++)
                 {
-                    var f = floors[i];
-                    float sp = f != null && f.speed > 0f ? f.speed : (prev > 0f ? prev : 1f);
-                    if (prev <= 0f) basis = AudioAnalysis.ToBand((float)(levelBpm * sp));
-                    else if (Mathf.Abs(sp - prev) > 1e-6f && !EditorChartAnalysis.KeepsBase(sp / prev))
-                        basis *= EditorChartAnalysis.FoldRatio(sp / prev);
-                    prev = sp;
-                    _base[i] = basis;
+                    _base[i] = AudioAnalysis.ToBand((float)(_raw[i] * System.Math.Pow(2, oct[_seg[i]])));
                     _beat[i] = beat;
-                    if (i >= 1 && f != null)
-                        beat += (f.angleLength / System.Math.PI + f.extraBeats + 2.0 * f.holdLength) * basis / (levelBpm * sp);
+                    beat += _secs[i] * _base[i] / 60.0;
                 }
-                return basis > 0.0;
+                return _base[upTo] > 0.0;
+            }
+            catch { return false; }
+        }
+
+        /* With a map the base is the map's BPM at each tile's song time and the beat counts the map's
+           beats from tile 1's hit, so the grid is the song's, not one read off the speeds. */
+        private static bool WalkMap(System.Collections.Generic.List<scrFloor> floors, TempoMap map, int upTo)
+        {
+            int n = floors.Count;
+            if (_base.Length != n) { _base = new double[n]; _beat = new double[n]; }
+            var ld = scnGame.instance != null ? scnGame.instance.levelData : null;
+            if (ld == null) return false;
+            _walkShift = AudioAnalysis.SongShift(ld);
+            _walkB1 = map.BeatAt(floors[System.Math.Min(1, n - 1)].entryTime + _walkShift);
+            for (int i = 0; i <= upTo; i++)
+            {
+                double t = floors[i].entryTime + _walkShift;
+                _base[i] = map.BpmAt(t);
+                _beat[i] = map.BeatAt(t) - _walkB1;
+            }
+            _walkMap = map;
+            return _base[upTo] > 0.0;
+        }
+
+        /* The chart's base per floor WITHOUT the readout's band fold: a 222 -> 440 accel stays 440
+           instead of folding back to 220 past 315. For the tempo map (build, apply, analysis).
+           bpm = each floor's own tempo, secs = time on it, seg = its tempo segment. */
+        internal static bool LiteralBase(System.Collections.Generic.List<scrFloor> floors, double levelBpm,
+            out double[] bpm, out double[] secs, out double[] lit, out int[] seg)
+        {
+            bpm = secs = lit = null; seg = null;
+            try
+            {
+                if (floors == null || floors.Count == 0 || levelBpm <= 0.0) return false;
+                var oct = BasePass(floors, levelBpm);
+                int n = floors.Count;
+                bpm = (double[])_bpm.Clone(); secs = (double[])_secs.Clone(); seg = (int[])_seg.Clone();
+                lit = new double[n];
+                for (int i = 0; i < n; i++) lit[i] = _raw[i] * System.Math.Pow(2, oct[_seg[i]]);
+                return true;
             }
             catch { return false; }
         }

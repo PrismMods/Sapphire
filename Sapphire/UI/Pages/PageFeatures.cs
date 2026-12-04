@@ -37,6 +37,8 @@ namespace Sapphire.UI.Pages
                 v => { s.EditorEffectiveBpm = v; notify?.Invoke(); });
             UIBuilder.ToggleCard(grid, Loc.T("Angle to next beat"), s.EditorBeatGap,
                 v => { s.EditorBeatGap = v; notify?.Invoke(); });
+            UIBuilder.ToggleCard(grid, Loc.T("Tempo map"), s.FeatTempoMap,
+                v => { s.FeatTempoMap = v; notify?.Invoke(); });
             UIBuilder.ToggleCard(grid, Loc.T("Angle pad as angle input"), s.EditorPadAngleInput,
                 v => { s.EditorPadAngleInput = v; notify?.Invoke(); });
             UIBuilder.ToggleCard(grid, Loc.T("Fixed-size angle input"), s.EditorPadAngleFixedSize,

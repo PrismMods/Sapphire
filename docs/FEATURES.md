@@ -506,7 +506,9 @@ right sidebar works the same way; it just starts with no tabs on it.
   chart where the song moves. `Showing: to check` filters to exactly those. It reads
   `scrFloor.speed` and `scrFloor.entryTime`, which the game has already folded every SetSpeed
   into, so it cannot drift from the game's own semantics. A level with *separate countdown time*
-  is shifted back by its count-in, as the game shifts it.
+  is shifted back by its count-in, as the game shifts it. A rit or accel (three or more small steps
+  in one direction) is one row, `rit 200 → 160 · 12 tiles`. With a tempo map each row also shows the
+  map's BPM, and a chart base more than 2% off it (compared modulo an octave) is a finding.
 - **Chart helper** — the `Helper` button in the Audio window (or `Shift+U`) opens it, and it
   reads the analysed onsets against the chart, starting from the selected tile:
   - **Next tile.** This is the charter angle that puts a new tile on the next onset. A tile is
@@ -524,6 +526,31 @@ right sidebar works the same way; it just starts with no tabs on it.
     a BPM or offset error, from a **single tile** that does, which points to a mis-set angle. The
     tolerance (default 5 ms) is editable in the window and saved. Clicking a finding selects that
     tile and moves the camera to it. The check never edits the level.
+- **Tempo map** — the song's tempo as a list of points, saved in the level (an editor comment on
+  tile 0, so it travels with the .adofai). The `Tempo` button in the Audio window opens its window;
+  **Tempo map** in `Ctrl+E` → Features turns off the button, the lane drawing and the readout's use of it.
+  - **Sources.** `From audio` builds it from the tempo curve: flat stretches become steps at a round
+    BPM, slopes become ramps, and the curve is first moved into the chart's octave. `From chart` reads
+    the chart's own base tempo: a step at each base change, a ramp for each rit or accel. Both ask
+    before replacing a map; `Clear` removes it.
+  - **Editing.** The map is drawn on the Audio window's tempo lane in the accent colour, a dot per
+    point. Click the lane to add a point on the line, drag a dot to move it (Shift: BPM only, Alt:
+    time only), right-click a dot to set its shape (Jump, Linear, Ease in, Ease out) or delete it. The
+    window lists the points too: time (drag the m:ss.mmm label to scrub), BPM, shape and delete;
+    `+ Add point` adds one after the picked point.
+  - **Rit / accel.** Select the tiles it spans, set From and To BPM and a shape, then `Add ramp`. It
+    starts at the first selected tile's hit at From and reaches To at the last one's; its length comes
+    from the beats between them, so the tiles keep their rhythm. By default the map stays at To and the
+    chart up to the next map point follows it; **then back to old tempo** returns to the earlier tempo
+    after the ramp and re-times only the selection. With no map yet, one is built from the chart first,
+    in the same undo step.
+  - **Apply.** `Apply to selection` and `Apply to whole chart` re-time tiles to the map. Each tile keeps
+    its length in beats (its rhythm, ×2 sections, magic shapes, Hz factors); only how long a beat lasts
+    changes. Every SetSpeed in the range is rewritten and the tile after it gets its own speed back, so
+    nothing later moves. Multitracks hosted in the range or running into it move with it, and inserted
+    hits are re-inserted. It is all one undo step, and it is unavailable while you edit a multitrack.
+  - **With a map** the tile readout counts beats on the map (`° to next beat` follows a rit), the Audio
+    window's metronome clicks the map's beats, and Chart analysis checks every row against it.
 - **Seed from the song** — `Seed` in the Audio window writes BPM *and* offset from the audio
   alone, for a level that has neither: the tempo estimate never looks at the chart, and feeding
   it back into the phase fold gives the grid too.
@@ -847,7 +874,14 @@ Everything below writes ordinary game events, one undo per write.
   the base tempo: 180° ♩, 90° ♪, 45° ♬, 120° ♩³ and 60° ♪³ (triplets), 30° ♬³, 270° ♩. and 135° ♪.
   (dotted), so 90° at double speed reads ♬. The base tempo is detected from the chart: the level BPM
   (folded into 80-300), moved only by a speed change **Chart analysis** calls a tempo change; a power-of-two
-  or magic-shape change is a subdivision and keeps it.
+  or magic-shape change is a subdivision and keeps it. Between tempo changes the base takes the
+  power-of-two octave the chart spends the most time in, so a slow intro charted at half time (100 before
+  a ×2 to 200) doesn't halve the rest: the base is 200 there too. A speed that leaves the base and
+  comes back to it (or a subdivision of it) within 32 beats is an excursion, not a tempo change: Hz
+  charting (a buzz at 2722 inside 400) and one-tile sync tiles keep the base, and the beats they take
+  count at it. A rit or accel (three or more distinct speeds, each step within 15%) is real tempo even
+  when it comes back, so the grid follows it. With a **tempo map** the grid is the map's: the beat and
+  `° to next beat` count the map's beats from tile 1.
 - **Edit / Play mode** — one chip above the timeline, left of the difficulty chip; clicking it
   swaps the two (or `Alt+M`). There is no third state, so the chip always reads the mode you are in.
   - **Edit** is the clean charting screen: Sapphire overlays and the key viewer stand down, and

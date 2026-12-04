@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using Sapphire.UI;
@@ -84,6 +86,13 @@ namespace Sapphire
         private static TMPro.TextMeshProUGUI _axHi, _axMid, _axLo, _hoverLbl;
         private static RectTransform _hoverLine;
         private static float _axRangeLo, _axRangeHi, _axCentre;
+        // The level's tempo map on the lane: what the texture was drawn from, and a dot being dragged
+        // (a clone, committed once on release).
+        private static TempoMap _mapDrawn, _mapDrag;
+        private static int _mapDragIdx = -1;
+        private static TempoPoint _mapDownP;
+        private static float _mapDownT, _mapDownB;
+        private static RectTransform _mapMenuAnchor;
         /* Everything below the Analyze button is hidden until there is something to show. An
            interface full of dead controls over an unread song is worse than no interface. */
         private static bool _advOpen;
@@ -313,7 +322,7 @@ namespace Sapphire
             cir.offsetMin = new Vector2(2f, 2f); cir.offsetMax = new Vector2(-2f, -2f);
             _curveImg = cimgGo.AddComponent<RawImage>();
             _curveImg.raycastTarget = false;
-            _curveImg.color = new Color(1f, 0.85f, 0.35f, 0.9f);
+            _curveImg.color = Color.white;   // colours are baked in: the map line is the accent, not tinted
             _curveImg.enabled = false;
 
             // Axis: the two ends of the drawn range and the anchor through the middle.
@@ -397,6 +406,10 @@ namespace Sapphire
             bx += 52f + Gap;
             Row(K.Cell(Loc.T("Helper"), bx, y, 60f, RowH,
                 () => { EditorChartHelper.Open(); EditorChartHelper.Kit.BringToFront(); }, true));
+            bx += 60f + Gap;
+            if (MainClass.Settings != null && MainClass.Settings.FeatTempoMap)
+                Row(K.Cell(Loc.T("Tempo"), bx, y, 56f, RowH,
+                    () => { EditorTempoMap.Open(); EditorTempoMap.Kit.BringToFront(); }, true));
             y -= RowH + Gap;
 
             // Levels for the two things playing at once: the song, and the click over it. Judging
@@ -894,6 +907,7 @@ namespace Sapphire
             TickGrid();
             TickCurve();
             TickCurveHover();
+            try { TickMapEdit(); } catch (Exception e) { MapError(e); }
             PlaceMarker(_scrubRect, _scrub);
             PlaceMarkerIn(_curveScrub, _curveRect, _scrub);
         }
@@ -946,11 +960,11 @@ namespace Sapphire
             if (_curveImg == null) return;
             var res = AudioAnalysis.Get();
             if (res == null) { _curveImg.enabled = false; return; }
+            var map = LaneMap();
             if (res.Curve == null)
             {
                 AudioAnalysis.BeginCurve(res);
-                _curveImg.enabled = false;
-                return;
+                if (map == null) { _curveImg.enabled = false; return; }
             }
             if (_curveTex == null)
             {
@@ -972,8 +986,9 @@ namespace Sapphire
             float tol = _viewSpan / ViewTexW * 0.5f;
             bool moved = float.IsNaN(_cT0) || Mathf.Abs(_cT0 - _viewT0) >= tol
                       || Mathf.Abs(_cSpan - _viewSpan) >= tol;
-            if (moved || _curveVer != res.CurveVersion || _curvePoints != res.Curve.Length)
-                RenderCurveView(res);
+            bool curveChanged = res.Curve != null && (_curveVer != res.CurveVersion || _curvePoints != res.Curve.Length);
+            if (moved || curveChanged || map != _mapDrawn || _mapDrag != null)
+                RenderCurveView(res, map);
         }
 
         /* The curve drawn as a POLYLINE across the window, one texture column per screen column,
@@ -982,13 +997,15 @@ namespace Sapphire
            five-pixel staircase. Sampling the curve per column instead (AudioAnalysis.TempoAt,
            which interpolates and corrects for the window centre) means the line is as smooth as
            the lane is wide, at any zoom. */
-        private static void RenderCurveView(AudioAnalysis.Result res)
+        private static void RenderCurveView(AudioAnalysis.Result res, TempoMap map)
         {
-            if (_curveTex == null || res.Curve == null || res.Curve.Length < 2) return;
+            bool curve = res.Curve != null && res.Curve.Length >= 2;
+            if (_curveTex == null || (!curve && map == null)) return;
             _cT0 = _viewT0; _cSpan = _viewSpan;
-            _curveVer = res.CurveVersion; _curvePoints = res.Curve.Length;
+            if (curve) { _curveVer = res.CurveVersion; _curvePoints = res.Curve.Length; }
+            _mapDrawn = map;
             int H = _curveTex.height;
-            SetCurveAxis(res);
+            SetCurveAxis(res, map);
             float lo = _axRangeLo, hi = _axRangeHi;
             if (hi <= lo) return;
 
@@ -997,19 +1014,19 @@ namespace Sapphire
             for (int i = 0; i < px.Length; i++) px[i] = clear;
             // The anchor line, so a steady curve is visibly steady rather than merely centred.
             int midY = Mathf.Clamp(Mathf.RoundToInt((_axCentre - lo) / (hi - lo) * (H - 1)), 0, H - 1);
-            var guide = new Color32(255, 255, 255, 28);
+            var guide = new Color32(255, 217, 89, 25);
             for (int x = 0; x < ViewTexW; x++) px[midY * ViewTexW + x] = guide;
 
             float dt = _viewSpan / ViewTexW;
             int prevY = -1;
-            for (int x = 0; x < ViewTexW; x++)
+            for (int x = 0; curve && x < ViewTexW; x++)
             {
                 float t = _viewT0 + (x + 0.5f) * dt;
                 float b = AudioAnalysis.TempoAt(res, t);
                 if (b <= 0f) { prevY = -1; continue; }
                 float cf = ConfAt(res, t);
                 byte a = (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(110f, 255f, Mathf.Clamp01(cf / 0.30f))), 110, 255);
-                var line = new Color32(255, 255, 255, a);
+                var line = new Color32(255, 217, 89, (byte)(a * 0.9f));
                 int y = Mathf.Clamp(Mathf.RoundToInt((b - lo) / (hi - lo) * (H - 1)), 0, H - 1);
                 // Join to the previous column, so a step reads as a vertical edge rather than
                 // two disconnected dots.
@@ -1018,8 +1035,46 @@ namespace Sapphire
                 for (int yy = y0; yy <= y1; yy++) px[yy * ViewTexW + x] = line;
                 prevY = y;
             }
+            if (map != null) try { DrawMap(px, H, lo, hi, map); } catch (Exception e) { MapError(e); }
             _curveTex.SetPixels32(px);
             _curveTex.Apply(false);
+        }
+
+        // The map as an accent line (steps, slopes, curves as the shapes say) with a dot per point.
+        private static void DrawMap(Color32[] px, int H, float lo, float hi, TempoMap map)
+        {
+            var acc = (Color32)Theme.Accent; acc.a = 255;
+            float dt = _viewSpan / ViewTexW;
+            int prevY = -1;
+            for (int x = 0; x < ViewTexW; x++)
+            {
+                double b = map.BpmAt(_viewT0 + (x + 0.5f) * dt);
+                int y = Mathf.Clamp(Mathf.RoundToInt((float)((b - lo) / (hi - lo)) * (H - 1)), 0, H - 1);
+                int y0 = prevY < 0 ? y : Mathf.Min(y, prevY), y1 = prevY < 0 ? y : Mathf.Max(y, prevY);
+                for (int yy = y0; yy <= y1; yy++) px[yy * ViewTexW + x] = acc;
+                prevY = y;
+            }
+            // 5×5 screen px: the texture is stretched across the lane, so the half-width is in texels.
+            float laneW = _curveRect != null ? Mathf.Max(1f, _curveRect.rect.width) : ViewTexW;
+            int hx = Mathf.Max(1, Mathf.RoundToInt(2f * ViewTexW / laneW)), hy = 2;
+            foreach (var p in map.Points)
+            {
+                if (p.Time < _viewT0 || p.Time > _viewT0 + _viewSpan) continue;
+                int cx = Mathf.RoundToInt((float)((p.Time - _viewT0) / _viewSpan) * ViewTexW);
+                int cy = Mathf.RoundToInt((float)((p.Bpm - lo) / (hi - lo)) * (H - 1));
+                for (int yy = Mathf.Max(0, cy - hy); yy <= Mathf.Min(H - 1, cy + hy); yy++)
+                    for (int xx = Mathf.Max(0, cx - hx); xx <= Mathf.Min(ViewTexW - 1, cx + hx); xx++)
+                        px[yy * ViewTexW + xx] = acc;
+            }
+        }
+
+        // The map the lane shows: the one being dragged, else the level's (feature on, main level).
+        private static TempoMap LaneMap()
+        {
+            if (_mapDrag != null) return _mapDrag;
+            var s = MainClass.Settings;
+            if (s == null || !s.FeatTempoMap || MultitrackSwap.Active) return null;
+            try { return TempoMapStore.Get(scnEditor.instance); } catch { return null; }
         }
 
         private static float ConfAt(AudioAnalysis.Result res, float t)
@@ -1031,9 +1086,26 @@ namespace Sapphire
             return res.CurveConf[i];
         }
 
-        private static void SetCurveAxis(AudioAnalysis.Result res)
+        private static void SetCurveAxis(AudioAnalysis.Result res, TempoMap map)
         {
-            if (res.CurveHi <= 0f) return;
+            // Mid-drag the scale holds still, or the dot would chase its own pointer.
+            if (_mapDrag != null && _axRangeHi > _axRangeLo) return;
+            float mLo = float.MaxValue, mHi = float.MinValue;
+            if (map != null)
+            {
+                foreach (double t in new double[] { _viewT0, _viewT0 + _viewSpan })
+                { float b = (float)map.BpmAt(t); mLo = Mathf.Min(mLo, b); mHi = Mathf.Max(mHi, b); }
+                foreach (var p in map.Points)
+                    if (p.Time >= _viewT0 && p.Time <= _viewT0 + _viewSpan)
+                    { mLo = Mathf.Min(mLo, (float)p.Bpm); mHi = Mathf.Max(mHi, (float)p.Bpm); }
+            }
+            if (res.Curve == null || res.CurveHi <= 0f)
+            {
+                if (map == null) return;
+                float c = (mLo + mHi) * 0.5f, h = Mathf.Max(c * 0.12f, (mHi - mLo) * 0.5f * 1.15f);
+                SetAxis(c - h, c + h, c);
+                return;
+            }
             /* Fixed minimum scale, centred on the global tempo. Auto-fitting to the curve's own
                min and max was actively misleading: a song that holds 400 BPM to within half a
                percent had that half percent stretched across the whole lane and read as violent
@@ -1053,6 +1125,17 @@ namespace Sapphire
             float need = Mathf.Max(Mathf.Abs(res.CurveHi - centre), Mathf.Abs(centre - res.CurveLo));
             float half = Mathf.Max(centre * 0.12f, need * 1.15f);
             float lo = centre - half, hi = centre + half;
+            // The map's BPMs in view widen the window so its line and dots stay on the lane.
+            if (map != null)
+            {
+                float pad = (hi - lo) * 0.05f;
+                lo = Mathf.Min(lo, mLo - pad); hi = Mathf.Max(hi, mHi + pad);
+            }
+            SetAxis(lo, hi, centre);
+        }
+
+        private static void SetAxis(float lo, float hi, float centre)
+        {
             _axRangeLo = lo; _axRangeHi = hi; _axCentre = centre;
             if (_axHi != null) _axHi.text = hi.ToString("0.#");
             if (_axMid != null) _axMid.text = centre.ToString("0.#");
@@ -1065,7 +1148,8 @@ namespace Sapphire
             var res = AudioAnalysis.Get();
             var m = (Vector2)Input.mousePosition;
             Vector2 lp;
-            bool over = res != null && res.Curve != null
+            var map = LaneMap();
+            bool over = res != null && (res.Curve != null || map != null)
                 && RectTransformUtility.RectangleContainsScreenPoint(_curveRect, m, null)
                 && RectTransformUtility.ScreenPointToLocalPointInRectangle(_curveRect, m, null, out lp);
             if (!over)
@@ -1078,8 +1162,8 @@ namespace Sapphire
             var rect = _curveRect.rect;
             float frac = Mathf.Clamp01((lp.x - rect.xMin) / Mathf.Max(1f, rect.width));
             float t = _viewT0 + frac * _viewSpan;
-            float bpm = AudioAnalysis.TempoAt(res, t);
-            if (bpm <= 0f)
+            float bpm = res.Curve != null ? AudioAnalysis.TempoAt(res, t) : 0f;
+            if (bpm <= 0f && map == null)
             {
                 if (_hoverLine.gameObject.activeSelf) _hoverLine.gameObject.SetActive(false);
                 if (_hoverLbl.gameObject.activeSelf) _hoverLbl.gameObject.SetActive(false);
@@ -1090,11 +1174,136 @@ namespace Sapphire
             _hoverLine.anchoredPosition = new Vector2(rect.xMin + frac * rect.width, 0f);
             // Flip the label to the other side near the right edge so it never runs off.
             float lx = rect.xMin + frac * rect.width + 6f;
-            if (lx > rect.xMax - 120f) lx = rect.xMin + frac * rect.width - 124f;
+            float lw = map != null ? 230f : 120f;
+            if (lx > rect.xMax - lw) lx = rect.xMin + frac * rect.width - lw - 4f;
             var lr = _hoverLbl.rectTransform;
             lr.anchoredPosition = new Vector2(lx, -2f);
-            string txt = string.Format("{0:0.0} BPM   {1}", bpm, Clock(t));
+            string txt = bpm > 0f ? string.Format("{0:0.0} BPM   {1}", bpm, Clock(t)) : Clock(t);
+            if (map != null) txt += string.Format("   · {0} {1:0.0} BPM {2}", Loc.T("map"), map.BpmAt(t), ShapeName(map.ShapeAt(t)));
             if (_hoverLbl.text != txt) _hoverLbl.text = txt;
+        }
+
+        // Map glue runs inside this Tick, which has no guard: a throw would stop every module after it.
+        private static string _mapError;
+        private static void MapError(Exception e)
+        {
+            _mapDrag = null; _mapDragIdx = -1;
+            string m = e.GetType().Name + ": " + e.Message;
+            if (m != _mapError) { _mapError = m; SapphireLog.Log("TempoMap lane: " + e); }
+        }
+
+        private static readonly string[] ShapeKeys = { "Jump", "Linear", "Ease in", "Ease out" };
+        private static string ShapeName(TempoShape s) => Loc.T(ShapeKeys[(int)s]);
+
+        /* Editing the map on the lane: click empty = a point on the line with its segment's shape
+           (with no map yet, a Linear point on the curve in the chart's octave); drag a dot = move it (Shift = BPM only, Alt = time only), kept between
+           its neighbours and committed once on release; right-click a dot = shape / delete. */
+        private static void TickMapEdit()
+        {
+            scnEditor ed = null;
+            try { ed = scnEditor.instance; } catch { }
+            var st = MainClass.Settings;
+            if (_curveRect == null || _curveImg == null || ed == null || ed.playMode || st == null || !st.FeatTempoMap
+                || MultitrackSwap.Active || ConfirmBox.IsOpen || EditorDropdown.IsOpen)
+            { _mapDrag = null; _mapDragIdx = -1; return; }
+            var rect = _curveRect.rect;
+            float lo = _axRangeLo, hi = _axRangeHi;
+            bool have = RectTransformUtility.ScreenPointToLocalPointInRectangle(_curveRect, Input.mousePosition, null, out var lp);
+            if (!have || hi <= lo || rect.width < 1f || rect.height < 1f) return;
+            float TimeOf(float x) => _viewT0 + (x - rect.xMin) / rect.width * _viewSpan;
+            float BpmOf(float y) => lo + (y - rect.yMin) / rect.height * (hi - lo);
+
+            if (_mapDrag != null)
+            {
+                if (Input.GetMouseButton(0))
+                {
+                    bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                    bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+                    var pts = _mapDrag.Points;
+                    double t = shift ? _mapDownP.Time : _mapDownP.Time + (TimeOf(lp.x) - _mapDownT);
+                    double b = alt ? _mapDownP.Bpm : _mapDownP.Bpm + (BpmOf(lp.y) - _mapDownB);
+                    if (_mapDragIdx > 0) t = Math.Max(t, pts[_mapDragIdx - 1].Time + 1e-3);
+                    if (_mapDragIdx + 1 < pts.Count) t = Math.Min(t, pts[_mapDragIdx + 1].Time - 1e-3);
+                    pts[_mapDragIdx] = new TempoPoint(t, Math.Max(1.0, Math.Round(b, 2)), _mapDownP.Shape);
+                    return;
+                }
+                var done = _mapDrag;
+                var p = done.Points[_mapDragIdx];
+                _mapDrag = null; _mapDragIdx = -1;
+                if (p.Time != _mapDownP.Time || p.Bpm != _mapDownP.Bpm) CommitMap(ed, done);
+                return;
+            }
+            if (!rect.Contains(lp)) return;
+            var map = LaneMap();
+            int hit = -1;
+            float best = 36f;   // within 6 px
+            if (map != null)
+                for (int i = 0; i < map.Points.Count; i++)
+                {
+                    var p = map.Points[i];
+                    float dx = rect.xMin + (float)((p.Time - _viewT0) / _viewSpan) * rect.width - lp.x;
+                    float dy = rect.yMin + (float)((p.Bpm - lo) / (hi - lo)) * rect.height - lp.y;
+                    if (dx * dx + dy * dy <= best) { best = dx * dx + dy * dy; hit = i; }
+                }
+            if (Input.GetMouseButtonDown(0))
+            {
+                if (hit >= 0)
+                {
+                    _mapDrag = map.Clone(); _mapDragIdx = hit; _mapDownP = map.Points[hit];
+                    _mapDownT = TimeOf(lp.x); _mapDownB = BpmOf(lp.y);
+                    return;
+                }
+                double t = TimeOf(lp.x);
+                TempoMap nm;
+                if (map != null) { nm = map.Clone(); nm.AddOnLine(t); }
+                else
+                {
+                    var res = AudioAnalysis.Get();
+                    double b = res != null && res.Curve != null ? AudioAnalysis.TempoAt(res, (float)t) * EditorTempoMap.AudioOctave(ed) : 0;
+                    if (!(b > 0)) return;
+                    nm = new TempoMap();
+                    nm.Points.Add(new TempoPoint(t, Math.Round(b, 2), TempoShape.Linear));
+                }
+                CommitMap(ed, nm);
+            }
+            else if (Input.GetMouseButtonDown(1) && hit >= 0)
+            {
+                int idx = hit;
+                var p = map.Points[idx];
+                if (_mapMenuAnchor == null || _mapMenuAnchor.parent != _curveRect)
+                {
+                    var go = new GameObject("MapMenuAnchor", typeof(RectTransform));
+                    go.transform.SetParent(_curveRect, false);
+                    _mapMenuAnchor = (RectTransform)go.transform;
+                    _mapMenuAnchor.anchorMin = _mapMenuAnchor.anchorMax = _mapMenuAnchor.pivot = new Vector2(0f, 1f);
+                    _mapMenuAnchor.sizeDelta = new Vector2(96f, 8f);
+                }
+                _mapMenuAnchor.anchoredPosition = lp;
+                var opts = new List<string> { Loc.T("Jump"), Loc.T("Linear"), Loc.T("Ease in"), Loc.T("Ease out"), Loc.T("Delete") };
+                EditorDropdown.Open(_mapMenuAnchor, opts, (int)p.Shape, pick =>
+                {
+                    var cur = TempoMapStore.Get(scnEditor.instance);
+                    if (cur == null || idx >= cur.Points.Count) return;
+                    var nm = cur.Clone();
+                    if (pick == 4) nm.Points.RemoveAt(idx);
+                    else nm.Points[idx] = new TempoPoint(nm.Points[idx].Time, nm.Points[idx].Bpm, (TempoShape)pick);
+                    CommitMap(scnEditor.instance, nm.Points.Count > 0 ? nm : null);
+                });
+            }
+        }
+
+        private static void CommitMap(scnEditor ed, TempoMap m)
+        {
+            if (ed == null) return;
+            try
+            {
+                using (new SaveStateScope(ed))
+                {
+                    TempoMapStore.Set(ed, m);
+                    try { ed.ApplyEventsToFloors(); } catch { }
+                }
+            }
+            catch (Exception e) { MapError(e); }
         }
 
         private static string Clock(float t)
@@ -1224,6 +1433,9 @@ namespace Sapphire
             double horizon = now + 0.35;          // schedule this far ahead
             float tNow = _playStartTime + (float)(now - _playStartDsp);
 
+            // A tempo map, when the level has one, is the grid: its beats, counted from the offset.
+            var map = LaneMap();
+            if (map != _metroMap) { _metroMap = map; _beatScheduled = int.MinValue; }
             if (_beatScheduled == int.MinValue) SeekBeat(off, cr, tNow);
 
             for (int guard = 0; guard < 64; guard++)
@@ -1270,9 +1482,12 @@ namespace Sapphire
         }
 
         private static float _metroBpm;           // level BPM the grid is being folded against
+        private static TempoMap _metroMap;        // the map the grid follows, if any
+        private static double _metroB0;           // its beat at the offset
 
         private static void StepBeat(float cr)
         {
+            if (_metroMap != null) { _beatIdx++; _beatT = (float)_metroMap.TimeAt(_metroB0 + _beatIdx); return; }
             _beatT += BeatLen(cr, _beatT, _metroBpm);
             _beatIdx++;
         }
@@ -1282,6 +1497,14 @@ namespace Sapphire
         // honest — counting bars from a variable grid is the whole point of integrating.
         private static void SeekBeat(float off, float cr, float target)
         {
+            if (_metroMap != null)
+            {
+                _metroB0 = _metroMap.BeatAt(off);
+                _beatIdx = Math.Max(0, (int)Math.Ceiling(_metroMap.BeatAt(target) - _metroB0 - 1e-9));
+                _beatT = (float)_metroMap.TimeAt(_metroB0 + _beatIdx);
+                _beatScheduled = 0;
+                return;
+            }
             _beatT = off; _beatIdx = 0;
             int guard = 0;
             while (_beatT < target && guard++ < 100000) StepBeat(cr);
