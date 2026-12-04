@@ -8,8 +8,9 @@ namespace Sapphire
     /* Shared apply path for the ModTools windows (Track Tools, Deco Tools, Magic Shape): one save
        state, a before/after count for the result line, and Try — apply, play from the range's
        first tile, undo once the editor is back in edit mode.
-       Landmine: SelectFloor and SwitchToEditMode each push their own undo state (a copy of the
-       already-applied level), so one Undo after a Try restores the applied level again. Try
+       Landmine: SwitchToEditMode (and SelectFloor, unless UndoSkipSelection is on) push their own
+       undo state (a copy of the already-applied level), so one Undo after a Try restores the
+       applied level again. Try
        keeps the state its own apply pushed (by reference) and undoes until that one is gone. */
     internal static class ToolRun
     {

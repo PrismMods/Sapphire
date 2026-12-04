@@ -684,6 +684,10 @@ release asset, and archive entries that would escape the mods folder are rejecte
   relaunch starts clean by default; `Ctrl+E` → Misc → **Keep panel layout after restart**
   turns that reset off (covers the shape library, level settings, Magic Shape, Track tools,
   Deco tools and the Hz tool).
+- **Tile selection out of undo history** (on by default; `Ctrl+E` → Misc → **Exclude tile selection
+  from undo history**) — the game saves an undo step on every tile click, so Ctrl+Z walks back through
+  selections and a click wipes redo. With this on, Ctrl+Z goes straight to the last edit and selecting
+  keeps redo; undoing an edit still restores the selection it was made with.
 - **On-screen key hints** — a card in the bottom-right lists the keys live in the current
   context. It rides above the event timeline, sizes itself to its content, collapses to a
   header, and can be turned off (`Ctrl+E` → Features).

@@ -1088,21 +1088,36 @@ namespace Sapphire.UI
         internal void ClearOfDocks()
         {
             if (PanelGo == null || CanvasGo == null || DockSide != 0) return;
+            _clearFrom = ((RectTransform)PanelGo.transform).anchoredPosition;
+            _clearFrames = 10;
+            ClearFrom();
+        }
+
+        /* A fresh canvas, or a dock opened in the same frame, measures 0 on the opening frame, so the
+           window re-clears from the spot it was asked to open at for its first frames (Show). */
+        private int _clearFrames;
+        private Vector2 _clearFrom;
+
+        private void ClearFrom()
+        {
             var r = (RectTransform)PanelGo.transform;
             float left = SideInset(1), right = ((RectTransform)CanvasGo.transform).rect.width - SideInset(2);
             const float gap = 10f;   // DockMargin is 0: docks sit flush, a floating window shouldn't
             if (left > 0f) left += gap;
             if (SideInset(2) > 0f) right -= gap;
-            var p = r.anchoredPosition;
+            var p = _clearFrom;
             float x = Mathf.Max(p.x, left);
             if (x + r.sizeDelta.x > right) x = Mathf.Max(left, right - r.sizeDelta.x);
-            if (!Mathf.Approximately(x, p.x)) r.anchoredPosition = new Vector2(x, p.y);
+            if (!Mathf.Approximately(x, r.anchoredPosition.x) || !Mathf.Approximately(p.y, r.anchoredPosition.y))
+                r.anchoredPosition = new Vector2(x, p.y);
         }
 
         internal void Show(bool on)
         {
             if (PanelGo == null) return;
             bool was = PanelGo.activeSelf;
+            if (!on || HeaderDragging || DockSide != 0 || CanvasGo == null) _clearFrames = 0;
+            else if (_clearFrames > 0) { _clearFrames--; ClearFrom(); }
             bool animate = UiAnim.Enabled;
 
             if (!animate)

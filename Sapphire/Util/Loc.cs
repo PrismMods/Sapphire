@@ -172,6 +172,8 @@ namespace Sapphire
             ["Auto (follow game)"] = "자동 (게임 설정)",
             ["English"] = "English",
             ["Invert scroll direction"] = "스크롤 방향 반전",
+            ["Exclude tile selection from undo history"] = "타일 선택을 실행 취소 기록에서 제외",
+            ["Selecting tiles no longer adds undo steps: Ctrl+Z goes straight back to the last edit, and selecting does not clear redo. Undoing an edit still brings back the selection it was made with."] = "타일을 선택해도 실행 취소 단계가 생기지 않습니다. Ctrl+Z는 바로 마지막 편집으로 돌아가고, 선택해도 다시 실행 기록이 지워지지 않습니다. 편집을 실행 취소하면 그 편집 때의 선택은 그대로 돌아옵니다.",
             ["Updates"] = "업데이트",
             ["Sapphire checks GitHub releases once per session and shows a toast when a newer build is available. Clicking it downloads and installs the build over this copy; the new version takes effect after the game restarts. Downloads are verified against the checksum GitHub publishes."] = "Sapphire는 세션마다 한 번 GitHub 릴리스를 확인하고, 더 새로운 빌드가 있으면\n"
                 + "토스트를 띄웁니다. 토스트를 누르면 내려받아 이 사본 위에 설치하며, 새 버전은\n"

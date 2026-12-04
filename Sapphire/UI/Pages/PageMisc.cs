@@ -21,6 +21,9 @@ namespace Sapphire.UI.Pages
                 "english, korean, 한국어, auto");
             UIBuilder.Collapsible(content, Loc.T("Invert scroll direction"), s.InvertScroll,
                 v => { s.InvertScroll = v; notify?.Invoke(); }, null);
+            UIBuilder.Collapsible(content, Loc.T("Exclude tile selection from undo history"), s.UndoSkipSelection,
+                v => { s.UndoSkipSelection = v; notify?.Invoke(); },
+                body => UIBuilder.Label(body, Loc.T("Selecting tiles no longer adds undo steps: Ctrl+Z goes straight back to the last edit, and selecting does not clear redo. Undoing an edit still brings back the selection it was made with.")));
             UIBuilder.Collapsible(content, Loc.T("Keep panel layout after restart"), s.PersistPanelLayout,
                 v => { s.PersistPanelLayout = v; PanelLayout.OnOptionChanged(); notify?.Invoke(); },
                 body => UIBuilder.Label(body, Loc.T("Which panels are open, and where, is kept for the rest of the session. With this on it is restored after the game restarts too; with it off it resets on each launch.")));

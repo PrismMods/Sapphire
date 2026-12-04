@@ -10,6 +10,23 @@ namespace Sapphire
 {
     internal static class Patches
     {
+        /* Tile selection out of undo history. The game saves an undo state on every tile
+           select/deselect (SelectFloor, MultiSelectFloors, DeselectFloors), so Ctrl+Z steps back
+           through clicks and each click clears redo. In 3.4.0 exactly those three call
+           SaveState(clearRedo: true, dataHasChanged: false): edits pass dataHasChanged true;
+           decoration selection, ShowPanel and Undo itself pass clearRedo false. Undo still
+           restores the selection an edit was made with — it lives in that edit's own state. */
+        [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.SaveState))]
+        private static class SelectionUndoPatch
+        {
+            private static bool Prefix(bool clearRedo, bool dataHasChanged)
+            {
+                if (!clearRedo || dataHasChanged) return true;
+                var s = MainClass.Settings;
+                return s == null || !s.UndoSkipSelection || !MainClass.EditorSuiteOn;
+            }
+        }
+
         /* Play() switches the autoplay control tip ("Space [⎵] Pause ❚❚") back on, and when it
            runs after this frame's TickControlsTip the tip draws for one frame. Hide it again
            inside the same call. */
