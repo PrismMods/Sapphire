@@ -84,6 +84,19 @@ namespace Sapphire
 
         internal static int CurrentFloor => _floor;
 
+        /* A tab on the right rail with the VFX window. "Open" is what the user sees: not
+           collapsed AND a tile with events on show, so a bare selection doesn't hold the rail
+           open over nothing. */
+        internal static PanelKit Kit => K;
+        internal static bool IsOpen => !_userHidden && Time.frameCount - _shownFrame <= 1;
+        internal static void SetOpen(bool v) { _userHidden = !v; _sig = 0; }
+        internal static bool TabAvailable()
+        {
+            var s = MainClass.Settings;
+            if (s == null || !MainClass.EditorSuiteOn || !s.EditorNativeInspector) return false;
+            try { var ed = scnEditor.instance; return ed != null && !ed.playMode; } catch { return false; }
+        }
+
         /* What a drag from `row` carries: the whole selection when the row is part of it (every
            type in it, display order), else just the row — the way a file manager drags. */
         internal static List<ADOFAI.LevelEvent> DragSet(List<ADOFAI.LevelEvent> row)
@@ -145,7 +158,7 @@ namespace Sapphire
             // Collapsible like the event selector: × collapses to a reopen chip (keeping the tile
             // SELECTED — better chart visibility, esp. in quick-chart), the chip reopens it.
             bool baseWant = active && floor >= 0;
-            ShowChip(baseWant && _userHidden, floor);
+            ShowChip(baseWant && _userHidden && !PanelKit.OnRail(K), floor);
             if (!baseWant || _userHidden)
             {
                 K.Show(false);
@@ -185,7 +198,7 @@ namespace Sapphire
                    and the 12-frame external-change rescan all still force a re-scan. */
                 if (events.Count == 0) { K.Show(false); _empty = true; _sig = EmptySig; return; }
                 // A new tile, or the first event landing on an empty one.
-                if (floorChanged || _empty) SeedSelection(events);
+                if (floorChanged || _empty) SeedSelection();
                 _empty = false;
                 // Shell (panel/header/viewport/resize) built once + on floor change; expanding
                 // a section rebuilds only the CONTENT tree.
@@ -407,15 +420,13 @@ namespace Sapphire
             _expandedInst.Clear();
         }
 
-        /* One event: open it, there is nothing else to scan past. Several: select the first so
-           the game's hotkeys and the batch bar have a target, but leave the tree collapsed as a
-           scannable index. */
-        private static void SeedSelection(List<ADOFAI.LevelEvent> events)
+        /* A tile opens with nothing selected and the tree collapsed (user call): a click or the
+           first ↑/↓ picks a row. With _gameSel null the game keeps its own panel selection, as
+           in vanilla, so its hotkeys behave as they do without Sapphire. */
+        private static void SeedSelection()
         {
-            var first = events[0];   // events[0] is also the first row: groups keep first-seen order
-            _sel.Clear(); _sel.Add(first); _anchor = first; _gameSel = first;
-            if (events.Count == 1) _detail = first;
-            _cursorKey = _rowAnchorKey = -1L - (int)first.eventType;
+            _sel.Clear(); _anchor = null; _gameSel = null; _detail = null;
+            _cursorKey = _rowAnchorKey = long.MinValue;
         }
 
         internal static ADOFAI.LevelEventInfo InfoOf(ADOFAI.LevelEvent evt)
@@ -1043,19 +1054,53 @@ namespace Sapphire
                 img.preserveAspect = true;
                 img.raycastTarget = false;
             }
-            if (!string.IsNullOrEmpty(preview))
+            // Right-aligned in the room after the title, so a long tag list ends in … instead of
+            // running under the title; no preview where that room is too small to read.
+            var tt = lbl != null ? lbl.GetComponent<TMP_Text>() : null;
+            if (!string.IsNullOrEmpty(preview) && tt != null)
             {
                 var pGo = new GameObject("P", typeof(RectTransform));
                 pGo.transform.SetParent(bg.transform, false);
                 var pr = (RectTransform)pGo.transform;
                 pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one;
-                pr.offsetMin = new Vector2(8f, 0f); pr.offsetMax = new Vector2(-8f, 0f);
+                pr.offsetMax = new Vector2(-8f, 0f);
                 var pt = UIBuilder.Tmp(pGo, preview, 11f, TextAnchor.MiddleRight, Theme.TextMuted);
                 pt.enableWordWrapping = false;
                 pt.overflowMode = TextOverflowModes.Ellipsis;
                 pt.raycastTarget = false;
+                var follow = bg.gameObject.AddComponent<PreviewAfterTitle>();
+                follow.Title = tt; follow.Preview = pr; follow.Start0 = dw + 8f + 12f; follow.RowW = w;
+                follow.Place(tt.GetPreferredValues(title).x);
             }
             return bg;
+        }
+
+        /* Keeps a header's tag preview clear of its title. The width measured while building can
+           come out short (seen with Korean titles), and the preview then ran under the title; this
+           re-places it from what the title actually renders. */
+        private class PreviewAfterTitle : MonoBehaviour
+        {
+            internal TMP_Text Title;
+            internal RectTransform Preview;
+            internal float Start0, RowW;
+            private float _w = -1f;
+
+            internal void Place(float titleW)
+            {
+                if (Mathf.Abs(titleW - _w) < 0.5f) return;
+                _w = titleW;
+                float left = Start0 + Mathf.Min(titleW, RowW);
+                Preview.offsetMin = new Vector2(left, 0f);
+                bool room = RowW - 8f - left >= 28f;
+                if (Preview.gameObject.activeSelf != room) Preview.gameObject.SetActive(room);
+            }
+
+            private void LateUpdate()
+            {
+                if (Title == null || Preview == null) return;
+                float rw = Title.renderedWidth;
+                if (rw > 0f) Place(Mathf.Max(rw, Title.preferredWidth));
+            }
         }
 
         // ── commits (SaveStateScope, fidelity from the registry's affect flags) ──
@@ -1120,6 +1165,7 @@ namespace Sapphire
             float wheel = MainClass.WheelY;
             if (Mathf.Abs(wheel) < 0.01f) return;
             if (!RectTransformUtility.RectangleContainsScreenPoint(_viewport, Input.mousePosition, null)) return;
+            if (UI.UIBuilder.FieldTakesWheel(wheel)) return;
             _scroll = Mathf.Clamp(_scroll + wheel * 60f, 0f,
                 Mathf.Max(0f, _content.sizeDelta.y - _viewport.rect.height));
             _content.anchoredPosition = new Vector2(0f, _scroll);

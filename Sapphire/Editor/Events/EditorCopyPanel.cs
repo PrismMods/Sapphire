@@ -94,8 +94,14 @@ namespace Sapphire
                 Build(ed);
             }
             if (!_panelGo.activeSelf) _panelGo.SetActive(true);
+            var pr = (RectTransform)_panelGo.transform;
+            var spot = Spot();
+            if ((pr.anchoredPosition - spot).sqrMagnitude > 1f) pr.anchoredPosition = spot;   // a dock opened or resized
             SyncTints();
         }
+
+        // Top-right below the master switch, left of whatever is docked on the right.
+        private static Vector2 Spot() => new Vector2(-12f - UI.PanelKit.SideInset(2), -58f);
 
         internal static void Dispose()
         {
@@ -340,7 +346,7 @@ namespace Sapphire
             var r = (RectTransform)_panelGo.transform;
             r.anchorMin = r.anchorMax = new Vector2(1f, 1f);
             r.pivot = new Vector2(1f, 1f);
-            r.anchoredPosition = new Vector2(-12f, -58f); // top-right, below the master switch
+            r.anchoredPosition = Spot();
             var bg = _panelGo.AddComponent<RoundedRectGraphic>();
             bg.Radius = 10f;
             bg.color = new Color(0.07f, 0.07f, 0.09f, 0.94f);

@@ -243,7 +243,8 @@ namespace Sapphire
             var sr = (RectTransform)sGo.transform;
             sr.anchorMin = new Vector2(0f, 1f); sr.anchorMax = new Vector2(1f, 1f);
             sr.pivot = new Vector2(0.5f, 1f);
-            sr.offsetMin = new Vector2(Pad, -58f); sr.offsetMax = new Vector2(-Pad, -32f);
+            // 6 between header, search, rail and list on every side; list rows' right edge on the search's
+            sr.offsetMin = new Vector2(Pad, -60f); sr.offsetMax = new Vector2(-Pad, -34f);
             var sbg = sGo.AddComponent<RoundedRectGraphic>();
             sbg.Radius = 6f;
             sbg.color = new Color(1f, 1f, 1f, 0.07f);
@@ -276,7 +277,7 @@ namespace Sapphire
 
             // category icon rail (persistent; dimmed by tint sync while searching)
             _railBgs.Clear();
-            float cy = -64f;
+            float cy = -66f;
             for (int i = 0; i < _catIds.Count; i++)
             {
                 int idx = i;
@@ -334,8 +335,8 @@ namespace Sapphire
             _viewport = (RectTransform)vpGo.transform;
             _viewport.anchorMin = new Vector2(0f, 0f);
             _viewport.anchorMax = new Vector2(1f, 1f);
-            _viewport.offsetMin = new Vector2(Pad + RailW, 8f);
-            _viewport.offsetMax = new Vector2(-4f, -64f);
+            _viewport.offsetMin = new Vector2(Pad + RailW - 1f, 8f);   // rows sit 3 in: 6 off the rail
+            _viewport.offsetMax = new Vector2(-(Pad - 3f), -64f);       // rows start 2 down: level with the rail
             vpGo.AddComponent<RectMask2D>();
             var vImg = vpGo.AddComponent<Image>();
             vImg.color = new Color(0f, 0f, 0f, 0.01f);

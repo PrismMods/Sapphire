@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -90,12 +91,9 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("EventRows: hitsound preview failed: " + ex.Message); }
         }
 
-        internal static float PropertyRow(Ctx c, scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi,
-            string key, object val, float y)
+        // The game's own label for a property, as its inspector shows it.
+        internal static string LabelOf(ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi, string key)
         {
-            var content = c.Content;
-            float panelW = c.PanelW;
-            string lbl = key;
             try
             {
                 string lockey = null;
@@ -105,9 +103,61 @@ namespace Sapphire
                 if (!string.IsNullOrEmpty(lockey)) loc = GameCompat.StrCheck(lockey, out ex, null);
                 if (!ex) loc = GameCompat.StrCheck("editor." + evt.eventType + "." + key, out ex, null);
                 if (!ex) loc = GameCompat.StrCheck("editor." + key, out ex, null);
-                lbl = ex && !string.IsNullOrEmpty(loc) ? loc : Loc.T(key);
+                return ex && !string.IsNullOrEmpty(loc) ? loc : Loc.T(key);
             }
-            catch { }
+            catch { return key; }
+        }
+
+        /* The rows Render would draw (shown, not switched off), as "label: value" pieces for a hover
+           tip, so events of one type can be told apart without opening them. */
+        internal static List<string> Details(ADOFAI.LevelEvent evt, string labelColor)
+        {
+            var list = new List<string>();
+            var info = EditorEventPanel.InfoOf(evt);
+            var data = EditorEvents.EventData(evt);
+            if (info == null || info.propertiesInfo == null || data == null) return list;
+            foreach (var kvp in info.propertiesInfo)
+            {
+                var pi = kvp.Value;
+                string key = kvp.Key;
+                object val;
+                if (pi == null || !data.TryGetValue(key, out val)) continue;
+                try
+                {
+                    if (pi.invisible) continue;
+                    var pt = pi.type;
+                    if (pt == ADOFAI.PropertyType.Note || pt == ADOFAI.PropertyType.Export || pt == ADOFAI.PropertyType.ParticlePlayback) continue;
+                    if (!pi.CheckIfShown(evt, null)) continue;
+                    bool off;
+                    if (evt.disabled != null && evt.disabled.TryGetValue(key, out off) && off) continue;
+                }
+                catch { continue; }
+                string v = TipVal(val);
+                if (v.Length > 40) v = v.Substring(0, 39) + "…";
+                list.Add("<color=#" + labelColor + ">" + LabelOf(evt, pi, key) + "</color> " + v);
+            }
+            return list;
+        }
+
+        private static string TipVal(object v)
+        {
+            if (v is Enum en) return LocEnum(en.GetType().Name, en.ToString());
+            if (v is bool b) return b ? "✓" : "✕";
+            if (v is Vector2 p) return TipComp(p.x) + ", " + TipComp(p.y);
+            if (v is Tuple<int, TileRelativeTo> t) return t.Item1 + " " + LocEnum("TileRelativeTo", t.Item2.ToString());
+            if (v is Tuple<float, float> r) return FormatVal(r.Item1) + " ~ " + FormatVal(r.Item2);
+            if (v is Tuple<Vector2, Vector2> rv) return "(" + TipVal(rv.Item1) + ") ~ (" + TipVal(rv.Item2) + ")";
+            return FormatVal(v).Replace("\n", " ").Replace("\r", "").Replace("<", "‹");
+        }
+
+        private static string TipComp(float f) => float.IsNaN(f) ? "–" : FormatVal(f);
+
+        internal static float PropertyRow(Ctx c, scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi,
+            string key, object val, float y)
+        {
+            var content = c.Content;
+            float panelW = c.PanelW;
+            string lbl = LabelOf(evt, pi, key);
 
             bool canDisable = false;
             try { canDisable = pi.canBeDisabled; } catch { }
@@ -288,7 +338,7 @@ namespace Sapphire
             // A LongString (an editor comment) is multi-line in vanilla; one line hid all but its start.
             bool longText = false;
             try { longText = pi.type == ADOFAI.PropertyType.LongString; } catch { }
-            int lines = longText ? 3 : 1;
+            int lines = longText ? 2 : 1;   // the least; a long text grows its field (FitTall)
             var lblGo = Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f;
             /* data[key] holds the BOXED, TYPED value. Anything the branches above didn't claim
                would be rendered by FormatVal as a type name and written back by CommitText as
@@ -350,7 +400,7 @@ namespace Sapphire
                 Cell(content, Loc.T("Audio"), x + inputW + Gap, y, rightW, RowH,
                     () => { EditorVisualizer.Open(); EditorVisualizer.Kit.BringToFront(); }, true);
             }
-            return y - (RowH * lines + Gap);
+            return y - (((RectTransform)field.transform).sizeDelta.y + Gap);
         }
 
         // ── commits ──────────────────────────────────────────────────────────
@@ -680,7 +730,77 @@ namespace Sapphire
             field.lineType = multi ? TMP_InputField.LineType.MultiLineNewline : TMP_InputField.LineType.SingleLine;
             field.text = value;
             field.onEndEdit.AddListener(v => commit(v));
+            if (multi) FitTall(content, field, txt, RowH * lines);
             return field;
+        }
+
+        /* A multi-line field is as tall as its text, from minH up to TallMax; past that it scrolls,
+           with a scrollbar and the wheel (UIBuilder.FieldTakesWheel). Typing resizes it in place and
+           moves the rows under it, since a value edit doesn't rebuild the panel. */
+        private const float TallMax = RowH * 10f;
+        private static void FitTall(RectTransform content, TMP_InputField field, TextMeshProUGUI txt, float minH)
+        {
+            var r = (RectTransform)field.transform;
+            var tr = txt.rectTransform;
+            Scrollbar bar = null;
+            bool live = false;
+            field.scrollSensitivity = 0f;   // its own wheel handling: FieldTakesWheel does it
+            UIBuilder.WheelField(field);
+            Action fit = () =>
+            {
+                float need = txt.GetPreferredValues(field.text, r.sizeDelta.x - 14f, 0f).y + 8f;
+                bool over = need > TallMax;
+                float h = Mathf.Clamp(need, minH, TallMax), d = h - r.sizeDelta.y;
+                if (Mathf.Abs(d) > 0.5f)
+                {
+                    if (live)
+                    {
+                        float top = r.anchoredPosition.y;
+                        foreach (RectTransform s in content)
+                            if (s != r && s.anchoredPosition.y < top - 0.5f) s.anchoredPosition -= new Vector2(0f, d);
+                        content.sizeDelta += new Vector2(0f, d);
+                    }
+                    r.sizeDelta = new Vector2(r.sizeDelta.x, h);
+                }
+                if (over && bar == null) bar = TallBar(r);
+                if (bar != null && bar.gameObject.activeSelf != over) bar.gameObject.SetActive(over);
+                float right = over ? -14f : -7f;
+                if (Mathf.Abs(tr.offsetMax.x - right) > 0.1f) tr.offsetMax = new Vector2(right, tr.offsetMax.y);
+                var want = over ? bar : null;
+                if (field.verticalScrollbar != want)
+                {
+                    field.verticalScrollbar = want;
+                    field.enabled = false; field.enabled = true;   // OnEnable sizes the bar to the text
+                }
+            };
+            fit();
+            live = true;
+            field.onValueChanged.AddListener(_ => fit());
+        }
+
+        private static Scrollbar TallBar(RectTransform field)
+        {
+            var go = new GameObject("SB", typeof(RectTransform));
+            go.transform.SetParent(field, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = new Vector2(1f, 0f); rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(-8f, 4f); rt.offsetMax = new Vector2(-3f, -4f);
+            var track = go.AddComponent<RoundedRectGraphic>();
+            track.Radius = 2.5f;
+            track.color = new Color(1f, 1f, 1f, 0.06f);
+            var hGo = new GameObject("H", typeof(RectTransform));
+            hGo.transform.SetParent(go.transform, false);
+            var hr = (RectTransform)hGo.transform;
+            hr.offsetMin = hr.offsetMax = Vector2.zero;
+            var handle = hGo.AddComponent<RoundedRectGraphic>();
+            handle.Radius = 2.5f;
+            handle.color = new Color(1f, 1f, 1f, 0.35f);
+            var sb = go.AddComponent<Scrollbar>();
+            sb.handleRect = hr;
+            sb.targetGraphic = handle;
+            sb.direction = Scrollbar.Direction.TopToBottom;   // value 0 = top, as TMP_InputField scrolls
+            sb.navigation = new Navigation { mode = Navigation.Mode.None };
+            return sb;
         }
 
         // ── small shared helpers ──────────────────────────────────────────────

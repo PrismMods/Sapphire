@@ -279,6 +279,8 @@ namespace Sapphire.UI
             });
         }
 
+        internal static bool OnRail(PanelKit kit) { var t = TabFor(kit); return t != null && t.Side != 0; }
+
         private static DockTab TabFor(PanelKit kit)
         {
             for (int i = 0; i < _tabbable.Count; i++) if (_tabbable[i].Kit == kit) return _tabbable[i];
@@ -313,6 +315,15 @@ namespace Sapphire.UI
         /* An EMPTY sidebar has no body to split, so a drop there joins its rail. This is also
            what bootstraps a side that has no rail yet — the right one starts with no tabs, and
            without this its first drop could only ever stack. */
+        // Canvas units a side's docks take from its screen edge (its column, or the folded rail; 0 with
+        // neither), for overlays that sit beside the docks instead of over them.
+        internal static float SideInset(int side)
+        {
+            if (SideHasVisiblePanel(side)) return (side == 1 ? _sideWL : _sideWR) + DockMargin;
+            var g = _stripGo[Ix(side)];
+            return g != null && g.activeSelf ? RailW + DockMargin : 0f;
+        }
+
         internal static bool SideHasVisiblePanel(int side)
         {
             var list = SideList(side);
@@ -1286,6 +1297,7 @@ namespace Sapphire.UI
             float wheel = MainClass.WheelY;
             if (Mathf.Abs(wheel) < 0.01f) return;
             if (!RectTransformUtility.RectangleContainsScreenPoint(_view, Input.mousePosition, null)) return;
+            if (UIBuilder.FieldTakesWheel(wheel)) return;
             _scroll = Mathf.Clamp(_scroll + wheel * 60f, 0f, MaxScroll());
             _content.anchoredPosition = new Vector2(0f, 28f + _scroll);
         }

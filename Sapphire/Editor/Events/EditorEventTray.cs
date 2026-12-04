@@ -215,7 +215,7 @@ namespace Sapphire
             ClickHandler.Attach(rowGo, () => { f.Open = !f.Open; _dirty = true; });
             var src = rowGo.AddComponent<EventDragSource>();
             src.FromTray = true; src.Folder = f; src.Events = () => f.Events;
-            HoverTip.Attach(rowGo, Loc.T("Click to open · drag onto a tile · Shift replaces its events"));
+            HoverTip.Attach(rowGo, () => FolderTip(f));
             DelButton(rowGo, () => { _folders.Remove(f); _dirty = true; });
             return bg;
         }
@@ -231,13 +231,45 @@ namespace Sapphire
             ClickHandler.Attach(rowGo, () => { if (!f.Editing.Remove(e)) f.Editing.Add(e); _dirty = true; });
             var src = rowGo.AddComponent<EventDragSource>();
             src.FromTray = true; src.Folder = f; src.Events = () => new List<ADOFAI.LevelEvent> { e };
-            HoverTip.Attach(rowGo, Loc.T("Click to edit · drag onto a tile"));
+            HoverTip.Attach(rowGo, () => EventTip(e));
             DelButton(rowGo, () =>
             {
                 f.Events.Remove(e); f.Editing.Remove(e);
                 if (f.Events.Count == 0) _folders.Remove(f);
                 _dirty = true;
             });
+        }
+
+        // ── hover tips: what each event is set to, since a folder often holds one type many times ──
+
+        private const int TipLines = 14, TipEvents = 8, TipPerEvent = 3;
+
+        private static string Muted => ColorUtility.ToHtmlStringRGB(Theme.TextMuted);
+
+        private static string EventTip(ADOFAI.LevelEvent e)
+        {
+            var sb = new System.Text.StringBuilder("<b>" + EditorEventPanel.EventTitle(e) + EditorEventPanel.TagSuffix(e) + "</b>");
+            var d = EventRows.Details(e, Muted);
+            for (int i = 0; i < d.Count && i < TipLines; i++) sb.Append('\n').Append(d[i]);
+            if (d.Count > TipLines) sb.Append("\n<color=#").Append(Muted).Append(">+").Append(d.Count - TipLines).Append("</color>");
+            return sb.Append("\n<size=85%><color=#").Append(Muted).Append('>')
+                     .Append(Loc.T("Click to edit · drag onto a tile")).Append("</color></size>").ToString();
+        }
+
+        private static string FolderTip(Folder f)
+        {
+            var sb = new System.Text.StringBuilder("<b>" + LabelOf(f) + "</b>");
+            for (int i = 0; i < f.Events.Count && i < TipEvents; i++)
+            {
+                var e = f.Events[i];
+                var d = EventRows.Details(e, Muted);
+                sb.Append("\n• ").Append(EditorEventPanel.EventTitle(e));
+                for (int k = 0; k < d.Count && k < TipPerEvent; k++) sb.Append(k == 0 ? " — " : " · ").Append(d[k]);
+                if (d.Count > TipPerEvent) sb.Append(" …");
+            }
+            if (f.Events.Count > TipEvents) sb.Append("\n<color=#").Append(Muted).Append(">+").Append(f.Events.Count - TipEvents).Append("</color>");
+            return sb.Append("\n<size=85%><color=#").Append(Muted).Append('>')
+                     .Append(Loc.T("Click to open · drag onto a tile · Shift replaces its events")).Append("</color></size>").ToString();
         }
 
         // ── small builders ──────────────────────────────────────────────────────

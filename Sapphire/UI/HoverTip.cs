@@ -1,3 +1,4 @@
+using System;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -15,6 +16,7 @@ namespace Sapphire.UI
         private const float Delay = 0.4f, MaxW = 280f, PadX = 8f, PadY = 5f;
 
         public string Text;
+        public Func<string> Source;   // read on hover instead of Text: for a tip that follows edits
 
         private static HoverTip _hot;
         private static float _enterAt;
@@ -30,7 +32,18 @@ namespace Sapphire.UI
             t.Text = text;
         }
 
-        public void OnPointerEnter(PointerEventData e) { _hot = this; _enterAt = Time.unscaledTime; _dismissed = false; }
+        internal static void Attach(GameObject go, Func<string> source)
+        {
+            if (go == null || source == null) return;
+            var t = go.GetComponent<HoverTip>() ?? go.AddComponent<HoverTip>();
+            t.Source = source;
+        }
+
+        public void OnPointerEnter(PointerEventData e)
+        {
+            _hot = this; _enterAt = Time.unscaledTime; _dismissed = false;
+            if (Source != null) try { Text = Source(); } catch { Text = null; }
+        }
 
         public void OnPointerExit(PointerEventData e) { if (_hot == this) { _hot = null; Hide(); } }
 
@@ -40,7 +53,7 @@ namespace Sapphire.UI
         {
             if (_hot != this) return;
             if (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1)) { _dismissed = true; Hide(); }
-            if (_dismissed || Time.unscaledTime - _enterAt < Delay) return;
+            if (_dismissed || Time.unscaledTime - _enterAt < Delay || string.IsNullOrEmpty(Text)) return;
             Show(Text);
         }
 

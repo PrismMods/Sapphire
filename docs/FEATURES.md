@@ -37,11 +37,13 @@ An Adobe-style toolbar replaces the event palette. Digit keys
 
 Other QoL tools:
 
-- **Selective copy + mirror** panel (multi-select, top-right) — copy multiple tiles, mirror geometry.
+- **Selective copy + mirror** panel (multi-select, top-right, beside any panels docked on the right) — copy multiple tiles, mirror geometry.
   Its `Delete` button removes the checked event types from every selected tile in one undo step.
 - **Event panel** — clicking an event opens its settings in a view of their own: `Esc` (or `‹ Back`)
   returns to the list, `↑` / `↓` step through the tile's events while no text field has the keyboard.
-  `Alt+Backspace` deletes every event on the selected tile(s) and keeps the tiles.
+  `Alt+Backspace` deletes every event on the selected tile(s) and keeps the tiles. It is the
+  **Event settings** tab on the right rail, grouped with the VFX window: one of the two shows at a
+  time, and its tab reopens it after `×`.
 - **One SetSpeed per tile** — adding a second one selects the existing one instead, a paste keeps
   the pasted one, and Sapphire's tools fold their speed change into the tile's own.
 - **Filter browser** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable,
@@ -472,8 +474,8 @@ right sidebar works the same way; it just starts with no tabs on it.
   collapsed group's header (a tile with seven `MoveDecorations` events no longer renders as
   seven identical rows).
 - **Event tree selection** — clicking a row selects it (Ctrl toggles, Shift extends); the
-  `▸` button at its left — which also carries the event's icon — expands it. A tile with one event opens with it selected and
-  expanded; with several, the first is selected and the tree stays collapsed.
+  `▸` button at its left — which also carries the event's icon — expands it. A tile opens with
+  no event selected and the tree collapsed; a click or the first `↑` / `↓` picks a row.
   `↑` / `↓` move the selection one row (`Shift` extends it) whenever you aren't typing in a field.
 - **Copy / paste events** — `Copy` in the panel's selection bar copies the selected events and
   confirms with a notification. `Ctrl+V` (or `Paste` in the tile menu) REPLACES every selected
@@ -483,7 +485,9 @@ right sidebar works the same way; it just starts with no tabs on it.
   sidebar tab). Every drop becomes a **folder** of what that drag carried: drag a row, a group
   header, or — with several rows selected — the whole selection, any mix of types. Dropping onto an
   existing folder adds to it. Click a folder to list its events; click an event to edit its
-  properties right there (on the tray's copy). Drag a folder, or one event out of it, onto a tile
+  properties right there (on the tray's copy). Hover an event to see what it is set to (its shown,
+  switched-on properties), or a folder to see the first few of each of its events, so a folder of
+  one type many times reads without opening it. Drag a folder, or one event out of it, onto a tile
   (or onto the event panel, meaning its tile) to add; hold `Shift` while dropping to replace that
   tile's events. Rows can also be dragged straight from the event panel onto another tile. A card
   follows the cursor naming the target; `Esc` cancels. Everything in the tray is a copy and lasts

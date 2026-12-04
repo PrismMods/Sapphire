@@ -72,6 +72,27 @@ namespace Sapphire.UI
         // component nested inside it (the caret is spawned under the viewport), so the
         // field GO becomes the viewport and `txt` its child. Returns the field; caller
         // wires contentType / events / initial text.
+        /* Tall multi-line fields (EventRows' editor comments) take the wheel while the pointer is on
+           them and they overflow: panels scroll by polling the wheel themselves, so a field never got
+           it and text scrolled down to the caret could not come back up. Panels ask here first. */
+        private static readonly List<TMP_InputField> _wheelFields = new List<TMP_InputField>();
+        internal static void WheelField(TMP_InputField f) { if (!_wheelFields.Contains(f)) _wheelFields.Add(f); }
+        internal static bool FieldTakesWheel(float wheel)
+        {
+            for (int i = _wheelFields.Count - 1; i >= 0; i--)
+            {
+                var f = _wheelFields[i];
+                if (f == null) { _wheelFields.RemoveAt(i); continue; }
+                var sb = f.verticalScrollbar;
+                var r = (RectTransform)f.transform;
+                if (sb == null || !f.isActiveAndEnabled || !RectTransformUtility.RectangleContainsScreenPoint(r, Input.mousePosition, null)) continue;
+                float over = Mathf.Max(1f, f.textComponent.preferredHeight - r.rect.height);
+                sb.value = Mathf.Clamp01(sb.value + wheel * 60f / over);
+                return true;
+            }
+            return false;
+        }
+
         public static TMP_InputField BuildInputField(GameObject fieldGo, TextMeshProUGUI txt)
         {
             var input = fieldGo.AddComponent<TMP_InputField>();

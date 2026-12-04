@@ -398,7 +398,9 @@ namespace Sapphire
                             () => EditorVariables.IsOpen, EditorVariables.SetOpen);
                         UI.PanelKit.RegisterTabbable(EditorScript.Kit, Loc.T("Script"), EditorScript.TabAvailable,
                             () => EditorScript.IsOpen, EditorScript.SetOpen);
-                        // The one panel that starts on the RIGHT rail.
+                        // The RIGHT rail: event settings first, so it wins a tie for the open slot.
+                        UI.PanelKit.RegisterTabbable(EditorEventPanel.Kit, Loc.T("Event settings"), EditorEventPanel.TabAvailable,
+                            () => EditorEventPanel.IsOpen, EditorEventPanel.SetOpen, true, 2);
                         UI.PanelKit.RegisterTabbable(EditorVfx.Kit, Loc.T("VFX"), EditorVfx.TabAvailable,
                             () => EditorVfx.IsOpen, EditorVfx.SetOpen, true, 2);
                     }

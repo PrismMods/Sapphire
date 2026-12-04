@@ -519,6 +519,7 @@ namespace Sapphire
             ["No clear onset found."] = "뚜렷한 첫 소리를 찾지 못했습니다.",
             ["Level has no tiles yet."] = "아직 타일이 없습니다.",
             ["VFX"] = "시각 효과",
+            ["Event settings"] = "이벤트 설정",
             ["Modifiers"] = "수정",
             ["Conveniences"] = "편의 기능",
             ["DLC"] = "DLC",
