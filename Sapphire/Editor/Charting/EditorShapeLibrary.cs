@@ -19,13 +19,19 @@ namespace Sapphire
         private const float PanelW = 620f, HeaderH = 28f;
         private const float Pad = PanelKit.Pad;
 
-        // Rail column = a fraction of the panel width (clamped), so both columns flex on resize/dock.
+        // Rail column = a fraction of the panel width (clamped), so both columns flex on resize/dock;
+        // stacked, the list spans the panel above the detail.
         private static float RailWidth()
         {
-            float pw = K.Built ? ((RectTransform)K.PanelGo.transform).sizeDelta.x : PanelW;
+            float pw = K.Built ? ((RectTransform)K.PanelGo.transform).rect.width : PanelW;
+            if (_stacked) return Mathf.Max(160f, pw - Pad * 2f);
             return Mathf.Clamp(pw * 0.28f, 120f, 240f);
         }
 
+        private const float StackBelowW = 480f;
+        private static bool _stacked;    // docked or narrow: list on top, scrolling with the detail
+        private static float _railH;     // the list's height, for what sits under it when stacked
+        private static int _lastDock;
         private static Vector2 _lastSize;
 
         private static Vector2 _size = new Vector2(PanelW, 520f);
@@ -76,6 +82,7 @@ namespace Sapphire
             _fName = _fCat = _fExpr = null; _formHint = null; _insertHint = null;
             _relOverride.Clear(); _nOverride.Clear(); _rotate.Clear();
             _open = false; _selfChecked = false; _scroll = 0f; _formOpen = false;
+            _stacked = false; _railH = 0f;
         }
 
         // ── shell ────────────────────────────────────────────────────────────
@@ -109,18 +116,34 @@ namespace Sapphire
             _content.anchoredPosition = new Vector2(0f, _scroll);
 
             Relayout();
-            _lastSize = panel.sizeDelta;
+            _lastSize = panel.rect.size; _lastDock = K.DockSide;
             ResizeHandle.AttachAll(panel, true, 380f, 320f);   // 8 edges/corners + BR grip
         }
 
-        // Column offsets from the current rail width — re-run on every resize/dock.
+        // Two columns, or (docked in a side panel / narrower than StackBelowW) the list stacked on
+        // top inside the scrolling content — re-run on every resize/dock.
         private static void Relayout()
         {
             if (_railHost == null || _viewport == null) return;
+            _stacked = K.DockSide != 0 || ((RectTransform)K.PanelGo.transform).rect.width < StackBelowW;
             float rw = RailWidth();
-            _railHost.offsetMin = new Vector2(Pad, Pad);
-            _railHost.offsetMax = new Vector2(Pad + rw, -HeaderH - 2f);
-            _viewport.offsetMin = new Vector2(Pad + rw + Pad, Pad);
+            if (_stacked)
+            {
+                _railHost.SetParent(_content, false);
+                _railHost.anchorMin = _railHost.anchorMax = _railHost.pivot = new Vector2(0f, 1f);
+                _railHost.anchoredPosition = new Vector2(0f, -2f);
+                _railHost.sizeDelta = new Vector2(rw, _railH);
+                _viewport.offsetMin = new Vector2(Pad, Pad);
+            }
+            else
+            {
+                _railHost.SetParent(K.PanelGo.transform, false);
+                _railHost.anchorMin = new Vector2(0f, 0f); _railHost.anchorMax = new Vector2(0f, 1f);
+                _railHost.pivot = new Vector2(0f, 1f);
+                _railHost.offsetMin = new Vector2(Pad, Pad);
+                _railHost.offsetMax = new Vector2(Pad + rw, -HeaderH - 2f);
+                _viewport.offsetMin = new Vector2(Pad + rw + Pad, Pad);
+            }
             _viewport.offsetMax = new Vector2(-Pad, -HeaderH - 2f);
         }
 
@@ -129,9 +152,9 @@ namespace Sapphire
         {
             if (!K.Built) return;
             var r = (RectTransform)K.PanelGo.transform;
-            if ((r.sizeDelta - _lastSize).sqrMagnitude > 1f)
+            if ((r.rect.size - _lastSize).sqrMagnitude > 1f || K.DockSide != _lastDock)
             {
-                _lastSize = r.sizeDelta;
+                _lastSize = r.rect.size; _lastDock = K.DockSide;
                 Relayout();
                 BuildRail();
                 BuildPreview();
@@ -182,13 +205,13 @@ namespace Sapphire
             {
                 string c = cat;
                 bool collapsed = _collapsed.Contains(c);
-                bool builtin = c == ShapeStore.BuiltInCat;
+                bool builtin = ShapeStore.IsBuiltInCat(c);
 
                 var hgo = RailRow(y, rowH, new Color(1f, 1f, 1f, 0.06f));
                 // collapse arrow (+ = expand, − = collapse) — plain ASCII, always available
                 var arrow = SmallBtn(hgo, collapsed ? "+" : "−", 2f, 18f, () => { if (collapsed) _collapsed.Remove(c); else _collapsed.Add(c); BuildRail(); });
                 if (builtin)
-                    RailLabel(hgo, c, 22f, rw - 30f, Theme.Text, 12f);
+                    RailLabel(hgo, Loc.T(c), 22f, rw - 30f, Theme.Text, 12f);
                 else
                 {
                     MakeMiniFieldIn(hgo, 22f, 2f, rw - 46f, rowH - 4f, c, txt => { ShapeStore.RenameCategory(c, txt); BuildRail(); });
@@ -215,6 +238,15 @@ namespace Sapphire
             y -= 4f;
             SmallTextBtn(y, 0f, rw * 0.5f - 3f, rowH, Loc.T("+ Category"), () => { ShapeStore.AddCategory(NextCatName()); BuildRail(); });
             SmallTextBtn(y, rw * 0.5f + 3f, rw * 0.5f - 3f, rowH, Loc.T("+ Shape"), () => { _formOpen = true; BuildPreview(); });
+
+            float h = -y + rowH;
+            bool moved = Mathf.Abs(h - _railH) > 0.5f;
+            _railH = h;
+            if (_stacked)
+            {
+                _railHost.sizeDelta = new Vector2(rw, _railH);
+                if (moved) BuildPreview();   // the detail sits under the list
+            }
         }
 
         private static string NextCatName()
@@ -232,14 +264,19 @@ namespace Sapphire
         private static void BuildPreview()
         {
             if (_content == null) return;
-            ClearChildren(_content);
+            for (int i = _content.childCount - 1; i >= 0; i--)
+            {
+                var ch = _content.GetChild(i);
+                if (ch != _railHost) UnityEngine.Object.Destroy(ch.gameObject);   // stacked, the list lives here
+            }
             float w = Mathf.Max(160f, _viewport != null ? _viewport.rect.width : _size.x - Pad * 3f - RailWidth());
+            float top = _stacked ? -(_railH + 14f) : -2f;
 
-            if (_formOpen) { BuildForm(w); return; }
+            if (_formOpen) { BuildForm(w, top); return; }
 
             var sh = SelShape();
-            if (sh == null) { _content.sizeDelta = Vector2.zero; return; }
-            float y = -2f;
+            if (sh == null) { _content.sizeDelta = new Vector2(0f, _stacked ? _railH + 8f : 0f); ClampScroll(); return; }
+            float y = top;
             foreach (var v in sh.Variants) y = AddShapeBlock(y, w, sh, v);
             _content.sizeDelta = new Vector2(0f, -y + 6f);
             ClampScroll();
@@ -270,33 +307,41 @@ namespace Sapphire
             double[] rel = CurRel(sh, v);
             int n = ReadN(sh, v);
             bool[] mask = v.Twirls;
-            float fx = 0f;
+            // angle fields wrap; the first line leaves room for the × N field on its right
+            const float SumW = 70f;
+            float lineEnd = w - 100f, fx = 0f, fy = y;
             for (int i = 0; i < rel.Length; i++)
             {
                 int ii = i;
-                MakeMiniField(_content, fx, y, FieldW, FieldH, Trim(rel[i]) + (i < mask.Length && mask[i] ? "t" : ""),
+                if (fx > 0f && fx + FieldW > (fy == y ? lineEnd : w)) { fx = 0f; fy -= FieldH + 4f; }
+                MakeMiniField(_content, fx, fy, FieldW, FieldH, Trim(rel[i]) + (i < mask.Length && mask[i] ? "t" : ""),
                     s => EditAngle(sh, v, ii, s));
                 fx += FieldW + FieldGap;
             }
-            EventRows.Label(_content, "(sum " + Trim(sh.Base) + ")", fx + 2f, y - 3f, 70f, MetaH, Theme.TextMuted);
+            if (fx > 0f && fx + SumW > (fy == y ? lineEnd : w)) { fx = 0f; fy -= FieldH + 4f; }
+            EventRows.Label(_content, "(sum " + Trim(sh.Base) + ")", fx + 2f, fy - 3f, SumW, MetaH, Theme.TextMuted);
             EventRows.Label(_content, "×", w - 96f, y - 2f, 14f, FieldH, Theme.TextMuted);
             MakeMiniField(_content, w - 80f, y, 52f, FieldH, n.ToString(), s => EditN(sh, v, s), true);
-            y -= FieldH + 6f;
+            y = fy - (FieldH + 6f);
 
             bool rotate = _rotate.TryGetValue(Key(sh, v), out var rv) && rv;
             var g = MakePreview(_content, 0f, y, w, PreviewH);
             g.SetPath(BuildSteps(sh, v, rel, n, rotate));
             y -= PreviewH + 6f;
 
-            MakeButton(_content, Loc.T("Insert"), 0f, y, BtnW, BtnH, () => InsertShape(sh, v, ReadN(sh, v)));
             bool anyTwirl = false; foreach (var m in mask) anyTwirl |= m;
+            float bw = anyTwirl ? Mathf.Min(BtnW, (w - 8f) * 0.58f) : Mathf.Min(BtnW, w);
+            float rotW = Mathf.Min(96f, w - bw - 8f);
+            MakeButton(_content, Loc.T("Insert"), 0f, y, bw, BtnH, () => InsertShape(sh, v, ReadN(sh, v)));
             if (anyTwirl)
-                MakeButton(_content, Loc.T("Rotate"), BtnW + 8f, y, 96f, BtnH, () => { _rotate[Key(sh, v)] = !rotate; BuildPreview(); });
+                MakeButton(_content, Loc.T("Rotate"), bw + 8f, y, rotW, BtnH, () => { _rotate[Key(sh, v)] = !rotate; BuildPreview(); });
             // Insert needs a tile to build from and now refuses without one; say so rather than
-            // leaving the button looking broken.
-            _insertHint = ContentLabel("", BtnW + (anyTwirl ? 112f : 8f), y, w - BtnW - 120f,
-                BtnH, Theme.TextMuted);
-            y -= BtnH + BlockGap;
+            // leaving the button looking broken. Too narrow beside the buttons: under them.
+            float hx = bw + (anyTwirl ? rotW + 16f : 8f);
+            bool hintBelow = w - hx < 90f;
+            _insertHint = hintBelow ? ContentLabel("", 0f, y - BtnH - 2f, w, MetaH, Theme.TextMuted)
+                                    : ContentLabel("", hx, y, w - hx, BtnH, Theme.TextMuted);
+            y -= BtnH + BlockGap + (hintBelow ? MetaH + 2f : 0f);
             return y;
         }
 
@@ -323,9 +368,8 @@ namespace Sapphire
 
         // ── new-shape form ────────────────────────────────────────────────────
 
-        private static void BuildForm(float w)
+        private static void BuildForm(float w, float y)
         {
-            float y = -2f;
             EventRows.Label(_content, Loc.T("New shape"), 0f, y, w, CapH, Theme.Text); y -= CapH + 6f;
 
             EventRows.Label(_content, Loc.T("Name"), 0f, y, 70f, FieldH, Theme.TextMuted);

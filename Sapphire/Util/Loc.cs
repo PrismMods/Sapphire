@@ -638,6 +638,8 @@ namespace Sapphire
             ["Multiply"] = "승수",
             ["Create"] = "생성",
             ["Rotate"] = "회전",
+            ["Built-in"] = "기본 제공",
+            ["Circles"] = "원형",
             ["Target BPM"] = "목표 BPM",
             ["Multiplier"] = "배수",
             ["BPM"] = "BPM",

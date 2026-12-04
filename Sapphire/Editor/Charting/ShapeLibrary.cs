@@ -37,9 +37,10 @@ namespace Sapphire
     {
         public readonly double Base;
         public readonly KeyVariant[] Variants;
+        public string Category = ShapeStore.BuiltInCat;
         public ShapeDef(double baseAngle, params KeyVariant[] variants) { Base = baseAngle; Variants = variants; }
 
-        public string Name => ((int)System.Math.Round(Base)) + "°";
+        public string Name => Base.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "°";
 
         private int GenericDefaultN
         {
@@ -102,6 +103,11 @@ namespace Sapphire
             new ShapeDef(240, new KeyVariant(2, new double[] { 30, 210 }, new bool[] { false, false }),
                               new KeyVariant(3, new double[] { 30, 30, 180 }, new bool[] { true, true, false })),
             new ShapeDef(270, new KeyVariant(2, new double[] { 30, 240 }, new bool[] { false, false })),
+            // Pseudo circles, from 이하늘's charts (tuforums creator 2085).
+            new ShapeDef(345, new KeyVariant(2, new double[] { 30, 315 }, new bool[] { false, false }))
+                { Category = ShapeStore.CirclesCat },
+            new ShapeDef(348.75, new KeyVariant(2, new double[] { 30, 318.75 }, new bool[] { false, false }, 32))
+                { Category = ShapeStore.CirclesCat },
         };
     }
 }

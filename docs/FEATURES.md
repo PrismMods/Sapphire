@@ -245,10 +245,11 @@ There are **two BPMs**, and the difference is the whole tool:
 ## Shape library
 
 A dockable, resizeable palette of reusable **shapes** — each a base angle subdivided into
-key-count variants, inserted as a repeating pseudo.
+key-count variants, inserted as a repeating pseudo. Docked in a side panel, or narrower than
+480, it stacks the category list above the shape instead of beside it, and the angle fields wrap.
 
-- **Categories** — a collapsible rail: **Built-in** (90° / 120° / 240° / 270°) plus your own
-  categories. `+ Category` / `+ Shape`; rename inline; `×` deletes (with a confirmation popup).
+- **Categories** — a collapsible rail: **Built-in** (90° / 120° / 240° / 270°) and **Circles** (345° / 348.75°:
+  2-key pseudo circles of 24 and 32 units) plus your own categories. `+ Category` / `+ Shape`; rename inline; `×` deletes (with a confirmation popup).
 - **Variants** — each shape offers key-count variants (e.g. 2-key, 3-key). Per variant:
   - **Editable angles** — each tile's charter is a field; editing one rebalances the others so
     the run still sums to the base angle. `t` marks twirled tiles.

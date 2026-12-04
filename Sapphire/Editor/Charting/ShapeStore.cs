@@ -29,6 +29,9 @@ namespace Sapphire
     internal static class ShapeStore
     {
         internal const string BuiltInCat = "Built-in";
+        internal const string CirclesCat = "Circles";
+        // Categories that come with the mod: fixed name, can't be deleted, never persisted.
+        internal static bool IsBuiltInCat(string c) => c == BuiltInCat || c == CirclesCat;
         // Angle-pad captures land here: the pad's expression is already the WHOLE run (groups are
         // flattened), so repeating it would be wrong.
         internal const string PadCat = "From Angle Pad";
@@ -61,11 +64,11 @@ namespace Sapphire
         private static void Ensure()
         {
             if (_shapes != null) return;
-            _categories = new List<string> { BuiltInCat };
+            _categories = new List<string> { BuiltInCat, CirclesCat };
             _shapes = new List<ShapeEntry>();
             foreach (var def in ShapeLibrary.All)
             {
-                var e = new ShapeEntry { Id = "b:" + def.Name, Name = def.Name, Category = BuiltInCat, Base = def.Base, BuiltIn = true };
+                var e = new ShapeEntry { Id = "b:" + def.Name, Name = def.Name, Category = def.Category, Base = def.Base, BuiltIn = true };
                 foreach (var v in def.Variants)
                     e.Variants.Add(new ShapeVariant { K = v.K, Angles = def.Unit(v.K), Twirls = def.Twirls(v.K), N = def.DefaultN(v.K) });
                 _shapes.Add(e);
@@ -117,7 +120,7 @@ namespace Sapphire
         {
             Ensure();
             newName = (newName ?? "").Trim();
-            if (oldName == BuiltInCat || newName.Length == 0 || _categories.Contains(newName)) return;
+            if (IsBuiltInCat(oldName) || newName.Length == 0 || _categories.Contains(newName)) return;
             int i = _categories.IndexOf(oldName); if (i < 0) return;
             _categories[i] = newName;
             foreach (var sh in _shapes) if (sh.Category == oldName) sh.Category = newName;
@@ -127,7 +130,7 @@ namespace Sapphire
         internal static void DeleteCategory(string cat)
         {
             Ensure();
-            if (cat == BuiltInCat) return;
+            if (IsBuiltInCat(cat)) return;
             _shapes.RemoveAll(sh => sh.Category == cat);
             _categories.Remove(cat);
             Persist();
@@ -163,7 +166,7 @@ namespace Sapphire
         {
             var s = MainClass.Settings; if (s == null) return;
             s.ShapeCategories = new List<string>();
-            foreach (var c in _categories) if (c != BuiltInCat) s.ShapeCategories.Add(c);
+            foreach (var c in _categories) if (!IsBuiltInCat(c)) s.ShapeCategories.Add(c);
             s.CustomShapes = new List<CustomShapeDto>();
             foreach (var e in _shapes)
             {
