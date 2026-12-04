@@ -568,12 +568,32 @@ namespace Sapphire
         }
 
         // The floor an event at a time goes on (the last entered by then) and the seconds after its entry.
+        // The floor entered by then (a hair early counts: a hit time and its tile's entry differ in float).
         internal static int FloorAt(IList<double> secs, double time, out double rel)
         {
             int k = 0;
-            while (k + 1 < secs.Count && secs[k + 1] <= time) k++;
+            while (k + 1 < secs.Count && secs[k + 1] <= time + 1e-6) k++;
             rel = Math.Max(0, time - secs[k]);
             return k;
+        }
+
+        /* An event written on the host (angleOffset and duration in host beats) moved to the floor
+           playing at its time, same seconds: the game starts it at entry + offset/180 · spb and runs
+           its duration in its own floor's beats (ffxPlusBase.SetStartTime, SetFxPlusFromComponents).
+           Before the first floor's entry it stays on the host. */
+        internal static void Rehome(IList<double> secs, IList<double> spb, int host, double offset, double duration,
+                                    out int floor, out double newOffset, out double newDuration)
+        {
+            floor = host; newOffset = offset; newDuration = duration;
+            if (host < 0 || host >= secs.Count) return;
+            double time = secs[host] + offset / 180.0 * spb[host];
+            if (time < secs[0] - 1e-6) return;
+            double rel;
+            int k = FloorAt(secs, time, out rel);
+            if (k == host || !(spb[k] > 0)) return;
+            floor = k;
+            newOffset = 180.0 * rel / spb[k];
+            newDuration = duration * spb[host] / spb[k];
         }
 
         private static double Rand(Random r, double span) => (r.NextDouble() * 2 - 1) * span;
@@ -612,7 +632,7 @@ namespace Sapphire
         public double HostBpm;   // host tempo the events were written for; a change makes them stale
         public List<double> Angles = new List<double>();
         public HashSet<int> Twirls = new HashSet<int>();
-        public string TrackColor = "ffffff", PlanetColor = "ffffff";
+        public string TrackColor = "debb7b", PlanetColor = "ffffff";   // the game's default track colour
         public bool HideOutside = true, FadePassed = true;
         // Tiles appear and go with the main track's AnimateTrack (TileAnim); off = the reveal / passed-tile settings below.
         public bool Mimic = true;
@@ -642,6 +662,7 @@ namespace Sapphire
         public string EventsJson = "";
         public bool TimingLocked;      // SetSpeed / Pause inside: the palette can't re-time it
         public string InsertSig = "";  // what the last hit insert was made from; "" = none
+        public bool Hits = true;       // its hits are presses on the main track (inserted on sync)
 
         internal string Tag => "smt" + Id;
         internal int TileCount => Angles.Count + 1;
@@ -749,6 +770,7 @@ namespace Sapphire
             if (PassSpin != 0) sb.Append(" psp=").Append(PassSpin.ToString("R", Inv));
             if (TimingLocked) sb.Append(" tl=1");
             if (InsertSig.Length > 0) sb.Append(" is=").Append(InsertSig);
+            sb.Append(" hit=").Append(Hits ? 1 : 0);
             if (Captured != null && Captured.Count > 0)
             {
                 var c = new List<string>();
@@ -776,7 +798,7 @@ namespace Sapphire
             var m = new MultitrackModel();
             int nl = text.IndexOf('\n');
             if (nl >= 0) { m.EventsJson = text.Substring(nl + 1); text = text.Substring(0, nl); }
-            bool outSet = false;
+            bool outSet = false, hitSet = false;
             foreach (var part in text.Split(' '))
             {
                 int eq = part.IndexOf('=');
@@ -813,6 +835,7 @@ namespace Sapphire
                     case "st": if (v.Length > 0) m.Style = v; break;
                     case "tl": m.TimingLocked = v == "1"; break;
                     case "is": m.InsertSig = v; break;
+                    case "hit": m.Hits = v == "1"; hitSet = true; break;
                     case "cap": m.Captured = ParseCaptured(v); break;
                     case "tr": m.TileReveal = v == "1"; break;
                     case "od": m.OutDelay = Num(v, 1); break;
@@ -839,6 +862,7 @@ namespace Sapphire
             m.RevealBeats = Math.Max(0, m.RevealBeats);
             m.FadeBeats = Math.Max(0, m.FadeBeats);
             if (!outSet) m.OutBeats = m.RevealBeats;   // before v2's own fade-out, it reused the fade-in length
+            if (!hitSet) m.Hits = m.InsertSig.Length > 0;   // before the switch: on where Insert hits was used
             m.OutDelay = Math.Max(0, m.OutDelay);
             m.OutBeats = Math.Max(0, m.OutBeats);
             m.InScale = Math.Max(0, m.InScale);
@@ -875,6 +899,17 @@ namespace Sapphire
             var sb = new StringBuilder();
             foreach (char c in t) if (!char.IsWhiteSpace(c)) sb.Append(c);
             return sb.ToString();
+        }
+
+        // RGB hex, or `old` when it isn't one. The game's own colour fields carry alpha (debb7bff):
+        // the tiles' trackColor is RGB only, so that alpha is dropped rather than the value refused.
+        internal static string CleanColor(string v, string old)
+        {
+            v = (v ?? "").Trim().TrimStart('#').ToLowerInvariant();
+            if (v.Length == 8) v = v.Substring(0, 6);
+            if (v.Length != 6) return old;
+            foreach (char c in v) if (!Uri.IsHexDigit(c)) return old;
+            return v;
         }
 
         private static double Num(string s, double fallback)

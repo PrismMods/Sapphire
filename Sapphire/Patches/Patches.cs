@@ -90,11 +90,16 @@ namespace Sapphire
             private static void Postfix() { try { if (Tweaks.HitsoundsMuted) Tweaks.ApplyHitsoundMute(); } catch { } }
         }
 
-        // Tracks hidden in the editor come back before the level starts (their own events hide them in play).
+        // Multitracks synced with the main track (hits, events on their tiles) before the level starts;
+        // tracks hidden in the editor come back (their own events hide them in play).
         [HarmonyPatch(typeof(scnEditor), "Play")]
         private static class MultitrackPlayShowPatch
         {
-            private static void Prefix() { try { EditorMultitrack.ShowAllForPlay(); } catch { } }
+            private static void Prefix(scnEditor __instance)
+            {
+                try { EditorMultitrack.Resync(__instance); } catch (Exception ex) { SapphireLog.Log("Multitrack: sync on play failed: " + ex); }
+                try { EditorMultitrack.ShowAllForPlay(); } catch { }
+            }
         }
 
         // A scene click (not the decorations list) on a multitrack object opens the track editor.

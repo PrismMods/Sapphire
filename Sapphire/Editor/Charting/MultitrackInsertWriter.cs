@@ -65,6 +65,7 @@ namespace Sapphire
                 var hits = new List<double>();
                 foreach (var en in MultitrackWriter.FindAll(ed))
                 {
+                    if (!en.Model.Hits) continue;
                     var hs = HitSecs(ed, en);
                     // Made from main tiles: those hits are pressed there already.
                     if (en.Model.FromMain) hs.RemoveAll(s => main.Exists(t => Math.Abs(t.Sec - s) < 0.005));
@@ -668,16 +669,16 @@ namespace Sapphire
 
         // ── models ─────────────────────────────────────────────────────
 
-        // After an insert every track's beats are real presses (a hitsound the track keeps plays over
-        // them); a removal forgets the insert. Rewrites each track at its host's new floor.
+        // After an insert every switched-on track's beats are real presses (a hitsound the track keeps
+        // plays over them); a removal forgets the insert. Rewrites every track at its host's new floor,
+        // its events on the floors as they now are.
         private static void Resign(scnEditor ed, bool inserted)
         {
             foreach (var en in MultitrackWriter.FindAll(ed))
             {
                 var m = en.Model;
-                string before = m.Serialize();
-                m.InsertSig = inserted ? Sig(ed, en) : "";
-                if (m.Serialize() != before) MultitrackWriter.Write(ed, en.Host, m);
+                m.InsertSig = inserted && m.Hits ? Sig(ed, en) : "";
+                MultitrackWriter.Write(ed, en.Host, m);
             }
         }
 

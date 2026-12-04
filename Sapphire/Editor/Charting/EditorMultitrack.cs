@@ -87,15 +87,11 @@ namespace Sapphire
             if (MultitrackSwap.Enter(ed, m.Id)) Notify(ed, Loc.T("Multitrack created — chart it like a level"));
         }
 
-        // A new track looks like the level's own until changed.
+        // A new track takes the level's track style; its colour starts at the game's default.
         internal static MultitrackModel NewModel(scnEditor ed)
         {
             var m = new MultitrackModel { Id = MultitrackWriter.NextId(ed) };
-            try
-            {
-                m.TrackColor = ColorUtility.ToHtmlStringRGB(ed.levelData.trackColor).ToLowerInvariant();
-                m.Style = ed.levelData.trackStyle.ToString();
-            }
+            try { m.Style = ed.levelData.trackStyle.ToString(); }
             catch { }
             return m;
         }
@@ -619,8 +615,7 @@ namespace Sapphire
             {
                 y = K.PrimaryRow(y, Loc.T("Back to main"), () => MultitrackSwap.Leave(true),
                                  Loc.T("Quick edit (tile keys)"), () => QuickEdit(id));
-                y = K.PrimaryRow(y, Loc.T("Insert hits into main track"), () => { MultitrackSwap.Leave(true); InsertHits(); },
-                                 Loc.T("Remove hits"), () => { MultitrackSwap.Leave(true); RemoveHits(); });
+                y = HitsRow(y, m);
                 y = QuietRow(y);
                 y = K.PrimaryRow(y, Loc.T("Delete multitrack"), () => DeleteId(id));
                 K.Status(Loc.T("Chart it like a level · its song settings hold the BPM"), y);
@@ -628,8 +623,7 @@ namespace Sapphire
             else
             {
                 y = K.PrimaryRow(y, Loc.T("Edit as track"), () => MultitrackSwap.Enter(scnEditor.instance, id));
-                y = K.PrimaryRow(y, Loc.T(_stale ? "Hits out of date" : "Insert hits into main track"), InsertHits,
-                                 Loc.T("Remove hits"), RemoveHits);
+                y = HitsRow(y, m);
                 y = QuietRow(y);
                 y = K.PrimaryRow(y, Loc.T("Twirl on cursor tile"), () => Retime(x => x.ToggleTwirl(_cursor)));
                 y = K.PrimaryRow(y, Loc.T("Rebuild"), Rebuild);
@@ -641,13 +635,7 @@ namespace Sapphire
         }
 
         // 6-digit hex only; anything else keeps the old colour.
-        private static string Hex(string v, string old)
-        {
-            v = (v ?? "").Trim().TrimStart('#').ToLowerInvariant();
-            if (v.Length != 6) return old;
-            foreach (char c in v) if (!Uri.IsHexDigit(c)) return old;
-            return v;
-        }
+        private static string Hex(string v, string old) => MultitrackModel.CleanColor(v, old);
 
         /* Recovery only: rewrite, then ONE full decoration reload. The edit path never does this,
            but if a game update leaves an object behind, this puts the scene back in step. */
@@ -658,14 +646,52 @@ namespace Sapphire
             try { ed.UpdateDecorationObjects(); } catch { }
         }
 
-        // Every multitrack's beats onto the main track as hidden presses: one undo step.
-        private static void InsertHits()
+        // On: the track's hits are presses on the main track. A click syncs now; in a swap, on leaving.
+        private static float HitsRow(float y, MultitrackModel m)
+            => K.ToggleRow(y, Loc.T(_stale && m.Hits ? "Press its hits on the main track (updates on Play)" : "Press its hits on the main track"),
+                           m.Hits, v =>
+                           {
+                               Change(x => x.Hits = v);
+                               if (MultitrackSwap.Active) return;
+                               var ed = scnEditor.instance;
+                               var r = Resync(ed);
+                               if (ed != null) Notify(ed, r == null ? Loc.T("Can't insert hits now") : r.Text());
+                           });
+
+        /* Hits and track events follow the main track (the user's call: no sync while editing): on
+           Play, on leaving a track and on the switch, when the floors or a track changed since the
+           last sync. Not an undo step of its own: undo goes back to before the edit, and the next
+           sync brings that up to date. Play starts from the selected tile, found again by its time. */
+        private static string _synced;
+        internal static InsertReport Resync(scnEditor ed)
         {
-            var ed = scnEditor.instance;
-            if (ed == null) return;
+            if (ed == null || ed.playMode || MultitrackSwap.Active || ADOBase.lm == null) return null;
+            if (MultitrackWriter.FindAll(ed).Count == 0) return null;
+            string sig = LevelSig(ed);
+            if (sig == _synced) return new InsertReport();
+            int undo = ed.undoStates.Count;
+            double at = double.NaN;
+            try { if (ed.SelectionIsSingle()) at = ed.selectedFloors[0].entryTime; } catch { }
             var r = RefreshHits(ed);
-            Notify(ed, r == null ? Loc.T("Can't insert hits now") : r.Text());
+            while (ed.undoStates.Count > undo) ed.undoStates.RemoveAt(ed.undoStates.Count - 1);
+            if (!double.IsNaN(at))
+            {
+                var fl = ADOBase.lm.listFloors;
+                for (int k = 0; k < fl.Count; k++)
+                    if (fl[k].entryTime >= at - 1e-4) { try { ed.SelectFloor(fl[k], false); } catch { } break; }
+            }
+            _synced = LevelSig(ed);
             _scanCd = 0; _sig = null;
+            return r;
+        }
+
+        // Every floor's time and every track as saved.
+        private static string LevelSig(scnEditor ed)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var f in ADOBase.lm.listFloors) sb.Append((long)Math.Round(f.entryTime * 1000)).Append(',');
+            foreach (var en in MultitrackWriter.FindAll(ed)) sb.Append('|').Append(en.Host).Append(en.Model.Serialize());
+            return sb.ToString();
         }
 
         // Every track rewritten first, so a level made with an older Sapphire comes fully up to date.
@@ -677,17 +703,6 @@ namespace Sapphire
                 catch (Exception ex) { SapphireLog.Log("Multitrack: rewrite " + en.Model.Id + " failed: " + ex); }
             try { return MultitrackInsertWriter.InsertAll(ed); }
             catch (Exception ex) { SapphireLog.Log("Multitrack: insert failed: " + ex); return null; }
-        }
-
-        private static void RemoveHits()
-        {
-            var ed = scnEditor.instance;
-            if (ed == null || ed.playMode || MultitrackSwap.Active) return;
-            int n = 0;
-            try { n = MultitrackInsertWriter.RemoveAll(ed); }
-            catch (Exception ex) { SapphireLog.Log("Multitrack: remove hits failed: " + ex); }
-            Notify(ed, string.Format(Loc.T("Removed hits from {0} tiles"), n));
-            _scanCd = 0; _sig = null;
         }
 
         // From the track editor too: its edits are dropped with the track.

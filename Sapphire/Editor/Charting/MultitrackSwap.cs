@@ -124,6 +124,9 @@ namespace Sapphire
                     var report = MultitrackWriter.Write(ed, en.Host, m);
                     if (report.Worth) Notify(ed, report.Text());
                 }
+                // Leaving a track syncs its hits and events with the main track.
+                EditorMultitrack.Resync(ed);
+                en = MultitrackWriter.Find(ed, id) ?? en;
                 try { ed.SelectFloor(ADOBase.lm.listFloors[en.Host], true); } catch { }
             }
             catch (Exception ex) { SapphireLog.Log("Multitrack: bake failed: " + ex); }
@@ -229,6 +232,8 @@ namespace Sapphire
         internal static Edit Capture(LevelData sub, bool playing)
         {
             var x = new Edit { Bpm = Math.Round(sub.bpm, 4) };
+            // The track's colour as Level settings left it; a floor-0 ColorTrack below wins over it.
+            try { x.TrackColor = MultitrackModel.CleanColor(sub.trackSettings["trackColor"] as string, null); } catch { }
             foreach (var a in sub.angleData) x.Angles.Add(Math.Round(a, 4));
             var rest = new List<LevelEvent>();
             foreach (var e in sub.levelEvents)
@@ -237,7 +242,7 @@ namespace Sapphire
                 if (e.eventType == LevelEventType.Twirl) { x.Twirls.Add(e.floor); continue; }
                 if (MultitrackBake.LocksTiming(e.eventType)) x.TimingLocked = true;
                 if (e.eventType == LevelEventType.ColorTrack && e.floor == 0)
-                    try { x.TrackColor = (e["trackColor"] as string ?? "").TrimStart('#'); if (x.TrackColor.Length > 6) x.TrackColor = x.TrackColor.Substring(0, 6); } catch { }
+                    try { x.TrackColor = MultitrackModel.CleanColor(e["trackColor"] as string, x.TrackColor); } catch { }
                 rest.Add(e);
             }
             foreach (var d in sub.decorations) if (d != null) rest.Add(d);

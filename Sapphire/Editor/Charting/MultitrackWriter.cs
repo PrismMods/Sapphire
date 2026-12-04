@@ -118,6 +118,7 @@ namespace Sapphire
                 SyncPlanets(ed, host, m);
                 ReplaceEvents(ed, host, m, tiles, hostBpm);
                 report = MultitrackBake.ConvertEvents(ed, host, m, tiles);
+                Rehome(ed, host, m);
                 WriteComment(ed, host, m);
                 Restack(ed);
             }
@@ -570,6 +571,32 @@ namespace Sapphire
         }
 
         private static void Add(scnEditor ed, LevelEvent e) => ed.events.Add(e);
+
+        // Each of the track's events on the main tile playing at its time, not all on the host.
+        private static void Rehome(scnEditor ed, int host, MultitrackModel m)
+        {
+            var floors = ADOBase.lm.listFloors;
+            if (host < 0 || host >= floors.Count) return;
+            var main = MultitrackInsertWriter.MainTiles(ed.levelData, floors);
+            var secs = main.ConvertAll(x => x.Sec);
+            var spb = main.ConvertAll(x => x.Spb);
+            foreach (var e in ed.events)
+            {
+                if (e == null || e.floor != host || Str(e, "eventTag") != m.Tag || !MultitrackBake.TimeOnly(e)) continue;
+                try
+                {
+                    bool hasDur = e.HasKey("duration");
+                    int k; double off, dur;
+                    MultitrackLayout.Rehome(secs, spb, host, Convert.ToDouble(e["angleOffset"]),
+                        hasDur ? Convert.ToDouble(e["duration"]) : 0, out k, out off, out dur);
+                    if (k == host) continue;
+                    e.floor = k;
+                    e["angleOffset"] = (float)off;
+                    if (hasDur) e["duration"] = (float)dur;
+                }
+                catch { }
+            }
+        }
 
         private static void WriteComment(scnEditor ed, int host, MultitrackModel m)
         {

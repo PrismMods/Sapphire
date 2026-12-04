@@ -30,6 +30,14 @@ namespace Sapphire
             LevelEventType.EditorComment, LevelEventType.Bookmark,
         };
 
+        // Timed only by their floor (no tile they point at), so they can sit on any floor at the same
+        // time. A camera move relative to its tile and other kinds stay on the host.
+        internal static bool TimeOnly(LevelEvent e)
+        {
+            if (!ToHost.Contains(e.eventType) || !e.HasKey("angleOffset")) return false;
+            return e.eventType != LevelEventType.MoveCamera || !(On(e, "relativeTo") && e["relativeTo"] is CamMovementType cm && cm == CamMovementType.Tile);
+        }
+
         private static readonly HashSet<LevelEventType> ToHost = new HashSet<LevelEventType>
         {
             LevelEventType.MoveCamera, LevelEventType.Flash, LevelEventType.SetFilter, LevelEventType.SetFilterAdvanced,

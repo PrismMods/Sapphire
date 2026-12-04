@@ -642,8 +642,8 @@ Everything below writes ordinary game events, one undo per write.
   The palette sets BPM, start, **position X/Y** (one edit moves every fake tile, both planets and
   the decorations made inside), **relative to** the host tile or the **camera** (the whole track
   then stays put on screen; it is saved at opacity 0 with its planets hidden, so the editor without
-  Sapphire doesn't show it over the level, and play turns it on), size, colours (a new track starts with the level's own track colour and
-  style), hiding outside the run (the planets hide with it), the **tile animation** (*Like the main
+  Sapphire doesn't show it over the level, and play turns it on), size, colours (a new track starts with the game's default track colour, #debb7b,
+  and the level's track style), hiding outside the run (the planets hide with it), the **tile animation** (*Like the main
   track*, the default: each fake tile appears and goes as the game's AnimateTrack makes the main
   track's tiles do at the host, then as the track's own AnimateTrack says, in the track editor's
   playtest too; *Custom*: fading passed tiles and the reveal and appear rows below), a **fake end tile** (Portal icon on the last tile; a SetSpeed in the track shows the game's
@@ -676,8 +676,8 @@ Everything below writes ordinary game events, one undo per write.
   settings except BPM, which is the level's own song setting; changing the start or the BPM
   re-syncs the song at once. *Back to main* (palette, the chip at the top, or Esc with nothing
   selected) brings the main level
-  back and writes the edited track and its settings into it as one undo step; Quick edit, Insert
-  hits and Delete go back first.
+  back, writes the edited track and its settings into it as one undo step and syncs it with the main
+  track; Quick edit and Delete go back first.
   The fake track is drawn from the game's own floors (SetSpeed, Pause and PositionTrack included).
   MoveTrack becomes MoveDecorations on the fake tiles, and the planets ride the tiles it moves; camera, flash, filter, bloom, shake, screen,
   background, sound and text events move to the host at the same moment in the song; decorations
@@ -686,16 +686,22 @@ Everything below writes ordinary game events, one undo per write.
   show the hold arrow and release icon, the arrow even where the game shows a speed or twirl icon. Once the track has a
   SetSpeed, Pause, Hold or PositionTrack, its BPM and tile keys in the palette say *Edit as track
   to change this*.
-  **Insert hits into main track** (palette) makes every multitrack's beats real presses on the main
-  track: each hit splits its main tile with an invisible midspin, so no main tile moves in place or
-  time. It rebuilds every multitrack first, so a level made with an older Sapphire comes fully up
-  to date in one click. A hit within 5 ms of a main hit becomes a chord (a second press half a degree later), except
+  **Press its hits on the main track** (palette switch, on for a new track; a track from an older
+  Sapphire is on if its hits were inserted) makes the track's beats real presses on the main track:
+  each hit splits its main tile with an invisible midspin, so no main tile moves in place or time.
+  Sapphire keeps the multitracks in step with the main track when you press Play, when you leave the
+  track editor and when you flip the switch, if a tile's time or a track changed since (no sync while
+  you edit; until then the switch reads *updates on Play*). A sync rebuilds every multitrack first,
+  so a level made with an older Sapphire comes fully up to date, and is not an undo step of its own:
+  undo goes back to before your edit, and the next sync brings that up to date. Every event a track
+  writes (its decoration moves, sounds and baked events) sits on the main tile playing at its time,
+  a hit's on that hit's tile, instead of all on the host; a camera move relative to its tile stays on
+  the host. A hit within 5 ms of a main hit becomes a chord (a second press half a degree later), except
   a track's end tile, which is that main hit and adds no press. Split
   tiles are hidden and drawn again by a floor decoration that appears and goes with the level's tile
   animation at that tile, never before the tile before it (the game counts *beats ahead* in a tile's
-  own beats, so a slow tile would show long before the track around it); inserting again first puts every tile
-  back, and the label turns to *Hits out of date* when the main track or a multitrack's beats
-  moved since. The track's own hitsound stays and plays over the presses (pick None for the presses alone). Hits inside a hold keep
+  own beats, so a slow tile would show long before the track around it); every sync first puts every
+  tile back. The track's own hitsound stays and plays over the presses (pick None for the presses alone). Hits inside a hold keep
   the hold on its first key: the tap runs through two invisible midspins and an auto one
   (AutoPlayTiles) carries the planet onto the rest of the hold, so letting go of that key still
   ends it. There, a tap pressed before the previous tap's exact moment is lost (the game drops
@@ -706,8 +712,8 @@ Everything below writes ordinary game events, one undo per write.
   sliding with it, and **Mute hold sounds in tapped holds** (palette, on by default) silences the hold sounds of
   every piece from the first tap to the last, so only the hold's own start and end are heard. Hits
   on a midspin, Pause or
-  free-roam tile are counted and skipped. *Remove hits* puts
-  the main track back. Both are one undo step. A RecolorTrack or MoveTrack opacity over the range
+  free-roam tile are counted and skipped. Switching every track off puts the main track back. A
+  RecolorTrack or MoveTrack opacity over the range
   can show the hidden floors.
 - Keybinds for all three ship **unbound** (Keybinds tab → Experimental).
 

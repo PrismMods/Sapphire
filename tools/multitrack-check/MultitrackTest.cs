@@ -368,9 +368,33 @@ static class T {
       var lanes = MultitrackLayout.DropLanes(new[] { 57.6, 57.75, 57.9, 58.05, 60.0 }, new[] { 0.075, 0.075, 0.075, 0.075, 0.075 }, 4, 1);
       Check(string.Join(",", lanes) == "0,1,2,0,0", "overlapping falls take the next dropper, a free one is reused: " + string.Join(",", lanes));
       Check(string.Join(",", MultitrackLayout.DropLanes(new[] { 2.0, 1.0 }, new[] { 1.0, 1.0 }, 4, 1)) == "1,0", "lanes follow time, returned in input order");
+      Check(MultitrackModel.CleanColor("debb7bff", "ffffff") == "debb7b", "an 8-digit colour (the game's, with alpha) keeps its RGB");
+      Check(MultitrackModel.CleanColor(" #DEBB7B ", "ffffff") == "debb7b", "a # and case are tidied");
+      Check(MultitrackModel.CleanColor("debb7", "ffffff") == "ffffff", "a short colour keeps the old one");
+      Check(MultitrackModel.CleanColor("zzzzzz", "ffffff") == "ffffff", "a non-hex colour keeps the old one");
       Check(string.Join(",", MultitrackLayout.DropLanes(new[] { 0.0, 5.0 }, new[] { 1.0, 1.0 }, 4, 1)) == "0,1", "a reset at the very moment of the next fall takes another dropper");
       var moved = MultitrackModel.Parse(new MultitrackModel { FromMain = true }.Serialize());
       Check(moved != null && moved.FromMain && !MultitrackModel.Parse(new MultitrackModel().Serialize()).FromMain, "made-from-main round trip");
+      // Hits pressed on the main track: on for a new track; an older one only if its hits were inserted.
+      Check(MultitrackModel.Parse(new MultitrackModel().Serialize()).Hits, "a new track presses its hits");
+      Check(!MultitrackModel.Parse(new MultitrackModel { Hits = false }.Serialize()).Hits, "hits off round trip");
+      Check(MultitrackModel.Parse("#sapphire-multitrack v2 id=3 is=abcd1234").Hits, "an older inserted track keeps its hits");
+      Check(!MultitrackModel.Parse("#sapphire-multitrack v2 id=3").Hits, "an older track never inserted stays off");
+      // An event on the tile playing at its time. Game: start = entry + offset/180 · spb, duration in its own tile's beats.
+      var secs = new[] { 0.0, 0.5, 1.0, 1.5, 1.75, 2.0 };
+      var spbs = new[] { 0.5, 0.5, 0.5, 0.25, 0.25, 0.5 };
+      int rk; double ro, rd;
+      MultitrackLayout.Rehome(secs, spbs, 2, 360, 1, out rk, out ro, out rd);
+      Check(rk == 5 && Near(ro, 0) && Near(rd, 1), "two host beats on: the tile entered then, got " + rk + " " + ro + " " + rd);
+      MultitrackLayout.Rehome(secs, spbs, 2, 270, 1, out rk, out ro, out rd);
+      Check(rk == 4 && Near(ro, 0) && Near(rd, 2), "a faster tile counts more beats ror the same seconds, got " + rk + " " + ro + " " + rd);
+      MultitrackLayout.Rehome(secs, spbs, 2, 300, 0, out rk, out ro, out rd);
+      Check(rk == 4 && Near(ro, 60), "the rest is the offset in that tile's beats, got " + rk + " " + ro);
+      MultitrackLayout.Rehome(secs, spbs, 2, -90, 0, out rk, out ro, out rd);
+      Check(rk == 1 && Near(ro, 90), "a lead berore the host goes on the tile berore, got " + rk + " " + ro);
+      MultitrackLayout.Rehome(secs, spbs, 1, -360, 2, out rk, out ro, out rd);
+      Check(rk == 1 && Near(ro, -360) && Near(rd, 2), "berore the level's first tile it stays put, got " + rk + " " + ro);
+      Check(MultitrackLayout.FloorAt(secs, 1.4999999999, out ro) == 3, "a hair short of a tile's entry counts as that tile");
     }
     Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
     Environment.Exit(fails == 0 ? 0 : 1);
