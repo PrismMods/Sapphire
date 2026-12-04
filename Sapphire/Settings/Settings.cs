@@ -91,6 +91,8 @@ namespace Sapphire
         public bool EventPresetsFloating = false;
         // Hit rate beside the tile-angle readout: the tile's bpm x 180/angle.
         public bool EditorEffectiveBpm = true;
+        // Angle from the selected tile's hit to the next beat, beside the tile-angle readout.
+        public bool EditorBeatGap = true;
 
         // ── granular facades over the categories (do not assign; read only) ──
         // Passive tile-angle readout: NOT a tool — stays up whenever the suite is on (its

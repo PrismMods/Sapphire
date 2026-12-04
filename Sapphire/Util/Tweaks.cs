@@ -592,6 +592,27 @@ namespace Sapphire
                 }
             }
             catch { }
+            /* How far the tile's hit sits from the beat grid: entryBeat is the game's own count of
+               180° units from tile 1's hit (pauses and holds included), so whole numbers are on beat. */
+            double beat = fl.entryBeat;
+            /* scrLevelMaker.CalculateFloorEntryTimes stops one floor short (i < Count − 1), so the last
+               floor keeps a stale entryBeat and read as on beat whatever led into it. */
+            try
+            {
+                int last = ed.floors.Count - 1;
+                if (fl.seqID == last && last >= 1)
+                {
+                    var p = ed.floors[last - 1];
+                    beat = last == 1 ? 0.0 : p.entryBeat + p.angleLength / System.Math.PI + p.extraBeats;
+                }
+            }
+            catch { }
+            if (s.EditorBeatGap && beat >= 0.0)
+            {
+                double frac = beat - System.Math.Floor(beat);
+                eff += frac < 1e-4 || frac > 1.0 - 1e-4 ? "  ·  " + Loc.T("on beat")
+                    : "  ·  " + string.Format(Loc.T("{0}° to next beat"), ((1.0 - frac) * 180.0).ToString("0.##"));
+            }
             if (_angleText != null && (!Mathf.Approximately(deg, _lastAngleDeg)
                                        || count != _lastAngleCount
                                        || !Mathf.Approximately(sum, _lastAngleSum)
@@ -599,9 +620,21 @@ namespace Sapphire
             {
                 _lastAngleDeg = deg; _lastAngleCount = count; _lastAngleSum = sum; _lastEff = eff;
                 _angleText.text = count > 1
-                    ? $"Angle {deg:0.##}°{eff}  ·  Σ {sum:0.##}°  ({count} tiles)"
-                    : $"Angle {deg:0.##}°{eff}";
+                    ? $"Angle {deg:0.##}°{Note(deg)}{eff}  ·  Σ {sum:0.##}°{Note(sum)}  ({count} tiles)"
+                    : $"Angle {deg:0.##}°{Note(deg)}{eff}";
             }
+        }
+
+        /* The note a sweep plays at the tile's own speed (180° = one beat = ♩): dotted values get a
+           dot, triplets a ³. Glyphs come from SapphireSymbols (Misc Symbols block). */
+        private static readonly float[] NoteDeg = { 270f, 180f, 135f, 120f, 90f, 60f, 45f, 30f };
+        private static readonly string[] NoteGlyph = { "\u2669.", "\u2669", "\u266A.", "\u2669\u00B3", "\u266A", "\u266A\u00B3", "\u266C", "\u266C\u00B3" };
+
+        private static string Note(float deg)
+        {
+            for (int i = 0; i < NoteDeg.Length; i++)
+                if (Mathf.Abs(deg - NoteDeg[i]) < 0.05f) return " " + NoteGlyph[i];
+            return "";
         }
 
         private static float _lastAngleDeg = float.NaN;

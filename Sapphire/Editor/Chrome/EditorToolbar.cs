@@ -82,6 +82,7 @@ namespace Sapphire
         // pseudo tool
         private static bool _pseudoTool;
         private static int _pseudoN = 2;
+        internal static int PseudoKeys => _pseudoN;                 // also the tile menu's stack presses
         private static RoundedRectGraphic _pseudoCellBg;
         private static RoundedRectGraphic _cameraCellBg;   // camera-path overlay toggle (passive)
         private static RoundedRectGraphic _shapeLibCellBg; // shape library panel toggle (passive)
@@ -91,23 +92,26 @@ namespace Sapphire
         private static float _pseudoMenuAnim = 1f, _cameraMenuAnim = 1f;
         private static bool _pseudoMenuWant, _cameraMenuWant;
         private static GameObject _pseudoMenuGo;
-        private static readonly int[] PseudoNumbers = { 2, 3, 4, 5, 6, 8, 10, 12, 16 };
         private static readonly string[] PseudoAngles = { "1", "15", "22.5", "30", "90" };
-        private static readonly RoundedRectGraphic[] _pseudoBtnBgs = new RoundedRectGraphic[9];
-        private static TMP_InputField _fPseudoN;         // custom key-count input (Keys row)
-        private static double _pseudoTapAngle = 30.0;   // tap angle for a converted pseudo
-        private static bool _pseudoMidspin;          // add a trailing midspin (reverse direction)
-        private static RoundedRectGraphic _pseudoMidspinBg;
-        private static TMPro.TextMeshProUGUI _pseudoCounterLbl;   // level midspin count
-        private static int _spinCountCd;                          // frames until the next angleData scan
-        private static TMP_InputField _fPseudoTap;               // custom tap-angle input
-        private static readonly RoundedRectGraphic[] _pseudoAngleBtnBgs = new RoundedRectGraphic[5];
-        private static TMP_InputField _fPseudoCustom;            // optional per-tile angles (space-sep, >2 keys)
-        private static bool _pseudoCustomAngles;                 // custom-angle mode (swaps the angle row for the text field)
-        private static RoundedRectGraphic _pseudoCustomBg;       // the "Custom" toggle highlight
-        private static GameObject _pseudoCustomFieldGo;          // custom-angle text field (shown only in custom mode)
-        private static readonly System.Collections.Generic.List<GameObject> _pseudoPresetObjs
-            = new System.Collections.Generic.List<GameObject>();  // preset buttons + tap box (hidden in custom mode)
+        private static TMP_InputField _fPseudoN;         // key count (Keys box)
+        private static double _pseudoTapAngle = 30.0;   // first number in the Angle box
+        internal static double PseudoTapAngle => _pseudoTapAngle;   // also the flip / keep spacing
+        /* What a click on the selected tile does. Flip (grace: the rest of the chart turns round) and
+           Keep (stack: nothing after moves) split the tile's own beat; Insert and Midspin add hits
+           after it. */
+        private const int PkFlip = 0, PkKeep = 1, PkInsert = 2, PkMidspin = 3;
+        private static readonly string[] PseudoKindNames = { "Flip direction", "Keep direction", "Insert", "Midspin" };
+        private static int _pseudoKind = PkInsert;
+        private static bool PseudoMidspin => _pseudoKind == PkMidspin;
+        private static readonly RoundedRectGraphic[] _pseudoKindBgs = new RoundedRectGraphic[4];
+        /* Which side of the run the pseudo opens to, on screen (a vertical run's left counts as up).
+           The tile's own spin decides its natural side; the other side gets Twirls (ChordInsert). */
+        private static bool _pseudoUp = true;
+        private static readonly string[] PseudoSideNames = { "Upwards", "Downwards" };
+        private static readonly RoundedRectGraphic[] _pseudoSideBgs = new RoundedRectGraphic[2];
+        private static TMP_InputField _fPseudoTap;               // Angle box: one number = tap gap, a list = per-tap angles
+        private static string _pseudoAngleText = "30";
+        private static bool _pseudoCustomAngles;                 // the Angle box holds a list
 
         // Selected-tool preview (top-right). Other modules (e.g. the event palette) set ExternalTool
         // to show their active tool here; the built-in tools take precedence when on.
@@ -332,7 +336,7 @@ namespace Sapphire
                         scrFloor tile = null;
                         try { tile = ed.selectedFloors[0]; } catch { }
                         if (tile != null && NearClick(tile, _clickWorld))
-                            ConvertToPseudo(ed, tile, _pseudoN, _pseudoMidspin);
+                            ApplyPseudoKind(ed, tile);
                     }
                 }
 
@@ -344,26 +348,6 @@ namespace Sapphire
                 }
                 _selPrevFrame = curSel;
             }
-
-            /* Live midspin count for the level (999s in angleData). angleData holds one entry
-               per tile, so this is a 20k-100k element scan on big community charts — running
-               it every frame (and re-assigning the label unconditionally, which re-dirties the
-               TMP mesh) was pure waste for a number that changes only on an edit. Scan on a
-               cadence; the text compare keeps the mesh regen to actual changes and still
-               repaints correctly if the label object is rebuilt. */
-            if (_pseudoCounterLbl != null && --_spinCountCd <= 0)
-            {
-                _spinCountCd = 12;
-                int spins = 0;
-                try
-                {
-                    var ad = ed.levelData != null ? ed.levelData.angleData : null;
-                    if (ad != null) for (int i = 0; i < ad.Count; i++) if (ad[i] == 999f) spins++;
-                }
-                catch { }
-                string txt = "Total: " + spins;
-                if (_pseudoCounterLbl.text != txt) _pseudoCounterLbl.text = txt;
-            }
         }
 
         internal static void Dispose()
@@ -372,16 +356,15 @@ namespace Sapphire
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
             _canvasGo = null; _canvasRect = null; _barGo = null; _dialogGo = null; _hzCellBg = null;
             _fPerRound = _fInterval = _fPseudoAngle = null; _freeAngleCellBg = null;
-            _pseudoCellBg = null; _cameraCellBg = null; _quickChartCellBg = null; _cameraMenuGo = null; _cameraGapsBg = null; _pseudoMenuGo = null; _pseudoMidspinBg = null;
+            _pseudoCellBg = null; _cameraCellBg = null; _quickChartCellBg = null; _cameraMenuGo = null; _cameraGapsBg = null; _pseudoMenuGo = null;
             _pseudoMenuAnim = _cameraMenuAnim = 1f; _pseudoMenuWant = _cameraMenuWant = false;
-            _pseudoCounterLbl = null; _fPseudoTap = null; _fPseudoCustom = null;
-            _pseudoCustomBg = null; _pseudoCustomFieldGo = null; _pseudoPresetObjs.Clear(); _fPseudoN = null;
+            _fPseudoTap = null; _fPseudoN = null;
             _toolLabelGo = null; _toolLabelText = null; _tipGo = null; _tipText = null;
             _zipMenuGo = null; _zipCellBg = null; _fZipBeats = null; _magicCellBg = null; _trackCellBg = null; _decoCellBg = null;
             _shapeLibCellBg = null;
             for (int i = 0; i < _zipBtnBgs.Length; i++) _zipBtnBgs[i] = null;
-            for (int i = 0; i < _pseudoAngleBtnBgs.Length; i++) _pseudoAngleBtnBgs[i] = null;
-            for (int i = 0; i < _pseudoBtnBgs.Length; i++) _pseudoBtnBgs[i] = null;
+            for (int i = 0; i < _pseudoKindBgs.Length; i++) _pseudoKindBgs[i] = null;
+            _pseudoSideBgs[0] = _pseudoSideBgs[1] = null;
         }
 
         // ── construction ────────────────────────────────────────────────────
@@ -590,7 +573,8 @@ namespace Sapphire
         private static void TickToolLabel()
         {
             if (_toolLabelGo == null) return;
-            string tool = _pseudoTool ? Loc.T("Pseudo") + " · " + _pseudoN + "k"
+            string tool = _pseudoTool ? Loc.T("Pseudo") + " · " + Loc.T(PseudoKindNames[_pseudoKind])
+                                         + " " + _pseudoN + "k " + (_pseudoUp ? "\u25B2" : "\u25BC")
                         : _zipTool ? Loc.T("Zip") + " · " + _zipN + "k"
                         : _freeAngleTool ? Loc.T("Free angle")
                         : _inspectorTool ? (_inspEvents.Count > 0
@@ -1086,8 +1070,13 @@ namespace Sapphire
                 double total = Mathf.Max(0.1f, (float)_zipBeats) * 180.0; // 2 beats = 360°
                 var charters = new double[n];
                 for (int k = 0; k < n; k++) charters[k] = total / n;   // default 8k = 45° each
+                // BuildSwirlRedirect replaces the tile it gets and turns off the one before it, so
+                // hand it the next tile: the zip then leaves the clicked tile, not the one before.
+                scrFloor next = null;
+                try { var fl = ed.floors; if (tile.seqID + 1 < fl.Count) next = fl[tile.seqID + 1]; } catch { }
+                if (next == null) { SapphireLog.Log("Zip: needs a tile after the clicked one"); return; }
                 using (new SaveStateScope(ed))
-                    BuildSwirlRedirect(ed, tile, charters, +1, invertFirstParity: true);
+                    BuildSwirlRedirect(ed, next, charters, +1, invertFirstParity: true);
             }
             catch (Exception ex) { SapphireLog.Log("Zip: failed: " + ex.Message); }
         }
@@ -1498,30 +1487,12 @@ namespace Sapphire
                 && _cameraMenuGo.activeSelf) _cameraMenuGo.SetActive(false);
         }
 
+        // One row: mode chips · Keys · Angle (one number = tap gap, a list = per-tap angles, ▾ = presets).
         private static void ShowPseudoMenu()
         {
             _pseudoMenuWant = true;
-            if (_pseudoMenuGo != null) { _pseudoMenuGo.SetActive(true); SyncPseudoMenuHighlight(); SyncPseudoMidspin(); return; }
-            const float bw = 30f, bgap = 5f, bpad = 7f, bh = 28f, rowGap = 6f;
-            const float labW = 42f, mspinW = 62f, cntW = 64f, presetW = 46f, presetGap = 5f;
-            const float custTogW = 66f, tapW = 56f, nBoxW = 44f;
-            int nNum = PseudoNumbers.Length, nAng = PseudoAngles.Length;
-
-            float numX = bpad + labW;                          // buttons start after the row label
-            float numRowW = nNum * (bw + bgap) - bgap;
-            float nBoxX = numX + numRowW + 8f;                 // custom key-count field after the buttons
-            float mspinX = nBoxX + nBoxW + 8f;
-            float cntX = mspinX + mspinW + 8f;
-            float row1W = cntX + cntW + bpad;
-            float presetRowW = nAng * (presetW + presetGap) - presetGap;
-            float tbX = numX + presetRowW + 8f;   // tap-angle textbox after the presets
-            float custTogX = tbX + tapW + 8f;     // Custom toggle sits next to the tap/custom field
-            float row2W = custTogX + custTogW + bpad;
-
-            float width = Mathf.Max(row1W, row2W);
-            float height = bpad + bh + rowGap + bh + bpad;   // 2 rows (angle row swaps for custom field)
-            float row1Y = -bpad, row2Y = -bpad - bh - rowGap;
-            float angX = numX;                    // angle content aligns under the key buttons
+            if (_pseudoMenuGo != null) { _pseudoMenuGo.SetActive(true); SyncPseudoMenuHighlight(); return; }
+            const float pad = 7f, bh = 28f, gap = 5f, sect = 14f;
 
             _pseudoMenuGo = new GameObject("PseudoMenu", typeof(RectTransform));
             _pseudoMenuGo.transform.SetParent(_canvasGo.transform, false);
@@ -1529,7 +1500,6 @@ namespace Sapphire
             r.anchorMin = r.anchorMax = new Vector2(0.5f, 1f);
             r.pivot = new Vector2(0.5f, 1f);
             r.anchoredPosition = new Vector2(0f, -64f); // below the tool bar
-            r.sizeDelta = new Vector2(width, height);
             var bg = _pseudoMenuGo.AddComponent<RoundedRectGraphic>();
             bg.Radius = 10f;
             bg.color = new Color(0.07f, 0.07f, 0.09f, 0.92f);
@@ -1537,91 +1507,82 @@ namespace Sapphire
             bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
             bg.raycastTarget = true;
 
-            // Row 1: "keys" label + key-count buttons + custom-N field + midspin toggle + counter.
-            MakeRowLabel(Loc.T("Keys"), bpad, row1Y, labW, bh);
-            for (int i = 0; i < nNum; i++)
+            float x = pad, y = -pad;
+            for (int i = 0; i < PseudoKindNames.Length; i++)
             {
-                int num = PseudoNumbers[i];
-                _pseudoBtnBgs[i] = MakeMiniBtn("N" + num, numX + i * (bw + bgap), row1Y, bw, bh,
-                    num.ToString(), () => { _pseudoN = num; SyncPseudoMenuHighlight(); });
+                int kind = i;
+                _pseudoKindBgs[i] = MakeMiniBtn("Kind" + PseudoKindNames[i], x, y, 0f, bh, Loc.T(PseudoKindNames[i]),
+                    () => { _pseudoKind = kind; SyncPseudoMenuHighlight(); });
+                x += FitToText(_pseudoKindBgs[i].gameObject, 18f) + gap;
             }
-            _fPseudoN = MakeMiniField("PseudoN", nBoxX, row1Y, nBoxW, bh, _pseudoN.ToString(),
-                t =>
-                {
-                    if (ExprEval.TryParseInt(t, out var v) && v >= 2) { _pseudoN = v; SyncPseudoMenuHighlight(); }
-                });
-            _pseudoMidspinBg = MakeMiniBtn("Midspin", mspinX, row1Y, mspinW, bh, Loc.T("Midspin"),
-                () => { _pseudoMidspin = !_pseudoMidspin; SyncPseudoMidspin(); });
-            SyncPseudoMidspin();
-            _pseudoCounterLbl = MakeInlineLabel("Counter", cntX, row1Y, cntW, bh, "spins: 0");
 
-            // Row 2: "Angle" label + preset buttons + tap box. The Custom toggle sits at the right,
-            // next to the field, and swaps the presets/tap box for the per-tile custom field.
-            MakeRowLabel(Loc.T("Angle"), bpad, row2Y, labW, bh);
-            _pseudoPresetObjs.Clear();
-            for (int i = 0; i < nAng; i++)
+            x += sect - gap;
+            for (int i = 0; i < PseudoSideNames.Length; i++)
             {
-                string ang = PseudoAngles[i];
-                _pseudoAngleBtnBgs[i] = MakeMiniBtn("A" + ang, angX + i * (presetW + presetGap), row2Y, presetW, bh,
-                    ang, () => { if (_fPseudoTap != null) _fPseudoTap.text = ang; });
-                _pseudoPresetObjs.Add(_pseudoAngleBtnBgs[i].gameObject);
+                bool up = i == 0;
+                _pseudoSideBgs[i] = MakeMiniBtn("Side" + i, x, y, 0f, bh, (up ? "\u25B2 " : "\u25BC ") + Loc.T(PseudoSideNames[i]),
+                    () => { _pseudoUp = up; SyncPseudoMenuHighlight(); });
+                x += FitToText(_pseudoSideBgs[i].gameObject, 18f) + gap;
             }
-            // tap-angle textbox (drives _pseudoTapAngle; presets fill it)
-            _fPseudoTap = MakeMiniField("TapAngle", tbX, row2Y, tapW, bh,
-                _pseudoTapAngle.ToString("0.##", CultureInfo.InvariantCulture),
-                t =>
-                {
-                    if (ExprEval.TryParseDouble(t, out var v))
-                        _pseudoTapAngle = v;
-                    SyncPseudoAngle();
-                });
-            _pseudoPresetObjs.Add(_fPseudoTap.gameObject);
-            SyncPseudoAngle();
 
-            _pseudoCustomBg = MakeMiniBtn("Custom", custTogX, row2Y, custTogW, bh, Loc.T("Custom"),
-                () => { _pseudoCustomAngles = !_pseudoCustomAngles; SyncPseudoCustomMode(); });
+            x += sect - gap;
+            var keysLbl = MakeInlineLabel("LblKeys", x, y, 0f, bh, Loc.T("Keys"));
+            x += FitToText(keysLbl.gameObject, 0f) + 5f;
+            _fPseudoN = MakeMiniField("PseudoN", x, y, 34f, bh, _pseudoN.ToString(),
+                t => { if (ExprEval.TryParseInt(t, out var v) && v >= 2) _pseudoN = v; });
+            _fPseudoN.onEndEdit.AddListener(_ => _fPseudoN.SetTextWithoutNotify(_pseudoN.ToString()));
+            ScrubLabel.Attach(keysLbl.gameObject, _fPseudoN, true, 2);
+            x += 34f + sect;
 
-            // Custom-mode field: per-tile angles (space-separated), one per tap — e.g. "30 60 90"
-            // is a 3-tap pseudo. Overlays the preset row (ends just before the Custom toggle); shown
-            // only when the Custom toggle is on.
-            _pseudoCustomFieldGo = new GameObject("CustomAngles", typeof(RectTransform));
-            _pseudoCustomFieldGo.transform.SetParent(_pseudoMenuGo.transform, false);
-            var cuR = (RectTransform)_pseudoCustomFieldGo.transform;
-            cuR.anchorMin = cuR.anchorMax = new Vector2(0f, 1f);
-            cuR.pivot = new Vector2(0f, 1f);
-            cuR.anchoredPosition = new Vector2(angX, row2Y);
-            cuR.sizeDelta = new Vector2(custTogX - 8f - angX, bh);
-            var cuBg = _pseudoCustomFieldGo.AddComponent<RoundedRectGraphic>();
-            cuBg.Radius = 5f;
-            cuBg.color = new Color(1f, 1f, 1f, 0.07f);
-            cuBg.BorderWidth = 1f;
-            cuBg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            cuBg.raycastTarget = true;
-            var cuTxtGo = new GameObject("Text", typeof(RectTransform));
-            cuTxtGo.transform.SetParent(_pseudoCustomFieldGo.transform, false);
-            var cuTr = (RectTransform)cuTxtGo.transform;
-            cuTr.anchorMin = Vector2.zero; cuTr.anchorMax = Vector2.one;
-            cuTr.offsetMin = new Vector2(6f, 0f); cuTr.offsetMax = new Vector2(-6f, 0f);
-            var cuTxt = UIBuilder.Tmp(cuTxtGo, "", 13f, TextAnchor.MiddleLeft, Theme.Text);
-            cuTxt.richText = false;
-            var cuPhGo = new GameObject("Placeholder", typeof(RectTransform));
-            cuPhGo.transform.SetParent(_pseudoCustomFieldGo.transform, false);
-            var cuPhR = (RectTransform)cuPhGo.transform;
-            cuPhR.anchorMin = Vector2.zero; cuPhR.anchorMax = Vector2.one;
-            cuPhR.offsetMin = new Vector2(6f, 0f); cuPhR.offsetMax = new Vector2(-6f, 0f);
-            var cuPh = UIBuilder.Tmp(cuPhGo, Loc.T("per-tile angles, e.g. 30 60 90"), 12f, TextAnchor.MiddleLeft, Theme.TextMuted);
-            _fPseudoCustom = UIBuilder.BuildInputField(_pseudoCustomFieldGo, cuTxt);
-            _fPseudoCustom.placeholder = cuPh;
-            _fPseudoCustom.lineType = TMP_InputField.LineType.SingleLine;
+            var angLbl = MakeInlineLabel("LblAngle", x, y, 0f, bh, Loc.T("Angle"));
+            x += FitToText(angLbl.gameObject, 0f) + 5f;
+            const float angW = 66f, dropW = 20f;
+            _fPseudoTap = MakeMiniField("TapAngle", x, y, angW, bh, _pseudoAngleText, SetPseudoAngleText);
+            ScrubLabel.Attach(angLbl.gameObject, _fPseudoTap, false, 30);   // a list has no number to scrub; ScrubLabel leaves it
+            float dropX = x + angW + 2f;
+            MakeMiniBtn("Presets", dropX, y, dropW, bh, "\u25BE", () =>
+                UI.EditorDropdown.Open((RectTransform)_fPseudoTap.transform, PseudoAngles,
+                    Array.IndexOf(PseudoAngles, _pseudoAngleText.Trim()),
+                    i => _fPseudoTap.text = PseudoAngles[i]));   // onValueChanged parses it
 
-            SyncPseudoCustomMode();
+            x = dropX + dropW + pad;
+            r.sizeDelta = new Vector2(x, pad * 2f + bh);
             SyncPseudoMenuHighlight();
         }
 
-        // A muted section label at the left of a submenu row.
-        private static void MakeRowLabel(string text, float x, float y, float w, float h)
+        // Width a chip or label to its text (Korean labels run wider than English); returns it.
+        private static float FitToText(GameObject go, float extra)
         {
-            MakeInlineLabel("Lbl" + text, x, y, w, h, text);
+            var t = go.GetComponentInChildren<TMPro.TextMeshProUGUI>();
+            var rt = (RectTransform)go.transform;
+            float w = t != null ? Mathf.Ceil(t.GetPreferredValues(t.text).x) + extra : rt.sizeDelta.x;
+            rt.sizeDelta = new Vector2(w, rt.sizeDelta.y);
+            return w;
+        }
+
+        // One number is the gap between taps (a formula like 45/2 works); two or more give each tap
+        // its own angle and switch the pseudo to custom angles.
+        private static void SetPseudoAngleText(string t)
+        {
+            _pseudoAngleText = t ?? "";
+            var toks = _pseudoAngleText.Split(new[] { ' ', ',', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            _pseudoCustomAngles = toks.Length > 1;
+            double v = 0.0;
+            bool ok = toks.Length == 1 ? ExprEval.TryParseDouble(toks[0], out v)
+                : toks.Length > 1 && double.TryParse(toks[0], NumberStyles.Float, CultureInfo.InvariantCulture, out v);
+            if (ok && v > 0.0) _pseudoTapAngle = v;
+        }
+
+        // A click on the selected tile, by mode.
+        private static void ApplyPseudoKind(scnEditor ed, scrFloor tile)
+        {
+            var one = new System.Collections.Generic.List<int> { tile.seqID };
+            switch (_pseudoKind)
+            {
+                case PkFlip: ChordInsert.Grace(ed, one, _pseudoUp); break;
+                case PkKeep: ChordInsert.Stack(ed, one, _pseudoUp); break;
+                default: ConvertToPseudo(ed, tile, _pseudoN, PseudoMidspin); break;
+            }
         }
 
         private static TMPro.TextMeshProUGUI MakeInlineLabel(string name, float x, float y, float w, float h, string text)
@@ -1633,19 +1594,6 @@ namespace Sapphire
             rt.anchoredPosition = new Vector2(x, y - (h - 16f) * 0.5f);
             rt.sizeDelta = new Vector2(w, 16f);
             return UIBuilder.Tmp(go, text, 12f, TextAnchor.MiddleLeft, Theme.TextMuted);
-        }
-
-        private static void SyncPseudoAngle()
-        {
-            for (int i = 0; i < _pseudoAngleBtnBgs.Length; i++)
-            {
-                if (_pseudoAngleBtnBgs[i] == null) continue;
-                bool match = double.TryParse(PseudoAngles[i], System.Globalization.NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out var val) && System.Math.Abs(val - _pseudoTapAngle) < 0.001;
-                _pseudoAngleBtnBgs[i].color = match
-                    ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                    : new Color(1f, 1f, 1f, 0.05f);
-            }
         }
 
         // Small labelled button in the pseudo submenu; returns its background for highlighting.
@@ -1706,27 +1654,6 @@ namespace Sapphire
             return input;
         }
 
-        private static void SyncPseudoMidspin()
-        {
-            if (_pseudoMidspinBg == null) return;
-            _pseudoMidspinBg.color = _pseudoMidspin
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
-        }
-
-        // Custom-angle mode: highlight the toggle, hide the preset row, show the text field (or vice
-        // versa). The two share the same space on row 2.
-        private static void SyncPseudoCustomMode()
-        {
-            if (_pseudoCustomBg != null)
-                _pseudoCustomBg.color = _pseudoCustomAngles
-                    ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                    : new Color(1f, 1f, 1f, 0.05f);
-            foreach (var go in _pseudoPresetObjs)
-                if (go != null) go.SetActive(!_pseudoCustomAngles);
-            if (_pseudoCustomFieldGo != null) _pseudoCustomFieldGo.SetActive(_pseudoCustomAngles);
-        }
-
         private static void HidePseudoMenu()
         {
             _pseudoMenuWant = false;   // Tick fades it out and deactivates it when it lands
@@ -1734,17 +1661,16 @@ namespace Sapphire
 
         private static void SyncPseudoMenuHighlight()
         {
-            for (int i = 0; i < _pseudoBtnBgs.Length; i++)
-            {
-                if (_pseudoBtnBgs[i] == null) continue;
-                bool sel = PseudoNumbers[i] == _pseudoN;
-                _pseudoBtnBgs[i].color = sel
-                    ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                    : new Color(1f, 1f, 1f, 0.05f);
-            }
-            // Keep the custom-N field in sync when a preset button sets the count (no re-notify).
-            if (_fPseudoN != null && _fPseudoN.text != _pseudoN.ToString())
-                _fPseudoN.SetTextWithoutNotify(_pseudoN.ToString());
+            for (int i = 0; i < _pseudoKindBgs.Length; i++)
+                if (_pseudoKindBgs[i] != null)
+                    _pseudoKindBgs[i].color = i == _pseudoKind
+                        ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
+                        : new Color(1f, 1f, 1f, 0.05f);
+            for (int i = 0; i < _pseudoSideBgs.Length; i++)
+                if (_pseudoSideBgs[i] != null)
+                    _pseudoSideBgs[i].color = (i == 0) == _pseudoUp
+                        ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
+                        : new Color(1f, 1f, 1f, 0.05f);
         }
 
         private static readonly System.Collections.Generic.List<RaycastResult> _rayHits =
@@ -1836,12 +1762,16 @@ namespace Sapphire
             try
             {
                 if (ed.lockPathEditing) { SapphireLog.Log("Pseudo: path editing locked"); return; }
+                var twirls = new System.Collections.Generic.List<ADOFAI.LevelEvent>();
                 using (new SaveStateScope(ed))
                 {
                     try { ed.DeselectFloors(); } catch { }
                     ed.SelectFloor(tile, false);
                     if (!ed.SelectionIsSingle()) { SapphireLog.Log("Pseudo: selection not single"); return; }
                     int taps = Mathf.Max(1, n - 1);
+                    int t = tile.seqID, before = ed.levelData.angleData.Count;
+                    // The folded custom run (no midspin) rebuilds the tile itself: natural side only.
+                    int sign = PseudoSide(ed, tile, midspin || !_pseudoCustomAngles, out bool mirror);
                     // Custom mode: the field's space-separated values are the per-tap charters;
                     // tap count = how many you typed. Otherwise the uniform tap angle drives it.
                     if (_pseudoCustomAngles)
@@ -1852,11 +1782,13 @@ namespace Sapphire
                         // the midspins fold it back. No midspin → beat-neutral fold: charters padded
                         // to sum 180° (turns sum 360°) so the ball exits on the baseline again
                         // instead of climbing off as a disruptive staircase.
-                        if (midspin) ApplyPseudoAbs(ed, tile, ParsePseudoCustom(), true, tile.isCCW ? -1 : 1);
+                        if (midspin) ApplyPseudoAbs(ed, tile, ParsePseudoCustom(), true, sign);
                         else ApplyPseudo(ed, tile, PseudoCharters(_pseudoN, _pseudoTapAngle, custom), false, false);
                     }
-                    else if (midspin) ApplyMidspinPseudo(ed, tile, taps, _pseudoTapAngle, tile.isCCW ? -1 : 1);
-                    else ApplyInlinePseudo(ed, tile, taps, _pseudoTapAngle, false);
+                    else if (midspin) ApplyMidspinPseudo(ed, tile, taps, _pseudoTapAngle, sign);
+                    else ApplyInlinePseudo(ed, tile, taps, _pseudoTapAngle, false, sign);
+                    if (mirror) ChordInsert.TwirlAround(ed, t, t + ed.levelData.angleData.Count - before + 1, twirls);
+                    ApplyTwirls(ed, twirls);
                 }
             }
             catch (Exception ex) { SapphireLog.Log("Toolbar: pseudo convert failed: " + ex.Message); }
@@ -1930,7 +1862,7 @@ namespace Sapphire
 
         private static string PseudoCustomText()
         {
-            try { return _fPseudoCustom != null ? _fPseudoCustom.text : null; } catch { return null; }
+            return _pseudoCustomAngles ? _pseudoAngleText : null;
         }
 
         // The charter angles of a pseudo, which MUST sum to 180° (= 1 beat) to be beat-neutral.
@@ -2027,6 +1959,7 @@ namespace Sapphire
 
             int taps = Mathf.Max(1, keys - 1);
             bool evenMidspin = (keys % 2 == 0);   // even keys need a trailing midspin to keep direction
+            var twirls = new System.Collections.Generic.List<ADOFAI.LevelEvent>();
             using (new SaveStateScope(ed))
             {
                 for (int i = seqs.Count - 1; i >= 0; i--)   // high→low: replacements don't shift lower seqs
@@ -2044,23 +1977,55 @@ namespace Sapphire
                     // (ApplyMidspinPseudo: keep tile + insert the interleaved tap+999 excursion that
                     // returns to course), so the run stays flat instead of the taps-after climb
                     // ApplyInlinePseudo produced. OFF → the plain battlement tab.
-                    if (_pseudoMidspin) ApplyMidspinPseudo(ed, tile, taps, _pseudoTapAngle, tile.isCCW ? -1 : 1);
-                    else ApplyInlinePseudo(ed, tile, taps, _pseudoTapAngle, evenMidspin);
+                    int t = tile.seqID, before = ed.levelData.angleData.Count;
+                    int sign = PseudoSide(ed, tile, true, out bool mirror);
+                    if (PseudoMidspin) ApplyMidspinPseudo(ed, tile, taps, _pseudoTapAngle, sign);
+                    else ApplyInlinePseudo(ed, tile, taps, _pseudoTapAngle, evenMidspin, sign);
+                    if (mirror) ChordInsert.TwirlAround(ed, t, t + ed.levelData.angleData.Count - before + 1, twirls);
                 }
+                ApplyTwirls(ed, twirls);
             }
         }
 
         // Inline/Flat "battlements": append N−1 taps at the tap angle AFTER the tile (the tile
         // stays, so the line stays flat and the taps grow an up-tab off it), then a trailing
         // midspin for even keys so the ball comes back and keeps its direction.
-        private static void ApplyInlinePseudo(scnEditor ed, scrFloor tile, int taps, double tapAngle, bool midspin)
+        private static void ApplyInlinePseudo(scnEditor ed, scrFloor tile, int taps, double tapAngle, bool midspin, int sign)
         {
             try { ed.DeselectFloors(); } catch { }
             ed.SelectFloor(tile, false);
             if (!ed.SelectionIsSingle()) { SapphireLog.Log("Inline: selection not single"); return; }
             double dir = tile.floatDirection;
-            for (int k = 0; k < taps; k++) dir = AppendRel(ed, tapAngle, dir);
+            for (int k = 0; k < taps; k++)
+            {
+                dir = Norm360(dir + sign * (180.0 - tapAngle));
+                if (!AppendAbs(ed, dir)) { SapphireLog.Log("Inline: tap " + (k + 1) + " refused"); return; }
+            }
             if (midspin) AppendMidspin(ed);
+        }
+
+        /* Up/Down for Insert and Midspin: +1/−1 like the tile's own spin when the pseudo already opens
+           to the chosen side, else the mirror sign (`mirror`: the caller adds a Twirl on the tile and
+           one back after the pseudo, ChordInsert.TwirlAround). Only a straight tile mirrors without
+           retiming, so a turning tile keeps its natural side. */
+        private static int PseudoSide(scnEditor ed, scrFloor tile, bool canMirror, out bool mirror)
+        {
+            int sign = tile.isCCW ? -1 : 1;
+            mirror = canMirror && ChordInsert.WrongSide(ed, tile.seqID, _pseudoUp)
+                     && ChordMath.Straight(ed.levelData.angleData, tile.seqID);
+            return mirror ? -sign : sign;
+        }
+
+        // Added Twirls only take effect on a rebuild; then warn about any that sit on a steep SetSpeed.
+        private static void ApplyTwirls(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> twirls)
+        {
+            if (twirls.Count == 0) return;
+            int sel = -1;
+            try { sel = ed.selectedFloors[0].seqID; } catch { }
+            ed.RemakePath(true, true);
+            try { if (sel >= 0) { ed.DeselectFloors(); ed.SelectFloor(ed.floors[sel], false); } } catch { }
+            string warn = ChordInsert.SpeedTwirlWarning(ed, twirls);
+            if (warn != null) ChordInsert.Say(ed, warn);
         }
 
         // Midspin pseudo — reverse-engineered from the user's reference .adofai. Each tap is
@@ -2096,12 +2061,12 @@ namespace Sapphire
             }
         }
 
-        // Custom-angle field → per-tap charter values (space/comma separated). Empty when off/blank.
+        // Angle box list → per-tap charter values (space/comma separated). Empty for a single number.
         private static double[] ParsePseudoCustom()
         {
             var list = new System.Collections.Generic.List<double>();
             string s = null;
-            try { s = _fPseudoCustom != null ? _fPseudoCustom.text : null; } catch { }
+            s = PseudoCustomText();
             if (!string.IsNullOrEmpty(s))
                 foreach (var tok in s.Split(new[] { ' ', ',', '\t' }, StringSplitOptions.RemoveEmptyEntries))
                     if (double.TryParse(tok, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) list.Add(v);
@@ -2143,7 +2108,7 @@ namespace Sapphire
             // Keep-beats: the midspin toggle picks the construction. ON = the exact-return
             // midspin pseudo (interleaved tap+999). OFF = "normal keep beat" — NOT built yet
             // (user: implement later); fall back to plain taps so it still does something.
-            bool midspin = _pseudoMidspin;
+            bool midspin = PseudoMidspin;
             if (!midspin) SapphireLog.Log("Batch overlay: normal keep-beat (non-midspin) is WIP — using plain taps");
             using (new SaveStateScope(ed))
             {
@@ -2462,15 +2427,7 @@ namespace Sapphire
 
         private static double SignedDelta(double a) => ((a % 360.0) + 540.0) % 360.0 - 180.0;
 
-        /* Retune every pseudo in the selection to tap angle X, keeping the rhythm (all our
-           constructions are beat-neutral by shape, so only the geometry moves):
-           • midspin pseudos (tap+999 interleaved): tap k re-aimed to base + 180 − X·k, where
-             base = the course facing the group returns to (read off the tile after it).
-           • 2-tile U-turn pseudos (serpentine folds: [cur ± (180−x), cur+180]): the deviation
-             tile re-aimed to cur ± (180−X); the reversed tile already encodes the course.
-           Angled-zigzag turns (tile2 ≠ cur+180) are not matched — retune can't preserve their
-           diagonal without a rebuild. Facing of tile s lives in angleData[s−1] (its arrival
-           direction — same slot AppendAbs writes). */
+        // Retune every pseudo in the selection to tap angle X, keeping the rhythm (ChordMath.Retune).
         private static void RetunePseudos(scnEditor ed, double x)
         {
             if (ed == null || ed.lockPathEditing) return;
@@ -2479,62 +2436,10 @@ namespace Sapphire
             try { foreach (var f in ed.selectedFloors) if (f != null) seqs.Add(f.seqID); } catch { }
             if (seqs.Count == 0) return;
             seqs.Sort();
-            var floors = ed.floors;
-            var angleData = ed.levelData.angleData;
-            bool IsMid(int s) { return s >= 0 && s < floors.Count && floors[s].midSpin; }
-            double F(int s) { return s >= 1 && s - 1 < angleData.Count ? angleData[s - 1] : 0.0; }
-            const double eps = 0.5;
-            int changed = 0;
+            int changed;
             using (new SaveStateScope(ed))
             {
-                for (int idx = 0; idx < seqs.Count; idx++)
-                {
-                    int s = seqs[idx];
-                    if (s < 1 || s >= floors.Count || IsMid(s)) continue;
-
-                    if (IsMid(s + 1))
-                    {
-                        if (IsMid(s - 1)) continue; // continuation tap — handled at the group start
-                        // walk the interleaved group: tap s, 999, [tap, 999]…
-                        var taps = new System.Collections.Generic.List<int> { s };
-                        int mid = s + 1;
-                        while (IsMid(mid) && mid + 2 < floors.Count && IsMid(mid + 2))
-                        {
-                            taps.Add(mid + 1);
-                            mid += 2;
-                        }
-                        int after = mid + 1; // course resumes here (exact return)
-                        double baseF = after < floors.Count ? F(after) : F(s - 1);
-                        // keep the pseudo's SIDE: taps aim base + sign·(180 − X·k), sign read
-                        // off the existing first tap (down-side pseudos must stay down)
-                        int sign = SignedDelta(F(s) - baseF) >= 0 ? 1 : -1;
-                        for (int k = 1; k <= taps.Count; k++)
-                            angleData[taps[k - 1] - 1] = (float)Norm360(baseF + sign * (180.0 - x * k));
-                        SapphireLog.Log("Retune: midspin group @" + s + " taps=" + taps.Count
-                            + " base=" + baseF.ToString("0.#") + " sign=" + sign);
-                        changed++;
-                    }
-                    else if (s >= 2 && s + 1 < floors.Count && !IsMid(s + 1) && !IsMid(s - 1))
-                    {
-                        // (!IsMid(s-1): the course tile right after a 999 must not match here —
-                        // its "incoming course" F(s-1) would be the 999 sentinel, and re-aiming
-                        // it bends the whole track into a staircase.)
-                        // 2-tile pseudos: incoming course = arrival of the straight tile before.
-                        // U-turn fold reverses the course (tile2 = cur+180); step pseudo returns
-                        // to it (tile2 = cur — user choice July 16: retune leans the step tile
-                        // only, runs stay put). Either way only tile1 is re-aimed.
-                        double cur = F(s - 1);
-                        double a = F(s), b = F(s + 1);
-                        bool bReversed = Math.Abs(SignedDelta(b - (cur + 180.0))) < eps;
-                        bool bReturns = Math.Abs(SignedDelta(b - cur)) < eps;
-                        bool aDeviates = Math.Abs(SignedDelta(a - cur)) > eps
-                                      && Math.Abs(SignedDelta(a - (cur + 180.0))) > eps;
-                        if ((!bReversed && !bReturns) || !aDeviates) continue;
-                        int t = SignedDelta(a - cur) >= 0 ? 1 : -1;
-                        angleData[s - 1] = (float)Norm360(cur + t * (180.0 - x));
-                        changed++;
-                    }
-                }
+                changed = ChordMath.Retune(ed.levelData.angleData, seqs, x);
                 if (changed > 0)
                     try { ed.RemakePath(true, true); } catch { }
             }
@@ -2742,6 +2647,26 @@ namespace Sapphire
 
             _pseudoBatchTileCount = tileCount;
             float y = -20f;
+            if (_pseudoKind == PkFlip || _pseudoKind == PkKeep)
+            {
+                // Flip and keep work tile by tile: no interval or style, one button per action.
+                var head = MakeLabel(card, string.Format(Loc.T(_pseudoKind == PkFlip ? "Flip direction on {0} tiles" : "Keep direction on {0} tiles"),
+                    tileCount), padX, y, 16f, Theme.Text, TextAnchor.UpperLeft);
+                head.fontStyle = FontStyles.Bold;
+                y -= 40f;
+                if (_pseudoKind == PkFlip)
+                    MakeButton(card, ChordInsert.GraceLabel(), BtnKind.Positive, new Vector2(-padX, y),
+                        () => OnSelection((ed, seqs) => ChordInsert.Grace(ed, seqs, _pseudoUp)));
+                else
+                    MakeButton(card, ChordInsert.StackLabel(), BtnKind.Positive, new Vector2(-padX, y),
+                        () => OnSelection((ed, seqs) => ChordInsert.Stack(ed, seqs, _pseudoUp)));
+                y -= 34f;
+                MakeButton(card, Loc.T("Cancel"), BtnKind.Neutral, new Vector2(-padX, y), CloseDialog);
+                y -= 34f + 18f;
+                card.sizeDelta = new Vector2(w, -y);
+                AttachFloatingChrome(card);
+                return;
+            }
             var title = MakeLabel(card, string.Format(Loc.T("Pseudo across {0} tiles"), tileCount), padX, y, 16f, Theme.Text, TextAnchor.UpperLeft);
             title.fontStyle = FontStyles.Bold;
             y -= 34f;
@@ -2810,6 +2735,15 @@ namespace Sapphire
 
             card.sizeDelta = new Vector2(w, -y);
             AttachFloatingChrome(card);
+        }
+
+        private static void OnSelection(Action<scnEditor, System.Collections.Generic.List<int>> act)
+        {
+            scnEditor ed = null;
+            var seqs = new System.Collections.Generic.List<int>();
+            try { ed = scnEditor.instance; foreach (var f in ed.selectedFloors) if (f != null) seqs.Add(f.seqID); } catch { }
+            CloseDialog();
+            if (ed != null && seqs.Count > 0) act(ed, seqs);
         }
 
         // Rebuild the batch dialog in place (style toggle swaps the Sideways sub-selector in/out),

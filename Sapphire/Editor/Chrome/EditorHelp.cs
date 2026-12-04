@@ -588,7 +588,7 @@ Converts tiles into pseudos (multi-hit tiles). Beat-neutral: a pseudo replaces o
 Single tile: with the tool on, click the selected tile again to convert. Multi-select: a dialog offers interval + style (Upwards / Sideways / Inline) — pseudos are added ON TOP of the selected path.
 
 <b>Submenu</b>
-Key count (buttons or typed), tap angle presets + custom field, Midspin toggle (interleaved tap+midspin pairs), Custom per-tile angles.
+One row: mode (Flip direction / Keep direction / Insert / Midspin), Keys, Angle. Flip and Keep split the clicked tile's own beat, so later tiles keep their time; Insert and Midspin add hits after it. ▲ Upwards / ▼ Downwards picks the side the pseudo opens to; the other side adds a Twirl on the tile (and one back after the pseudo unless it flips direction). A turning tile keeps its own side. A Twirl landing on a SetSpeed of ×1.5 or more gets a warning.
 
 <b>Keys</b>
 3 — toggle (no tile selected). The key count comes from the submenu.");
@@ -683,8 +683,9 @@ Digits 1–0 select tools when no tile is selected — off by default; untick Ke
 @"<b>What it does</b>
 Settings for the pseudo tool.
 
-<b>Rows</b>
-Keys — hit count (buttons, or type any N). Midspin — interleaved tap+midspin construction (exact return to course). Angle — tap angle presets + free field. Custom — space-separated per-tile angles (overrides Keys).");
+<b>Row</b>
+Flip direction — Keys hits the tap angle apart, the last new tile sweeping the rest (2 keys: 30 150); the rest of the chart turns round with it. Needs an even Keys count and Keys × angle under 180°. Keep direction — Keys presses where the tile's hit was, the tap angle apart; the chart carries on in the same direction and nothing after it moves. Insert — taps added after the tile. Midspin — interleaved tap+midspin pairs (exact return to course).
+Keys — hit count (drag the label, or type). Angle — one number is the gap between taps; a list like 30 60 90 gives each tap its own angle. ▾ opens the presets.");
 
             Add(d, "ZipMenu", "Zip submenu",
 @"<b>What it does</b>

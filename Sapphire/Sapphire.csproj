@@ -145,6 +145,7 @@
         <Compile Include="Util\SapphireLog.cs" />
         <Compile Include="Util\Loc.cs" />
         <Compile Include="Util\TagQuery.cs" />
+    <Compile Include="Util\ChordMath.cs" />
         <Compile Include="Util\FontLoader.cs" />
         <Compile Include="Util\GameCompat.cs" />
         <Compile Include="Util\TmpShadow.cs" />
@@ -207,6 +208,7 @@
         <Compile Include="Editor\Timeline\EditorPitch.cs" />
         <Compile Include="Editor\Charting\EditorShapeLibrary.cs" />
         <Compile Include="Editor\Charting\PseudoBuild.cs" />
+        <Compile Include="Editor\Charting\ChordInsert.cs" />
         <Compile Include="Editor\Charting\MultitrackLayout.cs" />
         <Compile Include="Editor\Charting\HoldHits.cs" />
         <Compile Include="Editor\Charting\MultitrackWriter.cs" />

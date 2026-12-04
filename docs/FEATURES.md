@@ -26,7 +26,7 @@ An Adobe-style toolbar replaces the event palette. Digit keys
 |---|---|
 | **Circular path** | Build arcs / circles / stars as midspin sequences. |
 | **Free angle** | Free-rotate a tile by dragging (hold **Left-Alt** or arm the tool; an Alt-click *on* a tile picks it instead); right-click stays free for the tile menu. |
-| **Pseudo (동타)** | Turn a tile into a beat-neutral pseudo (single-click or multi-select batch), with midspin/twirl constructions and retune. |
+| **Pseudo (동타)** | Turn a tile into a beat-neutral pseudo (single-click or multi-select batch), with midspin/twirl constructions and retune. One-row menu: mode (Flip direction / Keep direction / Insert / Midspin), side (▲ Upwards / ▼ Downwards), Keys, Angle (one number or a per-tap list, ▾ presets). The other side adds a Twirl on the tile and, unless the mode flips direction, one back on the tile after the pseudo, so later tiles keep their spin and timing; a tile that turns keeps its own side. A Twirl that lands on a SetSpeed of ×1.5 or more (either way) gets a warning. |
 | **Camera path** | On-screen FreeCamera path overlay: click-inspect keyframes, ▶ preview, play-all with beat gaps. |
 | **Zip** | Replace a tile with a zip: 360° total split evenly across N keys (min 4) |
 | **VFX preview** | VFX only mode — hides all UI (including the game's) to preview visuals; persists into play mode, ESC to exit. |
@@ -54,6 +54,19 @@ Other QoL tools:
 - **Track tools → Stairs** — breaks a straight run into steps, the way TAKIO does its `30 210` runs: a
   PositionTrack offset (default 1.5, 0.75) on every Nth tile of the range (default 6), carried onward.
   The range's first tile stays put; applying again rewrites those events instead of stacking.
+- **Flip direction** (pseudo tool mode, a grace note: click the selected tile, or select several for a dialog) — splits the tile's beat into a quick chord, the way
+  charters drop one into a straight line: Keys hits the pseudo tool's tap angle apart (30° by default; 15 /
+  22.5 / … from the pseudo menu), the last new tile sweeping the rest, so at 2 keys `180` becomes `30 150`.
+  Each short sweep is a hairpin, so an even run turns the path around: the rest of the chart turns with it
+  and every later tile keeps its timing. Needs an even Keys count and Keys × angle under 180°. When the
+  grace would open on the other side from the menu's ▲/▼, a Twirl is toggled on the tile, which puts it on
+  the mirror side and mirrors the rest of the chart. Skips the first tile, midspins and tiles whose sweep is
+  not wider than all the gaps.
+- **Keep direction** (pseudo tool mode, a stack, used like *Flip direction*) — turns the tile into a near-instant stack, as in
+  Kisaragi: N presses land where the tile's one hit was, hairpins the pseudo tool's tap angle apart (its Keys
+  count is the number of presses; 8 keys at 0.1° gives `179.9 359.8 … M 315`). An odd run of hairpins
+  closes on a midspin, and a last tile keeps the old facing and sweeps what is left, so nothing after the
+  tile moves or shifts in time. 2 keys at 30° gives the `30 M 150` midspin grace.
 - **VFX window** — a tab on the right rail (drag it off or onto the left rail like any rail panel)
   with ready-made camera, screen and tile effects distilled from charts that build them by hand: zoom kick, kick sway, zoom breathe, elastic tilt
   settle, wind-up release, freeze-frame tile lock, flash zoom-out drop, impact, section drop, filter
@@ -799,7 +812,11 @@ Everything below writes ordinary game events, one undo per write.
   Features → **Autoplay pause** shows the same three switches. Sapphire only adds a rebindable key.
 - **Autoplay-pause key**, live **tile-angle readout** — `Angle 90° at 120 BPM (240 eff BPM)`: the
   tile's bpm after SetSpeed, and the rate it is actually hit at (bpm × 180/angle, so a 90° tile
-  reads double). Toggle the bpm part in `Ctrl+E` → Features → **Effective BPM**.
+  reads double). Toggle the bpm part in `Ctrl+E` → Features → **Effective BPM**. It also shows how far
+  the tile's hit sits from the beat: `150° to next beat` after a 30° grace, or `on beat` (beats counted
+  in 180° from tile 1, pauses included). Toggle it with **Angle to next beat**. Common sweeps also show
+  the note they play: 180° ♩, 90° ♪, 45° ♬, 120° ♩³ and 60° ♪³ (triplets), 30° ♬³, 270° ♩. and 135° ♪.
+  (dotted).
 - **Edit / Play mode** — one chip above the timeline, left of the difficulty chip; clicking it
   swaps the two (or `Alt+M`). There is no third state, so the chip always reads the mode you are in.
   - **Edit** is the clean charting screen: Sapphire overlays and the key viewer stand down, and
