@@ -21,7 +21,7 @@ namespace Sapphire
         QcSwirl, QcSetSpeed, QcSpeedDown, QcSpeedUp, QcPause, QcLocate, QcAnglePad, QcMoveTrack, QcHold, QcEdit,
         ToolPrev, ToolSlot, ToolSlotSave, HzTool,
         ExPatterns, ExHideTile, ExPlaceSegment,
-        DeleteTileEvents,
+        DeleteTileEvents, HitsoundToggle,
     }
 
     /* Sapphire's rebindable keys.
@@ -81,6 +81,8 @@ namespace Sapphire
 
             // The game binds bare/Ctrl Backspace to deleting tiles; Alt+Backspace is unbound.
             new Def(Bind.DeleteTileEvents, "Events",   "Delete events on tile",     KeyCode.Backspace, false, true),
+            // Alt+letter is free except Alt+A/B/F/N.
+            new Def(Bind.HitsoundToggle, "Playback",   "Hitsounds on/off",          KeyCode.H, false, true),
         };
 
         // Bumped on every change. Per-frame consumers (the key-hint card) fold this into their

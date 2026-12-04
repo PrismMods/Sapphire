@@ -108,6 +108,7 @@ namespace Sapphire
         // Edit mode turns autoplay ON so charting never means playing the chart. That used to be
         // escapable by selecting NO mode; with only two modes left, this is the escape hatch.
         public bool EditorModeAutoplay = true;
+        public bool HitsoundsMuted = false;   // editor hitsound mute (mixer only; the game's volume pref is untouched)
 
         /* Play mode: the mirror of Edit mode, for PLAYTESTING rather than charting. Autoplay
            off, no-fail on (optional — some charters want to feel the misses), and every Sapphire
@@ -158,7 +159,6 @@ namespace Sapphire
 
         // Tweaks — key that pauses/resumes autoplay while play-testing in the editor
         // (the game hardcodes Space; rebindable + disableable from the Tweaks tab).
-        public bool AutoplayPauseEnabled = false;
         public UnityEngine.KeyCode AutoplayPauseKey = UnityEngine.KeyCode.Space;
 
         // Rebindable editor hotkeys (Keybinds.All). Stored by id, defaults filled in on load —

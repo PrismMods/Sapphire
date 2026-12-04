@@ -562,6 +562,10 @@ Everything below writes ordinary game events, one undo per write.
 - **Practice pitch** — `scnEditor.playbackSpeed` (the game's native lever; hitsounds follow).
 - **Non-destructive pitch overlay**.
 - **WASD** camera pan.
+- **Hitsounds** — the `HITS` chip beside `AUTO` (or `Alt+H`) mutes the editor's hitsounds without
+  touching the game's saved volume. Every hitsound picker has a `▶` to listen to it first.
+- **Autoplay pause and hide-UI-during-autoplay** are the game's own editor settings; `Ctrl+E` →
+  Features → **Autoplay pause** shows the same three switches. Sapphire only adds a rebindable key.
 - **Autoplay-pause key**, live **tile-angle readout** — `Angle 90° at 120 BPM (240 eff BPM)`: the
   tile's bpm after SetSpeed, and the rate it is actually hit at (bpm × 180/angle, so a 90° tile
   reads double). Toggle the bpm part in `Ctrl+E` → Features → **Effective BPM**.
@@ -590,6 +594,7 @@ Everything below writes ordinary game events, one undo per write.
 | `digits` | tile selected | Nth event of the dock category: switches to it if it isn't the picked one, else inserts it; `Enter` stamps |
 | `[` / `]` | tile selected | Previous / next event category (`Shift` = first / last) |
 | `Alt+Backspace` | tile selected | Delete every event on the selected tile(s) |
+| `Alt+H` | editor | Hitsounds on / off |
 | `,` / `.` | editor | Previous tool / saved slot (`Shift+.` saves slot) |
 | `Shift+K` | editor | Toggle Quick chart mode (the toolbar `Q` cell does the same) |
 | `Shift+F` | editor | Toggle the Hz tool |

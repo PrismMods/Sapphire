@@ -65,6 +65,31 @@ namespace Sapphire
             return y;
         }
 
+        private const float ListenW = 28f;
+
+        // ▶ beside a hitsound picker: one shot at the event's own volume, so a choice is heard
+        // before it is committed to a whole level. Plays even while the editor's hitsounds are
+        // muted (Tweaks.HitsoundsMuted) — a click on ▶ is an explicit ask.
+        private static void ListenButton(RectTransform content, float x, float y, HitSound hs, ADOFAI.LevelEvent evt)
+        {
+            var cell = Cell(content, "▶", x, y, ListenW, RowH, () => PlayHitsound(hs, evt), true);
+            UI.HoverTip.Attach(cell.gameObject, Loc.T("Listen"));
+        }
+
+        internal static void PlayHitsound(HitSound hs, ADOFAI.LevelEvent evt)
+        {
+            if (hs == HitSound.None) return;
+            float vol = 1f;
+            try { vol = Mathf.Clamp01(Convert.ToSingle(evt["hitsoundVolume"]) / 100f); } catch { }
+            try
+            {
+                var sfx = scrSfx.instance;
+                if (sfx == null) return;
+                sfx.PlaySfx(hs, Tweaks.HitsoundsMuted ? MixerGroup.Fallback : MixerGroup.ConductorHitsounds, vol, 1f, 0f);
+            }
+            catch (Exception ex) { SapphireLog.Log("EventRows: hitsound preview failed: " + ex.Message); }
+        }
+
         internal static float PropertyRow(Ctx c, scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi,
             string key, object val, float y)
         {
@@ -173,8 +198,10 @@ namespace Sapphire
                 }
                 if (arr.Length == 2)
                     return TwoButtons(content, x, y, w, labels, curIdx, i => Commit(c, ed, e2, p2, k, arr.GetValue(i)));
+                float dw = w;
+                if (en is HitSound ehs) { dw = w - ListenW - 4f; ListenButton(content, x + dw + 4f, y, ehs, e2); }
                 RoundedRectGraphic bg = null;
-                bg = Cell(content, LocEnum(et.Name, en.ToString()) + "  ▾", x, y, w, RowH,
+                bg = Cell(content, LocEnum(et.Name, en.ToString()) + "  ▾", x, y, dw, RowH,
                     () => UI.EditorDropdown.Open((RectTransform)bg.transform, labels, curIdx,
                         i => Commit(c, ed, e2, p2, k, arr.GetValue(i))), false, TextAnchor.MiddleLeft);
                 return y - (RowH + Gap);
@@ -190,8 +217,14 @@ namespace Sapphire
                 foreach (var o in opts) labels.Add(LocEnum(tn, o));
                 if (opts.Length == 2)
                     return TwoButtons(content, x, y, w, labels, cur, i => Commit(c, ed, e2, p2, k, opts[i]));
+                float dw = w;
+                if (tn == "HitSound" && Enum.IsDefined(typeof(HitSound), sv ?? ""))
+                {
+                    dw = w - ListenW - 4f;
+                    ListenButton(content, x + dw + 4f, y, (HitSound)Enum.Parse(typeof(HitSound), sv), e2);
+                }
                 RoundedRectGraphic bg = null;
-                bg = Cell(content, LocEnum(tn, sv) + "  ▾", x, y, w, RowH,
+                bg = Cell(content, LocEnum(tn, sv) + "  ▾", x, y, dw, RowH,
                     () => UI.EditorDropdown.Open((RectTransform)bg.transform, labels, cur,
                         i => Commit(c, ed, e2, p2, k, opts[i])), false, TextAnchor.MiddleLeft);
                 return y - (RowH + Gap);

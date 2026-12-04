@@ -53,10 +53,10 @@ namespace Sapphire.UI.Pages
             UIBuilder.Collapsible(content, Loc.T("No-fail in play mode"), s.PlayModeNoFail,
                 v => { s.PlayModeNoFail = v; notify?.Invoke(); },
                 b => UIBuilder.Label(b, Loc.T("Off lets failure apply for real. Useful when you want to feel your misses as you check.")));
-            UIBuilder.NavRow(content, Loc.T("Autoplay pause"), s.AutoplayPauseEnabled,
-                v => { s.AutoplayPauseEnabled = v; notify?.Invoke(); },
-                () => stack.Push(Loc.T("Autoplay pause"), AutoplayPage),
-                "pause, autoplay, space");
+            UIBuilder.NavRow(content, Loc.T("Autoplay pause"), !Persistence.disableLevelEditorPause,
+                v => SetGamePref(() => Persistence.disableLevelEditorPause = !v),
+                () => stack.Push(Loc.T("Autoplay"), AutoplayPage),
+                "pause, autoplay, space, hide ui");
         }
 
         private static void QuickChartPage(Transform body)
@@ -69,14 +69,24 @@ namespace Sapphire.UI.Pages
             UIBuilder.Label(body, Loc.T("Its keys are on the Keybinds tab."));
         }
 
+        /* These three are the GAME's own editor preferences (Persistence), shown here so they
+           sit beside Sapphire's modes; Sapphire keeps no copy of them. */
         private static void AutoplayPage(Transform body)
         {
-            var s = UICore.Settings;
-            var notify = UICore.OnSettingsChanged;
-            UIBuilder.Collapsible(body, Loc.T("Enable autoplay pause"), s.AutoplayPauseEnabled,
-                v => { s.AutoplayPauseEnabled = v; notify?.Invoke(); }, null);
-            UIBuilder.Label(body, Loc.T("Pauses and resumes autoplay while you play-test in the editor (the game's own key is fixed to Space). Press the button, then the key you want."));
-            UIBuilder.Label(body, Loc.T("Its key is on the Keybinds tab."));
+            UIBuilder.Label(body, Loc.T("These are the game's own editor settings; changing them here changes them in the game's settings too."));
+            UIBuilder.Collapsible(body, Loc.T("Enable autoplay pause"), !Persistence.disableLevelEditorPause,
+                v => SetGamePref(() => Persistence.disableLevelEditorPause = !v), null);
+            UIBuilder.Label(body, Loc.T("Pauses and resumes autoplay while you play-test in the editor. Its key is on the Keybinds tab."));
+            UIBuilder.Collapsible(body, Loc.T("Hide editor UI during autoplay"), Persistence.hideEditorUIDuringAutoplay,
+                v => SetGamePref(() => Persistence.hideEditorUIDuringAutoplay = v), null);
+            UIBuilder.Collapsible(body, Loc.T("Hide game UI during autoplay"), Persistence.hideGameplayUIDuringAutoplay,
+                v => SetGamePref(() => Persistence.hideGameplayUIDuringAutoplay = v), null);
+        }
+
+        private static void SetGamePref(System.Action set)
+        {
+            try { set(); Persistence.Save(false); }
+            catch (System.Exception ex) { SapphireLog.Log("Features: game setting failed: " + ex.Message); }
         }
     }
 }

@@ -219,6 +219,7 @@ namespace Sapphire
             // the mode back on. Same typing/chord guards as the tool swaps above.
             if (Keybinds.Down(Bind.QuickChart)) { ToggleQuickChart(); return; }
             if (Keybinds.Down(Bind.HzTool)) { EditorHzTool.Toggle(); return; }
+            if (Keybinds.Down(Bind.HitsoundToggle)) { Tweaks.ToggleHitsounds(); return; }
 
             // Default , / . are bare keys unbound in the game (only Ctrl+,/. rotate floors, and
             // ctrl already returned above) — no keybind suppression needed. Down() matches Shift

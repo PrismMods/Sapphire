@@ -575,6 +575,7 @@ namespace Sapphire
             Tweaks.ReleaseTopazSuppress();
             Tweaks.DisposeEditorMode();
             Tweaks.RestoreControlsTip();
+            Tweaks.ReleaseHitsoundMute();
             Tweaks.DisposeTileAngle();
             DisposeEditorModules();
             UI.UpdateToast.Dispose();

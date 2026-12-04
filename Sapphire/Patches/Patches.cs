@@ -66,6 +66,12 @@ namespace Sapphire
             }
         }
 
+        [HarmonyPatch(typeof(scrController), "UpdateVolumeFromPersistence")]
+        private static class HitsoundMutePatch
+        {
+            private static void Postfix() { try { if (Tweaks.HitsoundsMuted) Tweaks.ApplyHitsoundMute(); } catch { } }
+        }
+
         [HarmonyPatch(typeof(scnEditor), "Play")]
         private static class ControlsTipPlayPatch
         {
@@ -482,25 +488,6 @@ namespace Sapphire
             }
         }
 
-        /* Edit mode hides the autoplay status label. Disabling the Text directly is the
-           safe way — Topaz's approach of flipping RDC.auto around the update made
-           autoplay turn itself off in the editor. Restores itself: with Edit mode off
-           the component re-enables its own Text next frame. */
-        [HarmonyPatch(typeof(scrShowIfDebug), "Update")]
-        private static class AutoplayLabelHidePatch
-        {
-            public static void Postfix(scrShowIfDebug __instance)
-            {
-                try
-                {
-                    var s = MainClass.Settings;
-                    if (s == null || !s.EditorModeActive || !MainClass.EditorSuiteOn) return;
-                    var t = __instance.GetComponent<UnityEngine.UI.Text>();
-                    if (t != null) t.enabled = false;
-                }
-                catch { }
-            }
-        }
         /* Multitrack edit mode: the editor's own tile keys chart the fake track. The action keeps
            its angle in private fields (or Funcs); a letter key resolves through the same
            FloorHelper.TryGetPathInDegrees the editor uses, a raw angle (999 = midspin) passes as is. */

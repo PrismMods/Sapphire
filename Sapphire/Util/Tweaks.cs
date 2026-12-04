@@ -8,15 +8,14 @@ namespace Sapphire
     {
         /* KeyCode (as int) the editor's autoplay-pause check should read. A transpiler in
            Patches.cs swaps the hardcoded KeyCode.Space (32) in scnEditor.Update for a call
-           to this, so the pause key is rebindable. Falls back to Space so behaviour is
-           unchanged when settings aren't loaded yet. */
+           to this, so the pause key is rebindable. On/off is the game's own setting
+           (Persistence.disableLevelEditorPause), checked by the game around this key. */
         internal static int AutoPauseKeyCode()
         {
             try
             {
                 var s = MainClass.Settings;
                 if (s == null) return (int)KeyCode.Space;
-                if (!s.AutoplayPauseEnabled) return (int)KeyCode.None;
                 return (int)s.AutoplayPauseKey;
             }
             catch { return (int)KeyCode.Space; }
@@ -348,6 +347,8 @@ namespace Sapphire
 
         internal static void TickEditorMode()
         {
+            if (MuteWanted() != _muteApplied) { _muteApplied = MuteWanted(); ApplyHitsoundMute(); }
+
             bool playing = false;
             scnEditor ed = null;
             bool active = false;
@@ -388,6 +389,56 @@ namespace Sapphire
             }
         }
 
+        // ── hitsound mute ─────────────────────────────────────────────────
+        /* Muted at the mixer ("HitsoundsVolume", the param scrController.UpdateVolumeFromPersistence
+           drives), so the game's saved volume never changes and a crash can't leave it at 0.
+           scrController.Start re-applies the saved volume; a postfix re-mutes after it. */
+        internal static bool HitsoundsMuted
+        {
+            get { try { return MainClass.Settings != null && MainClass.Settings.HitsoundsMuted; } catch { return false; } }
+        }
+
+        internal static void ToggleHitsounds()
+        {
+            var s = MainClass.Settings;
+            if (s == null) return;
+            s.HitsoundsMuted = !s.HitsoundsMuted;
+            ApplyHitsoundMute();
+            try
+            {
+                var ed = scnEditor.instance;
+                if (ed != null) ed.ShowNotification(Loc.T(s.HitsoundsMuted ? "Hitsounds off" : "Hitsounds on"), null, 1.25f);
+            }
+            catch { }
+        }
+
+        private static bool? _muteApplied;
+
+        // Editor only (the master switch follows too): a real level keeps its hitsounds.
+        private static bool MuteWanted()
+        {
+            if (!HitsoundsMuted || !MainClass.EditorSuiteOn) return false;
+            try { return scnEditor.instance != null; } catch { return false; }
+        }
+
+        // StopMod: hand the mixer back to the saved volume.
+        internal static void ReleaseHitsoundMute()
+        {
+            if (_muteApplied != true) return;
+            _muteApplied = null;
+            try { RDUtils.SetMixerVolume("HitsoundsVolume", Persistence.hitSoundVolume / 10f); } catch { }
+        }
+
+        internal static void ApplyHitsoundMute()
+        {
+            try
+            {
+                bool mute = MuteWanted();
+                RDUtils.SetMixerVolume("HitsoundsVolume", mute ? 0f : Persistence.hitSoundVolume / 10f);
+            }
+            catch (System.Exception ex) { SapphireLog.Log("Tweaks: hitsound mute failed: " + ex.Message); }
+        }
+
         // fadeMeter is separate: the hit error meter is worth keeping while play-testing,
         // so only editor mode drops it.
         private static void FadeCorners(scnEditor ed, bool fade, bool fadeMeter)
@@ -397,10 +448,12 @@ namespace Sapphire
                 try { FadeCorner(ed.editorDifficultySelector, fade); } catch { }
                 try { FadeCorner(ed.speedIndicator, fade); } catch { }
                 try { FadeCorner(ed.buttonNoFail, fade); } catch { }
-                // The autoplay icon has no corner container of its own — the game drives
-                // the Image directly, so flip component .enabled (Topaz's proven way).
-                try { if (ed.autoImage != null) ed.autoImage.enabled = !fade; } catch { }
-                try { if (ed.buttonAuto != null) ed.buttonAuto.enabled = !fade; } catch { }
+                /* The autoplay icon's own CanvasGroup, not Image.enabled: Topaz writes .enabled
+                   on its own timer, and which write lands last before render shifted with
+                   Update order (an in-game reload brought the blink back). Nothing else
+                   touches this group. */
+                try { FadeCorner(ed.autoImage, fade); } catch { }
+                try { FadeCorner(ed.buttonAuto, fade); } catch { }
             }
             // Play-test HUD: difficulty/no-fail/autoplay icon containers + hit error meter.
             try

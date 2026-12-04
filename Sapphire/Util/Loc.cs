@@ -64,8 +64,6 @@ namespace Sapphire
             ["Edit mode"] = "편집 모드",
             ["Autoplay pause"] = "자동플레이 일시정지",
             ["Enable autoplay pause"] = "자동플레이 일시정지 사용",
-            ["Pauses and resumes autoplay while you play-test in the editor (the game's own key is fixed to Space). Press the button, then the key you want."] = "에디터에서 플레이 테스트하는 동안 자동플레이를 멈추고 다시 재생합니다\n"
-                + "(게임은 Space로 고정되어 있습니다). 버튼을 누른 뒤 원하는 키를 눌러 바꿉니다.",
             ["Press a key…"] = "키를 누르세요…",
             ["Pause key"] = "일시정지 키",
             ["Language"] = "언어",
@@ -82,7 +80,6 @@ namespace Sapphire
             ["Remove toolbar shortcuts"] = "도구 모음 단축키 제거",
             ["With nothing selected, digits 1-0 no longer switch the active toolbar tool, so a stray keypress mid-chart cannot swap tools under you. With a tile selected they still pick dock events."] = "아무것도 선택하지 않았을 때 숫자 1~0으로 도구 모음의 도구를 바꾸지 않습니다. 채보 중 잘못 누른 키 때문에 도구가 바뀌는 일이 없습니다. 타일을 선택했을 때는 여전히 독 이벤트를 고릅니다.",
             ["Its keys are on the Keybinds tab."] = "이 모드의 키는 단축키 탭에 있습니다.",
-            ["Its key is on the Keybinds tab."] = "이 키는 단축키 탭에 있습니다.",
             ["Latest"] = "최신",
             ["Install"] = "설치",
             ["Skip this version"] = "이 버전 건너뛰기",
@@ -793,6 +790,16 @@ namespace Sapphire
             ["Deleted events"] = "이벤트 삭제됨",
             ["Delete the checked events on the selected tiles?"] = "선택한 타일에서 체크한 이벤트를 삭제할까요?",
             ["Previous / next event group"] = "이전 / 다음 이벤트 그룹",
+            ["Playback"] = "재생",
+            ["Hitsounds on/off"] = "히트사운드 켜기/끄기",
+            ["Hitsounds off"] = "히트사운드 끔",
+            ["Hitsounds on"] = "히트사운드 켬",
+            ["Listen"] = "듣기",
+            ["Autoplay"] = "자동플레이",
+            ["These are the game's own editor settings; changing them here changes them in the game's settings too."] = "게임 자체의 에디터 설정입니다. 여기서 바꾸면 게임 설정에도 그대로 반영됩니다.",
+            ["Pauses and resumes autoplay while you play-test in the editor. Its key is on the Keybinds tab."] = "에디터에서 플레이 테스트하는 동안 자동플레이를 일시정지하고 다시 재생합니다. 키는 단축키 탭에 있습니다.",
+            ["Hide editor UI during autoplay"] = "자동플레이 중 에디터 UI 숨기기",
+            ["Hide game UI during autoplay"] = "자동플레이 중 게임 UI 숨기기",
         };
 
         // Help topics: whole bodies mapped EN→KO (fallback = English). Kept beside the short

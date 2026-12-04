@@ -190,6 +190,9 @@ namespace Sapphire
         private static TextMeshProUGUI _diffLabel;
         private static RoundedRectGraphic _nfBg;
         private static TextMeshProUGUI _nfLabel;
+        private static RoundedRectGraphic _hitBg;
+        private static TextMeshProUGUI _hitLabel;
+        private static bool? _hitShown;
         private static bool _nfShown;
         private static int _diffShown = -1;
 
@@ -629,6 +632,7 @@ namespace Sapphire
             _modeCluster = null; _emBg = null; _emLabel = null; _diffLabel = null; _diffRect = null;
             _pmShown = false;
             _nfBg = null; _nfLabel = null; _nfShown = false; _diffShown = -1;
+            _hitBg = null; _hitLabel = null; _hitShown = null;
             _diffClosing = false; _diffAnim = 0f;
         }
 
@@ -3070,8 +3074,8 @@ namespace Sapphire
             _modeCluster = (RectTransform)go.transform;
             _modeCluster.anchorMin = _modeCluster.anchorMax = new Vector2(1f, 0f);
             _modeCluster.pivot = new Vector2(1f, 0f);
-            // MODE 64 · NORMAL 78 · NO FAIL 64 · AUTO 46, with 6px between each.
-            _modeCluster.sizeDelta = new Vector2(64f + 78f + 64f + 46f + 18f, 24f);
+            // MODE 64 · NORMAL 78 · NO FAIL 64 · AUTO 46 · HITS 46, with 6px between each.
+            _modeCluster.sizeDelta = new Vector2(64f + 78f + 64f + 46f + 46f + 24f, 24f);
 
             /* One chip, not two. EDIT and PLAY are the only modes and they are mutually
                exclusive, so a pair of switches could express a third state — neither — that
@@ -3102,9 +3106,15 @@ namespace Sapphire
                 }
                 catch { }
             });
+            // The game's ToggleAuto, not a bare RDC.auto flip: it also clears Otto's miss face.
             _autoBg = MakeModeChip(224f, 46f, "AUTO", out _autoLabel,
-                () => { try { RDC.auto = !RDC.auto; } catch { } });
+                () => { try { var e = scnEditor.instance; if (e != null) e.ToggleAuto(); else RDC.auto = !RDC.auto; } catch { } });
             _autoShown = false;
+            // Lit = hitsounds audible, like AUTO lit = autoplay on.
+            _hitBg = MakeModeChip(276f, 46f, "HITS", out _hitLabel, Tweaks.ToggleHitsounds);
+            _hitShown = null;
+            var hitTip = _hitBg.gameObject;
+            UI.HoverTip.Attach(hitTip, Loc.T("Hitsounds on/off") + " (" + Keybinds.Label(Bind.HitsoundToggle) + ")");
             _modeCluster.gameObject.SetActive(false);
         }
 
@@ -3321,6 +3331,15 @@ namespace Sapphire
                 _autoBg.color = auto ? new Color(accent.r, accent.g, accent.b, 0.45f)
                                      : new Color(0.08f, 0.08f, 0.1f, 0.85f);
                 if (_autoLabel != null) _autoLabel.color = auto ? Color.white : new Color(0.75f, 0.75f, 0.78f, 1f);
+            }
+
+            bool hits = !Tweaks.HitsoundsMuted;
+            if (hits != _hitShown && _hitBg != null)
+            {
+                _hitShown = hits;
+                _hitBg.color = hits ? new Color(accent.r, accent.g, accent.b, 0.45f)
+                                    : new Color(0.08f, 0.08f, 0.1f, 0.85f);
+                if (_hitLabel != null) _hitLabel.color = hits ? Color.white : new Color(0.75f, 0.75f, 0.78f, 1f);
             }
         }
 
