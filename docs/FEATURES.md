@@ -411,15 +411,34 @@ right sidebar works the same way; it just starts with no tabs on it.
   tile* (`Alt+Backspace`), digit-key placement and bulk edit. A plain click on the level or Esc
   drops the picks. An Alt-click on empty space is still free angle.
 - **Beat drops** — *Beat drops…* (at the bottom of the picks' and the multi-selection's menu, under
-  *Select midspins*) opens a window that puts a marker tile on screen and, for each pick, a fake
-  midspin that falls into it and lands on that tile's hit (pick the chord tiles or their midspins).
-  It sets how fast they drop — the fall time in beats, or the same as a drop speed in tiles per
-  beat — plus the drop height, fade time and the marker's camera position (defaults 4 / 4 / 1 /
-  (3, −1), kept for the session); *Apply to picked tiles* writes them. The marker and droppers are camera-relative Floor objects in the
-  level's track colour (`sapDropMarker`, `sapDrop1`…), made once and reused; a dropper is added only
-  while the others are still falling. The marker fades in before the first drop and out after the
-  last. Each pick gets four moves (event tag `sapDrops`), all one undo step; running it again on
-  the same tiles replaces their moves.
+  *Select midspins*) opens a window that builds note lanes: per lane a marker tile on the judge
+  line and, for each note, a fake midspin that falls into it and lands on that tile's hit (pick the
+  chord tiles or their midspins). Set the lane count, spacing and judge position (defaults 1 lane,
+  1.2 tiles, (3, −1)); how fast notes drop — the fall time in beats, or the same as a drop speed
+  in tiles per beat — plus drop height, fade time, ease (Linear / InQuad) and *Hit flash* (the
+  marker rests at 40% and flashes on each hit; set per lane, by the lane you apply to). Each *Lane N* button puts the picks in that lane;
+  a tile holds one lane note, so a pick in another lane moves over. Applying rebuilds the whole
+  lane from the level: every note keeps the fall, height, fade and ease it was applied with, so a
+  chart can mix fall times, and droppers are reused so none overlap. *Remove picks' drops* takes
+  the picks out. Opening the window reads the lanes back from the level's markers, so an apply
+  never moves existing lanes unless you change spacing or judge position. The objects are
+  camera-relative Floor objects in the level's track colour (lane 1 keeps `sapDropMarker`,
+  `sapDrop1`…; lane L is `sapDropMarker{L}`, `sapDrop{L}-{k}`); each note gets three moves (show,
+  fall, fade; event tag `sapDrops`), all one undo step. Levels made with the old four-move drops
+  read back as lane 1. *Pseudo rows* mode draws a pseudo chord as one falling row instead (the
+  Lost Requiem look): a row of *Slots* tiles (default 8, spacing 0.6) whose first slots light
+  outside-in in pairs, one lit slot per chord tile, the rest black. Each pick grows to its whole
+  chord (the following tiles within 1/16 beat); *Apply to picked tiles* rebuilds every row, reusing
+  row objects with the same lit count, and a judge bar (`sapRowBar`) widens in before the first row
+  and shrinks after the last. Rows (`sapRow{lit}-{k}`) can sit on tiles that also carry a lane note.
+  *Particles* mode is for charts that are mostly notes (the D-D-Dice look): each lane gets one
+  particle emitter (`sapPart{L}`) above its marker and each note one `EmitParticle` on its own
+  tile, fired the fall time early, so a whole chart costs one decoration per lane. The fall time is
+  converted to seconds at the level's BPM, so notes scroll at a constant speed through BPM changes;
+  a lane's notes share its emitter's fall time and height, set by the lane's first apply and kept
+  by later ones (remove the lane's drops to re-time it). *Image* names a picture in the level
+  folder; left empty, Sapphire writes a white rounded bar there once as `sapphire_note.png`. A tile
+  holds one lane note in either mode, and lane markers and hit flashes cover both.
 - **Timeline heights** — drag the strip's top edge to scale the event lanes (now up to 400 units
   rather than a fixed ceiling), and drag the **audio track's** own top edge to size just that
   track. They are separate grips because they hold different kinds of content and one control for

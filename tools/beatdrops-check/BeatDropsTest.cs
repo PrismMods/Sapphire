@@ -17,6 +17,10 @@ static class T {
     Check(BeatDropLayout.ParseDropper("sapDrop3-2", out var l2, out var k2) && l2 == 3 && k2 == 2, "lane dropper");
     Check(!BeatDropLayout.ParseDropper("sapDrops", out _, out _) && !BeatDropLayout.ParseDropper("sapDrop", out _, out _), "not droppers");
     Check(BeatDropLayout.Owns("deco sapRow2-1") && BeatDropLayout.Owns("sapPart4") && BeatDropLayout.Owns("sapRowBar") && !BeatDropLayout.Owns("sapDropX"), "Owns");
+    Check(BeatDropLayout.IsMarker("sapDropMarker") && BeatDropLayout.IsMarker("sapDropMarker3") && BeatDropLayout.IsMarker("sapRowBar")
+          && !BeatDropLayout.IsMarker("sapDrop3-1") && !BeatDropLayout.IsMarker("sapPart2") && !BeatDropLayout.IsMarker("sapRow2-1"), "IsMarker");
+    Check(BeatDropLayout.ParseRow("sapRow4-2", out var rc, out var rk) && rc == 4 && rk == 2 && BeatDropLayout.RowTag(4, 2) == "sapRow4-2"
+          && !BeatDropLayout.ParseRow("sapRowBar", out _, out _) && !BeatDropLayout.ParseRow("sapRow4", out _, out _), "row tags");
     // read back: new 3-move format, legacy 4-move format
     Func<int, double> spb = f => 0.5;
     var neu = new[] {
@@ -65,6 +69,21 @@ static class T {
     Check(Math.Abs(sim - 600) < 6 && Math.Abs(BeatDropLayout.ParticleLifetime(T, sim) - 6.86) < 0.07, "D-D-Dice speed " + sim);
     Check(Near(BeatDropLayout.EmitOffset(T, 60.0 / 210), -720) && Near(BeatDropLayout.EmitOffset(T, 60.0 / 105), -360), "emit T seconds early at any BPM");
     Check(BeatDropLayout.MaxInFlight(new[] { 0.0, 0.5, 1.0, 5.0 }, 1.2) == 3, "peak in flight");
+    // review fixes: game FloatPair values are Tuple<float,float>; writes keep the default's type
+    var pair = BeatDropLayout.Like(new Tuple<float, float>(1f, 2f), 3.0) as Tuple<float, float>;
+    Check(pair != null && pair.Item1 == 3f && pair.Item2 == 3f, "number into a FloatPair sets both ends");
+    Check(BeatDropLayout.Like(5f, 2.0) is float f2 && f2 == 2f && BeatDropLayout.Like(0, 4.0) is int i4 && i4 == 4, "float and int keep their type");
+    Check((DayOfWeek)BeatDropLayout.Like(DayOfWeek.Monday, "Friday") == DayOfWeek.Friday && (string)BeatDropLayout.Like(null, "x") == "x", "enum parses, unknown passes");
+    Check(Near(BeatDropLayout.PairFirst(new Tuple<float, float>(6.5f, 7f)), 6.5) && Near(BeatDropLayout.PairFirst(2.0), 2), "pair read back");
+    // review fixes: lanes still in the legacy format, and lanes whose marker rests at 40 (hit flash)
+    var lanesEv = new[] {
+      new DropEvent { Floor = 3, Tag = "sapDrop1 sapDrop2", Key = "park", Y = 2 },
+      new DropEvent { Floor = 4, Tag = "sapDrop2-1", Key = "fall" },
+      new DropEvent { Floor = 4, Tag = "sapDropMarker2", Key = "marker", Opacity = 40 },
+      new DropEvent { Floor = 4, Tag = "sapDropMarker", Key = "marker", Opacity = 100 },
+      new DropEvent { Floor = 4, Tag = "sapRowBar", Key = "marker", Opacity = 40 } };
+    Check(BeatDropLayout.LegacyLanes(lanesEv).SetEquals(new[] { 1 }), "legacy lanes: " + string.Join(",", BeatDropLayout.LegacyLanes(lanesEv)));
+    Check(BeatDropLayout.FlashLanes(lanesEv).SetEquals(new[] { 2 }), "flash lanes: " + string.Join(",", BeatDropLayout.FlashLanes(lanesEv)));
     Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
   }
 }

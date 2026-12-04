@@ -23,6 +23,7 @@ namespace Sapphire
         public int Floor;
         public string Tag, Key;
         public double Offset, Duration, Y;
+        public double Opacity;   // the move's opacity; NaN when it sets none
         public int Ease;
     }
 
@@ -56,6 +57,16 @@ namespace Sapphire
             return Digits(rest.Substring(0, dash), out lane) && Digits(rest.Substring(dash + 1), out k);
         }
 
+        // sapRow{lit}-{k}: the k-th pooled row with that many lit slots.
+        internal static bool ParseRow(string tag, out int lit, out int k)
+        {
+            lit = k = 0;
+            if (tag == null || !tag.StartsWith(Row, StringComparison.Ordinal)) return false;
+            string rest = tag.Substring(Row.Length);
+            int dash = rest.IndexOf('-');
+            return dash > 0 && Digits(rest.Substring(0, dash), out lit) && Digits(rest.Substring(dash + 1), out k);
+        }
+
         // The lane of a dropper, marker or emitter token (the first that has one); 0 if none.
         internal static int LaneOf(string tag)
         {
@@ -74,6 +85,14 @@ namespace Sapphire
             foreach (var t in Tokens(tag))
                 if (ParseDropper(t, out _, out _) || t == Marker || t == RowBar || Suffix(t, Marker, out _)
                     || Suffix(t, Emitter, out _) || IsRow(t)) return true;
+            return false;
+        }
+
+        // A lane marker or the rows' judge bar: its moves are never notes.
+        internal static bool IsMarker(string tag)
+        {
+            foreach (var t in Tokens(tag))
+                if (t == Marker || t == RowBar || Suffix(t, Marker, out _)) return true;
             return false;
         }
 
@@ -121,6 +140,40 @@ namespace Sapphire
             }
             return notes.OrderBy(x => x.Floor).ThenBy(x => x.Lane).ToList();
         }
+
+        // Lanes that still hold legacy (4-move) drops: their moves assume the old dropper placement,
+        // so the lane must be rebuilt before its droppers move.
+        internal static HashSet<int> LegacyLanes(IEnumerable<DropEvent> evs)
+        {
+            var res = new HashSet<int>();
+            foreach (var e in evs) if (e.Key == "park" && LaneOf(e.Tag) > 0) res.Add(LaneOf(e.Tag));
+            return res;
+        }
+
+        // Lanes built with hit flash: their marker rests at FlashRest instead of 100.
+        internal const double FlashRest = 40;
+        internal static HashSet<int> FlashLanes(IEnumerable<DropEvent> evs)
+        {
+            var res = new HashSet<int>();
+            foreach (var e in evs)
+                if (e.Key == "marker" && Math.Abs(e.Opacity - FlashRest) < 1e-3 && LaneOf(e.Tag) > 0) res.Add(LaneOf(e.Tag));
+            return res;
+        }
+
+        /* v in the type of a property's current value (cur), for LevelEvent keys: the game reads
+           FloatPair keys (particleLifetime, emissionRate) back as Tuple<float, float> and throws on
+           anything else, so a number sets both ends. A string into an enum parses. */
+        internal static object Like(object cur, object v)
+        {
+            if (cur is Tuple<float, float> && !(v is Tuple<float, float>)) { float f = Convert.ToSingle(v); return new Tuple<float, float>(f, f); }
+            if (cur is Enum && v is string s) return Enum.Parse(cur.GetType(), s);
+            if (cur is float) return Convert.ToSingle(v);
+            if (cur is int) return Convert.ToInt32(v);
+            if (cur is bool) return Convert.ToBoolean(v);
+            return v;
+        }
+
+        internal static double PairFirst(object v) => v is Tuple<float, float> t ? t.Item1 : Convert.ToDouble(v);
 
         // A and B are one per tile: picks leave whatever A/B lane they were in. Rows are left alone.
         internal static List<DropNote> Assign(List<DropNote> notes, IEnumerable<int> picks, int lane, DropMode mode,
@@ -212,13 +265,7 @@ namespace Sapphire
 
         private static IEnumerable<string> Tokens(string tag) => (tag ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 
-        private static bool IsRow(string t)
-        {
-            if (t == null || !t.StartsWith(Row, StringComparison.Ordinal)) return false;
-            string rest = t.Substring(Row.Length);
-            int dash = rest.IndexOf('-');
-            return dash > 0 && Digits(rest.Substring(0, dash), out _) && Digits(rest.Substring(dash + 1), out _);
-        }
+        private static bool IsRow(string t) => ParseRow(t, out _, out _);
 
         private static bool Suffix(string t, string head, out int n)
         {
