@@ -44,24 +44,7 @@ namespace Sapphire
                 var angles = ld.angleData;
                 if (floors.Count != angles.Count + 1) return null;
 
-                var main = new List<MainTile>();
-                for (int k = 0; k < floors.Count; k++)
-                {
-                    var f = floors[k];
-                    main.Add(new MainTile
-                    {
-                        Facing = k < angles.Count ? angles[k] : 0,
-                        Tail = MultitrackLayout.Norm(90 - f.entryangle * Mathf.Rad2Deg),
-                        Ccw = f.isCCW,
-                        Sec = f.entryTime,
-                        Spb = 60.0 / (ld.bpm * (f.speed > 0 ? f.speed : 1)),
-                        Hold = f.holdLength > -1,
-                        HoldTurns = Math.Max(0, f.holdLength),
-                        Pause = f.extraBeats > 0,
-                        FreeRoam = f.freeroam,
-                        Midspin = f.midSpin,
-                    });
-                }
+                var main = MainTiles(ld, floors);
                 var hits = new List<double>();
                 foreach (var en in MultitrackWriter.FindAll(ed))
                 {
@@ -527,7 +510,7 @@ namespace Sapphire
         }
 
         // One stand-in move: its time (seconds) onto the main floor entered by then.
-        private static LevelEvent Animate(string tag, AnimMove a, List<double> secs, List<MainTile> main, int[] first)
+        internal static LevelEvent Animate(string tag, AnimMove a, List<double> secs, List<MainTile> main, int[] first)
         {
             var kv = new List<object>();
             if (a.Opacity.HasValue) { kv.Add("opacity"); kv.Add((float)(100 * a.Opacity.Value)); }
@@ -540,7 +523,7 @@ namespace Sapphire
             return Move(first[k], tag, 180 * rel / main[k].Spb, a.Beats / main[k].Spb, MultitrackWriter.EaseOf(a.Ease), kv.ToArray());
         }
 
-        private static double[] V(Vector2 v) => new double[] { v.x, v.y };
+        internal static double[] V(Vector2 v) => new double[] { v.x, v.y };
 
         private static LevelEvent Shrunk(int floor, bool sticky = false)
         {
@@ -592,8 +575,33 @@ namespace Sapphire
             return any;
         }
 
+        // Every floor as a main tile: its facing, entry, spin, time and beat length.
+        internal static List<MainTile> MainTiles(LevelData ld, List<scrFloor> floors)
+        {
+            var angles = ld.angleData;
+            var main = new List<MainTile>();
+            for (int k = 0; k < floors.Count; k++)
+            {
+                var f = floors[k];
+                main.Add(new MainTile
+                {
+                    Facing = k < angles.Count ? angles[k] : 0,
+                    Tail = MultitrackLayout.Norm(90 - f.entryangle * Mathf.Rad2Deg),
+                    Ccw = f.isCCW,
+                    Sec = f.entryTime,
+                    Spb = 60.0 / (ld.bpm * (f.speed > 0 ? f.speed : 1)),
+                    Hold = f.holdLength > -1,
+                    HoldTurns = Math.Max(0, f.holdLength),
+                    Pause = f.extraBeats > 0,
+                    FreeRoam = f.freeroam,
+                    Midspin = f.midSpin,
+                });
+            }
+            return main;
+        }
+
         // The tile as it was drawn, laid over its hidden floor (floor set by the caller).
-        private static LevelEvent StandIn(scrFloor f, MainTile t)
+        internal static LevelEvent StandIn(scrFloor f, MainTile t)
         {
             var d = new LevelEvent(0, LevelEventType.AddObject);
             d["tag"] = Token;

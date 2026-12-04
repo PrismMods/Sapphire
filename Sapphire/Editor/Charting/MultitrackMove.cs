@@ -148,9 +148,9 @@ namespace Sapphire
             return i >= 0 && int.TryParse(c.Substring(i + 3, j - i - 3), NumberStyles.Integer, Inv, out id) ? id : -1;
         }
 
-        private static bool Judge(LevelEvent hide) => hide != null && hide.GetBool("hideJudgment");
+        internal static bool Judge(LevelEvent hide) => hide != null && hide.GetBool("hideJudgment");
 
-        private static LevelEvent HideEvent(int floor, bool judgment, bool icons)
+        internal static LevelEvent HideEvent(int floor, bool judgment, bool icons)
         {
             var e = new LevelEvent(floor, LevelEventType.Hide);
             e["hideJudgment"] = judgment;
@@ -159,7 +159,7 @@ namespace Sapphire
         }
 
         // The game carries a Hide to every later floor (ApplyEventsToFloors), so the state on a floor is its last one.
-        private static LevelEvent HideAt(scnEditor ed, int floor)
+        internal static LevelEvent HideAt(scnEditor ed, int floor)
         {
             LevelEvent best = null;
             foreach (var e in ed.events)
@@ -168,7 +168,7 @@ namespace Sapphire
             return best;
         }
 
-        private static LevelEvent FirstHide(scnEditor ed, int floor)
+        internal static LevelEvent FirstHide(scnEditor ed, int floor)
         {
             foreach (var e in ed.events)
                 if (e != null && e.floor == floor && e.eventType == LevelEventType.Hide) return e;

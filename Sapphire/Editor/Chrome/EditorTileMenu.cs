@@ -85,6 +85,13 @@ namespace Sapphire
             _canvasGo = null; _canvasRect = null;
         }
 
+        private static List<int> Selected(scnEditor ed)
+        {
+            var l = new List<int>();
+            try { foreach (var f in ed.selectedFloors) if (f != null) l.Add(f.seqID); } catch { }
+            return l;
+        }
+
         private static int SelectedCount(scnEditor ed)
         {
             try { return ed.selectedFloors != null ? ed.selectedFloors.Count : 0; }
@@ -219,6 +226,15 @@ namespace Sapphire
             {
                 entries.Add(Row(Loc.T("Select midspins"), EditorPicks.PickMidspins));
                 entries.Add(Row(Loc.T("Beat drops…"), BeatDrops.Open));
+            }
+            // A right-clicked midspin, or the midspins among the selection / picks.
+            var ed0 = scnEditor.instance;
+            var mids = EditorTrackKit.Midspins(picks ? EditorPicks.All : Selected(ed0));
+            if (mids.Count > 0)
+            {
+                bool hidden = EditorTrackKit.IsMidspinHidden(ed0, mids[0]);
+                string label = mids.Count == 1 ? (hidden ? "Show midspin" : "Hide midspin") : (hidden ? "Show midspins" : "Hide midspins");
+                entries.Add(Row(Loc.T(label), ed => EditorTrackKit.ToggleHideMidspins(ed, mids)));
             }
 
             const float rowH = 30f, padY = 6f, width = 190f;

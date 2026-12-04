@@ -21,6 +21,8 @@ namespace Sapphire
         private static int _used;
         private static Sprite _dot;
         private static readonly HashSet<int> _hidden = new HashSet<int>();
+        private static readonly HashSet<int> _midHidden = new HashSet<int>();   // hidden 999s and their pseudo tiles
+        private static readonly Dictionary<scrFloor, Color> _faint = new Dictionary<scrFloor, Color>();   // tinted floor -> its own colour
         private static int _scanCd, _lastEventCount = -1;
 
         internal static bool Armed => _armSeq >= 0;
@@ -35,7 +37,7 @@ namespace Sapphire
             BeginDraw();
             try
             {
-                if (!Available(ed)) { _armSeq = -1; return; }
+                if (!Available(ed)) { _armSeq = -1; Unfaint(); return; }
                 if (Keybinds.Down(Bind.ExPatterns)) EditorPatterns.Toggle();
                 if (Keybinds.Down(Bind.ExHideTile)) ToggleHideSelection(ed);
                 if (Keybinds.Down(Bind.ExPlaceSegment)) ArmPlace(ed);
@@ -50,7 +52,8 @@ namespace Sapphire
             _armSeq = -1;
             if (_root != null) UnityEngine.Object.Destroy(_root);
             _root = null; _pool.Clear(); _used = 0;
-            _hidden.Clear(); _lastEventCount = -1;
+            Unfaint();
+            _hidden.Clear(); _midHidden.Clear(); _lastEventCount = -1;
         }
 
         // ── hide / show ─────────────────────────────────────────────────────
@@ -73,8 +76,29 @@ namespace Sapphire
             var seqs = new List<int>();
             try { foreach (var f in ed.selectedFloors) if (f != null) seqs.Add(f.seqID); } catch { }
             if (seqs.Count == 0) { Notify(ed, Loc.T("Nothing selected")); return; }
-            // One direction for the whole selection: if the first tile is hidden, show them all.
-            bool show = ed.events.Exists(e => e != null && e.floor == seqs[0] && IsHideEvent(e));
+            ToggleHide(ed, seqs);
+        }
+
+        // The midspins among these tiles: the picks' menu passes the picks, the others the
+        // selection (a right-clicked tile is selected first).
+        internal static List<int> Midspins(IEnumerable<int> seqs)
+        {
+            var l = new List<int>();
+            try
+            {
+                var floors = ADOBase.lm.listFloors;
+                foreach (int s in seqs) if (s >= 0 && s < floors.Count && floors[s].midSpin) l.Add(s);
+            }
+            catch { }
+            return l;
+        }
+
+        private static bool IsHidden(scnEditor ed, int seq) => ed.events.Exists(e => e != null && e.floor == seq && IsHideEvent(e));
+
+        private static void ToggleHide(scnEditor ed, List<int> seqs)
+        {
+            // One direction for the whole set: if the first tile is hidden, show them all.
+            bool show = IsHidden(ed, seqs[0]);
             using (new SaveStateScope(ed))
             {
                 var set = new HashSet<int>(seqs);
@@ -102,11 +126,17 @@ namespace Sapphire
             if (--_scanCd <= 0 || count != _lastEventCount)
             {
                 _scanCd = 30; _lastEventCount = count;
-                _hidden.Clear();
-                foreach (var e in ed.events) if (IsHideEvent(e)) _hidden.Add(e.floor);
+                _hidden.Clear(); _midHidden.Clear();
+                foreach (var e in ed.events)
+                {
+                    if (IsHideEvent(e)) _hidden.Add(e.floor);
+                    else if (IsMidMarker(e)) { _midHidden.Add(e.floor); if (Str(e, "comment").Contains(" p=1")) _midHidden.Add(e.floor - 1); }
+                }
+                _hidden.UnionWith(_midHidden);
             }
-            if (_hidden.Count == 0) return;
             var floors = ADOBase.lm.listFloors;
+            Faint(ed, floors);
+            if (_hidden.Count == 0) return;
             var view = ViewRect(ed);
             float r = Tile() * 0.42f;
             int drawn = 0;
@@ -119,6 +149,272 @@ namespace Sapphire
                 Ring(p, r, col);
                 if (++drawn >= 300) break;   // ponytail: cap rings; cull smarter if dense hide sections need all of them
             }
+        }
+
+        /* Hidden midspins show faintly while editing: their floors' renderers only, never the level.
+           The clear ColorTrack is the game's colour; a floor still clear gets the track colour at low
+           alpha, every frame (the editor recolours floors on rebuild, select and deselect). Leaving
+           edit mode puts back the colours still ours; play also recolours every floor at its start
+           (scnGame.PrepVfx -> ffxChangeTrack.PrepFloor). */
+        private static void Faint(scnEditor ed, List<scrFloor> floors)
+        {
+            Color tint = ed.levelData.trackColor; tint.a = 0.3f;
+            var keep = new HashSet<scrFloor>();
+            foreach (int s in _midHidden)
+            {
+                if (s < 0 || s >= floors.Count || floors[s] == null || floors[s].floorRenderer == null) continue;
+                var f = floors[s];
+                keep.Add(f);
+                Color c = f.floorRenderer.color;
+                if (c == tint) continue;
+                if (c.a > 0.01f) { _faint.Remove(f); continue; }   // the game shows it (selected, or recoloured)
+                _faint[f] = c;
+                f.floorRenderer.color = tint;
+            }
+            if (_faint.Count > keep.Count) Unfaint(keep);
+        }
+
+        // Every tint not in keep goes back, if the floor still shows it.
+        private static void Unfaint(HashSet<scrFloor> keep = null)
+        {
+            if (_faint.Count == 0) return;
+            foreach (var kv in new List<KeyValuePair<scrFloor, Color>>(_faint))
+            {
+                if (keep != null && keep.Contains(kv.Key)) continue;
+                _faint.Remove(kv.Key);
+                try
+                {
+                    var r = kv.Key != null ? kv.Key.floorRenderer : null;
+                    if (r != null && r.color.a <= 0.31f && r.color.a >= 0.29f) r.color = kv.Value;
+                }
+                catch { }
+            }
+        }
+
+        // ── hide / show midspins (chords) ───────────────────────────────────
+
+        /* "As if the midspin was never there", in play too: the TUF chord hide. A clear
+           just-this-tile ColorTrack on the 999 and, when the tile before it is the chord's pseudo
+           tile (a near-zero turn), on that too; PositionTrack scale 0 on the 999; and the icons
+           hidden from the first of them to the 999, the level's Hide state put back on the next
+           tile (a Hide carries forward). A 999 exits back along its own entry, so it sits on the
+           tile before the pseudo tile and the pseudo tile sits where the next one does: with both
+           gone the track reads as if neither were there. Opacity alone isn't enough: the track's
+           appear animation sets it again in play. A comment on the 999 records what was added, so
+           Show takes back exactly that. */
+        private const string MidPrefix = "#sapphire-hidemid";
+        private const string Clear = "00000000", MidMark = "00000002";   // MidMark: the ColorTrack's secondary colour
+        private const double PseudoMax = 5.0 * Math.PI / 180.0;          // a chord's pseudo tile turns ~0.5–1°
+
+        private static bool IsMidMarker(ADOFAI.LevelEvent e)
+            => e != null && e.eventType == ADOFAI.LevelEventType.EditorComment && Str(e, "comment").StartsWith(MidPrefix, StringComparison.Ordinal);
+
+        private static ADOFAI.LevelEvent MidMarker(scnEditor ed, int seq) => ed.events.Find(e => e != null && e.floor == seq && IsMidMarker(e));
+
+        internal static bool IsMidspinHidden(scnEditor ed, int seq) => MidMarker(ed, seq) != null;
+
+        // One direction for the whole set, from the first midspin; one undo step.
+        internal static void ToggleHideMidspins(scnEditor ed, List<int> mids)
+        {
+            if (mids.Count == 0) return;
+            mids = new List<int>(new SortedSet<int>(mids));
+            bool show = IsMidspinHidden(ed, mids[0]);
+            int n = 0;
+            using (new SaveStateScope(ed))
+            {
+                var set = new HashSet<int>(mids);
+                foreach (int m in mids) if (show ? ShowMidspin(ed, m) : HideMidspin(ed, m, set)) n++;
+                try { Dress(ed); } catch (Exception ex) { SapphireLog.Log("Hide midspins: dress failed: " + ex); }
+                try { ed.ApplyEventsToFloors(); } catch { }
+                try { ed.RemakePath(true, true); } catch { }
+            }
+            _lastEventCount = -1;
+            Notify(ed, string.Format(show ? Loc.T("Showed {0} midspins") : Loc.T("Hid {0} midspins"), n));
+        }
+
+        private static bool HideMidspin(scnEditor ed, int m, HashSet<int> hiding)
+        {
+            var floors = ADOBase.lm.listFloors;
+            if (m < 1 || m >= floors.Count || !floors[m].midSpin || IsMidspinHidden(ed, m)) return false;
+            int p = m - 1;
+            bool pseudo = p >= 1 && !floors[p].midSpin && floors[p].angleLength < PseudoMax;
+            int first = pseudo ? p : m, next = m + 1;
+            // The level's Hide state where the icons go off and where they come back, read first.
+            var wasFirst = MultitrackMove.HideAt(ed, first);
+            var wasNext = MultitrackMove.HideAt(ed, next);
+            var sb = new System.Text.StringBuilder(MidPrefix);
+            if (pseudo) sb.Append(" p=1");
+            for (int f = first; f <= m; f++)
+            {
+                var c = new ADOFAI.LevelEvent(f, ADOFAI.LevelEventType.ColorTrack);
+                c["trackColorType"] = TrackColorType.Single;
+                c["trackColor"] = Clear;
+                c["secondaryTrackColor"] = MidMark;
+                c["trackGlowIntensity"] = 0f;
+                c["justThisTile"] = true;
+                ed.events.Add(c);
+            }
+            var s = new ADOFAI.LevelEvent(m, ADOFAI.LevelEventType.PositionTrack);
+            EditorQuickChart.SetNum(s, "scale", 0); EditorQuickChart.Enable(s, "scale");
+            try { s["justThisTile"] = true; } catch { }
+            ed.events.Add(s);
+            var own = MultitrackMove.FirstHide(ed, first);
+            if (own != null) { sb.Append(" own=").Append(own.GetBool("hideTileIcon") ? 1 : 0); own["hideTileIcon"] = true; }
+            else ed.events.Add(MultitrackMove.HideEvent(first, MultitrackMove.Judge(wasFirst), true));
+            // Not when the next tile is hidden in this pass too (as a 999, or the pseudo tile of one).
+            bool nextHidden = hiding.Contains(next) || (hiding.Contains(next + 1) && next < floors.Count && floors[next].angleLength < PseudoMax);
+            if (next < floors.Count && !nextHidden && MultitrackMove.FirstHide(ed, next) == null)
+            {
+                ed.events.Add(MultitrackMove.HideEvent(next, MultitrackMove.Judge(wasNext), wasNext != null && wasNext.GetBool("hideTileIcon")));
+                sb.Append(" back=1");
+            }
+            var mark = new ADOFAI.LevelEvent(m, ADOFAI.LevelEventType.EditorComment);
+            mark["comment"] = sb.ToString();
+            ed.events.Add(mark);
+            return true;
+        }
+
+        private static bool ShowMidspin(scnEditor ed, int m)
+        {
+            var mk = MidMarker(ed, m);
+            if (mk == null) return false;
+            string c = Str(mk, "comment");
+            int first = c.Contains(" p=1") ? m - 1 : m;
+            var drop = new HashSet<ADOFAI.LevelEvent> { mk };
+            ADOFAI.LevelEvent scale = null;
+            foreach (var e in ed.events)
+            {
+                if (e == null || e.floor < first || e.floor > m) continue;
+                if (e.eventType == ADOFAI.LevelEventType.ColorTrack && Str(e, "secondaryTrackColor") == MidMark && Str(e, "trackColor") == Clear) drop.Add(e);
+                else if (e.floor == m && e.eventType == ADOFAI.LevelEventType.PositionTrack && IsScaleZero(e)) scale = e;   // the last one: ours
+            }
+            if (scale != null) drop.Add(scale);
+            var own = MultitrackMove.FirstHide(ed, first);
+            if (c.Contains(" own=0")) { if (own != null) own["hideTileIcon"] = false; }
+            else if (!c.Contains(" own=1") && own != null) drop.Add(own);
+            if (c.Contains(" back=1")) { var b = MultitrackMove.FirstHide(ed, m + 1); if (b != null) drop.Add(b); }
+            ed.events.RemoveAll(e => drop.Contains(e));
+            return true;
+        }
+
+        /* The tiles around hidden midspins. A plain 999 (no pseudo tile) sends the next tile back
+           onto the one before it, so both stack there with their own turns (the notch and bump the
+           midspin leaves), and a Twirl on a hidden tile loses its icon. A stand-in floor decoration
+           (the insert writer's, with the track's appear/disappear moves) redraws each stack from its
+           first tile's entry to its last one's exit over the real tiles, hidden like the 999 (clear
+           ColorTrack and PositionTrack scale 0, just this tile). After a chord whose hidden tiles
+           twirl, the next tile gets one too, so the swirl shows where the spin turns. A stand-in
+           shows the swirl when the twirls it stands for don't cancel. Rebuilt whole on every
+           hide/show, from the 999s' markers. */
+        private const string PieceMark = "00000003", DressTag = "sapHideMid";
+
+        private static void Dress(scnEditor ed)
+        {
+            var floors = ADOBase.lm.listFloors;
+            var pieces = new HashSet<int>();
+            foreach (var e in ed.events)
+                if (e != null && e.eventType == ADOFAI.LevelEventType.ColorTrack && Str(e, "secondaryTrackColor") == PieceMark) pieces.Add(e.floor);
+            ed.events.RemoveAll(e => e != null && (
+                (e.eventType == ADOFAI.LevelEventType.ColorTrack && Str(e, "secondaryTrackColor") == PieceMark)
+                || (e.eventType == ADOFAI.LevelEventType.PositionTrack && pieces.Contains(e.floor) && IsScaleZero(e))
+                || (e.eventType == ADOFAI.LevelEventType.MoveDecorations && Str(e, "tag").StartsWith(DressTag, StringComparison.Ordinal))));
+            var old = ed.levelData.decorations.FindAll(d => d != null && MultitrackLayout.HasToken(Str(d, "tag"), DressTag));
+            bool sel = false;
+            for (int i = old.Count - 1; i >= 0; i--) sel |= MultitrackWriter.RemoveDecoration(ed, old[i]);
+            if (old.Count > 0) MultitrackWriter.AfterRemovals(ed, sel);
+            ed.ApplyEventsToFloors();   // colours and spins without the old dressing
+
+            var spans = new List<int[]>();   // first and last tile of a stack (every other floor)
+            var carry = new HashSet<int>();  // tiles after a 999 whose hidden tiles twirl an odd number of times
+            var marks = new SortedDictionary<int, bool>();   // 999 -> has a pseudo tile
+            foreach (var e in ed.events) if (IsMidMarker(e)) marks[e.floor] = Str(e, "comment").Contains(" p=1");
+            foreach (var kv in marks)
+            {
+                int m = kv.Key;
+                if (m < 1 || m + 1 >= floors.Count || !floors[m].midSpin || floors[m + 1].midSpin) continue;
+                if ((Twirls(ed, m) + (kv.Value ? Twirls(ed, m - 1) : 0)) % 2 == 1) carry.Add(m + 1);
+                if (kv.Value || floors[m - 1].midSpin) continue;
+                if (spans.Count > 0 && spans[spans.Count - 1][1] == m - 1) spans[spans.Count - 1][1] = m + 1;
+                else spans.Add(new[] { m - 1, m + 1 });
+            }
+            foreach (int k in carry)
+                if (!spans.Exists(s => k >= s[0] && k <= s[1] && (k - s[0]) % 2 == 0)) spans.Add(new[] { k, k });
+            if (spans.Count == 0) return;
+
+            var main = MultitrackInsertWriter.MainTiles(ed.levelData, floors);
+            var secs = main.ConvertAll(t => t.Sec);
+            var same = new int[floors.Count];
+            for (int i = 0; i < same.Length; i++) same[i] = i;
+            float ts = 1.5f;
+            try { ts = scrController.instance.tileSize; } catch { }
+            foreach (var s in spans)
+            {
+                int h = s[0], l = s[1];
+                if (l + 1 >= floors.Count) continue;
+                int tw = 0;
+                for (int k = h; k <= l; k += 2)
+                {
+                    tw += Twirls(ed, k) + (carry.Contains(k) ? 1 : 0);
+                    var c = new ADOFAI.LevelEvent(k, ADOFAI.LevelEventType.ColorTrack);
+                    c["trackColorType"] = TrackColorType.Single;
+                    c["trackColor"] = Clear;
+                    c["secondaryTrackColor"] = PieceMark;
+                    c["trackGlowIntensity"] = 0f;
+                    c["justThisTile"] = true;
+                    ed.events.Add(c);
+                    var z = new ADOFAI.LevelEvent(k, ADOFAI.LevelEventType.PositionTrack);
+                    EditorQuickChart.SetNum(z, "scale", 0); EditorQuickChart.Enable(z, "scale");
+                    try { z["justThisTile"] = true; } catch { }
+                    ed.events.Add(z);
+                }
+                scrFloor fh = floors[h], fl = floors[l];
+                var d = MultitrackInsertWriter.StandIn(fh, new MainTile { Tail = main[h].Tail, Facing = MultitrackLayout.Norm(90 - fl.exitangle * Mathf.Rad2Deg) });
+                bool picked = false;
+                try { picked = ed.selectedFloors.Contains(fh); } catch { }
+                if (picked) d["trackColor"] = ColorUtility.ToHtmlStringRGBA(fh.floorRenderer.deselectedColor).ToLowerInvariant();
+                if (tw % 2 == 1)
+                {
+                    // The game's own swirl: red under half a turn, mirrored on a counter-clockwise tile.
+                    double moved = scrMisc.GetAngleMoved((float)fh.entryangle, (float)fl.exitangle, !fl.isCCW);
+                    if (Math.Abs(moved) <= 1e-6) moved = 2 * Math.PI;
+                    d["trackIcon"] = CustomFloorIcon.Swirl;
+                    d["trackRedSwirl"] = moved < 3.14159179;
+                    d["trackIconFlipped"] = fl.isCCW;
+                }
+                string id = DressTag + h;
+                d.floor = h;
+                d["tag"] = DressTag + " " + id;
+                Vector2 at = fh.transform.position;
+                double[] prev = h > 0 ? MultitrackInsertWriter.V(((Vector2)floors[h - 1].transform.position - at) / ts) : null;
+                double[] next = MultitrackInsertWriter.V(((Vector2)floors[l + 1].transform.position - at) / ts);
+                foreach (var a in MultitrackLayout.StandInMoves(MultitrackBake.MainAnim(ed, h), prev, next, new double[] { 0, 0 },
+                             main[h].Sec, main[l + 1].Sec, main[h].Spb, h + 1,
+                             h > 0 ? main[h - 1].Sec : double.NaN, h > 0 ? main[h - 1].Spb : 0))
+                    ed.events.Add(MultitrackInsertWriter.Animate(id, a, secs, main, same));
+                ed.AddDecoration(d, -1);
+            }
+        }
+
+        private static int Twirls(scnEditor ed, int floor)
+        {
+            int n = 0;
+            foreach (var e in ed.events) if (e != null && e.floor == floor && e.eventType == ADOFAI.LevelEventType.Twirl) n++;
+            return n;
+        }
+
+        private static bool IsScaleZero(ADOFAI.LevelEvent e)
+        {
+            try
+            {
+                bool off = e.disabled != null && e.disabled.TryGetValue("scale", out bool d) && d;
+                return !off && Convert.ToBoolean(e["justThisTile"]) && Convert.ToDouble(e["scale"]) <= 0.0;
+            }
+            catch { return false; }
+        }
+
+        private static string Str(ADOFAI.LevelEvent e, string key)
+        {
+            try { return e[key] as string ?? ""; } catch { return ""; }
         }
 
         // ── place track segment ─────────────────────────────────────────────

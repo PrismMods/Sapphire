@@ -624,7 +624,22 @@ Everything below writes ordinary game events, one undo per write.
 - **Tile menu** (right-click) — *Hide / show tile* (PositionTrack opacity 0 on just that tile;
   hidden tiles get a dotted ring while editing), *Place track segment* (move the mouse, click to
   drop; snaps to ½ tile, Alt for free, Esc cancels), and on a multi-selection *Create multitrack
-  from selection*, *Retime…* / *Patterns…*.
+  from selection*, *Retime…* / *Patterns…*. Right-clicking a midspin, or a selection or picks
+  holding midspins, adds *Hide midspin(s)* at the bottom: the midspin goes in the editor and in
+  play, as if it was never there. A chord's midspin takes its ~0° pseudo tile with it (the tile
+  before, when it turns under 5°), the way chord levels hide them: a clear just-this-tile
+  ColorTrack on both, PositionTrack scale 0 on the 999 and the tile icons off (the level's Hide
+  state back on the next tile). The 999 sits on the tile before and the pseudo tile under the
+  next, so the track reads straight through. A plain midspin (no pseudo tile) sends the next tile
+  back onto the one before it, so the two would stack with their own turns: both are hidden the
+  same way and one stand-in tile (a floor decoration that fades in and out with the track) is drawn
+  there from the first tile's entry to the last one's exit, across runs of hidden midspins. A Twirl
+  on a hidden tile keeps its swirl: the stand-in shows it, and after a chord the next tile gets a
+  stand-in carrying it (twirls that cancel show none). While editing, hidden midspins (and their
+  pseudo tiles) still show faintly in the track colour, with a dotted ring, so they can be seen
+  and picked; that tint is Sapphire's alone and never reaches play or the saved level.
+  *Show midspin(s)* takes back exactly what was added, and every hide or show redraws the
+  stand-ins for the whole level.
 - **Multitrack** (tile menu · *Create multitrack here*, then *Edit multitrack*). A decorative
   second track. Creating or editing one, or clicking any of its objects (a fake tile or planet),
   opens it in the track editor (below); picked from the decorations menu instead, an object stays
