@@ -1458,8 +1458,20 @@ namespace Sapphire
         // a captured set is pasteable with the next right-click instead of needing the toolbar.
         internal static void ArmInspector() { if (!_inspectorTool) ToggleInspector(); }
 
+        /* A stock effect rebuilds itself per stamp, so its values follow each tile's own camera
+           and track state (StockRelative); a capture or preset pastes the buffer as it is. */
+        private static Func<scnEditor, int, System.Collections.Generic.List<ADOFAI.LevelEvent>> _inspBuild;
+
+        internal static void LoadInspectorBuffer(System.Collections.Generic.List<ADOFAI.LevelEvent> evs,
+            Func<scnEditor, int, System.Collections.Generic.List<ADOFAI.LevelEvent>> perTile)
+        {
+            LoadInspectorBuffer(evs);
+            _inspBuild = perTile;
+        }
+
         internal static void LoadInspectorBuffer(System.Collections.Generic.List<ADOFAI.LevelEvent> evs)
         {
+            _inspBuild = null;
             _inspEvents.Clear();
             if (evs != null) foreach (var e in evs) if (e != null) _inspEvents.Add(e);
             _inspVersion++;
@@ -1616,6 +1628,7 @@ namespace Sapphire
 
         private static void CaptureInspector(scnEditor ed, scrFloor tile)
         {
+            _inspBuild = null;
             _inspEvents.Clear();
             try
             {
@@ -1630,12 +1643,18 @@ namespace Sapphire
         private static void PasteInspector(scnEditor ed, scrFloor floor)
         {
             if (_inspEvents.Count == 0) return;
+            var src = _inspEvents;
+            if (_inspBuild != null)
+            {
+                try { src = _inspBuild(ed, floor.seqID) ?? _inspEvents; }
+                catch (Exception ex) { SapphireLog.Log("Inspector: per-tile build failed: " + ex.Message); }
+            }
             try
             {
                 using (new SaveStateScope(ed))
                 {
                     int n = 0;
-                    foreach (var e in _inspEvents)
+                    foreach (var e in src)
                     {
                         if (e == null || !EditorCopyPanel.TypeChecked((int)e.eventType)) continue;
                         var c = e.Copy();

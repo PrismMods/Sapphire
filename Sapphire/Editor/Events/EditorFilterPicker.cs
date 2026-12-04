@@ -86,8 +86,9 @@ namespace Sapphire
             catch { }
             SyncBrowseButton(ed, evt);
 
-            if (_popupGo == null) return;
+            if (_popupGo == null) { if (FilterPreview.On) FilterPreview.Set(false); return; }
             if (!inEditor || Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            FilterPreview.Tick(ed);
             // resizing invalidates the grid's cell metrics (positions bake in the view width)
             var pr = (RectTransform)_popupGo.transform;
             /* RebuildGrid destroys and respawns every cell — ~300 filters × (3 GameObjects +
@@ -541,6 +542,30 @@ namespace Sapphire
             var xl = UIBuilder.Tmp(xlGo, "×", 16f, TextAnchor.MiddleCenter, Theme.TextMuted);
             xl.raycastTarget = false;
             UI.ClickHandler.Attach(xGo, Close);
+
+            // Play-mode look: the filters play would have on at the selected tile. Stays on while
+            // the manager is open (it re-targets other filter events without closing).
+            var pvGo = new GameObject("Preview", typeof(RectTransform));
+            pvGo.transform.SetParent(panelGo.transform, false);
+            var pvr = (RectTransform)pvGo.transform;
+            pvr.anchorMin = pvr.anchorMax = new Vector2(0f, 1f);
+            pvr.pivot = new Vector2(0f, 1f);
+            pvr.anchoredPosition = new Vector2(10f, -8f);
+            pvr.sizeDelta = new Vector2(96f, 26f);
+            var pvbg = pvGo.AddComponent<RoundedRectGraphic>();
+            pvbg.Radius = 6f;
+            pvbg.raycastTarget = true;
+            var pvlGo = new GameObject("L", typeof(RectTransform));
+            pvlGo.transform.SetParent(pvGo.transform, false);
+            var pvlr = (RectTransform)pvlGo.transform;
+            pvlr.anchorMin = Vector2.zero; pvlr.anchorMax = Vector2.one;
+            pvlr.offsetMin = pvlr.offsetMax = Vector2.zero;
+            UIBuilder.Tmp(pvlGo, "◉ " + Loc.T("Preview"), 12f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
+            Action paint = () => pvbg.color = FilterPreview.On
+                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.5f) : new Color(1f, 1f, 1f, 0.07f);
+            paint();
+            UI.ClickHandler.Attach(pvGo, () => { FilterPreview.Set(!FilterPreview.On); paint(); });
+            UI.HoverTip.Attach(pvGo, Loc.T("Show the filters as play mode would have them at the selected tile"));
 
             // search field
             var sGo = new GameObject("Search", typeof(RectTransform));

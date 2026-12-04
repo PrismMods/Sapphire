@@ -320,6 +320,7 @@ namespace Sapphire
                 EditorVfxPreview.Tick(); Acc(13);
                 EditorHelp.Tick(); Acc(14);
                 EditorPresets.Tick(); Acc(15);
+                EditorVfx.Tick();
                 EditorEasePicker.Tick(); Acc(16);
                 EditorBezier.Tick(); Acc(17);
                 EditorGraph.Tick(); Acc(18);
@@ -397,6 +398,9 @@ namespace Sapphire
                             () => EditorVariables.IsOpen, EditorVariables.SetOpen);
                         UI.PanelKit.RegisterTabbable(EditorScript.Kit, Loc.T("Script"), EditorScript.TabAvailable,
                             () => EditorScript.IsOpen, EditorScript.SetOpen);
+                        // The one panel that starts on the RIGHT rail.
+                        UI.PanelKit.RegisterTabbable(EditorVfx.Kit, Loc.T("VFX"), EditorVfx.TabAvailable,
+                            () => EditorVfx.IsOpen, EditorVfx.SetOpen, true, 2);
                     }
                     bool rails = false;
                     try
@@ -527,6 +531,7 @@ namespace Sapphire
             EditorVfxPreview.Dispose();
             EditorHelp.Dispose();
             EditorPresets.Dispose();
+            EditorVfx.Dispose();
             EditorEasePicker.Dispose();
             EditorBezier.Dispose();
             EditorGraph.Dispose();

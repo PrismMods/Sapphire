@@ -14,7 +14,7 @@ namespace Sapphire
     {
         internal sealed class Stock
         {
-            public string Name, Description;
+            public string Group, Name, Description;
             public Func<List<LevelEvent>> Build;
         }
 
@@ -23,31 +23,31 @@ namespace Sapphire
         internal static readonly Stock[] All =
         {
             // ── camera ──
-            S("Zoom kick", "Camera snaps 10% closer on the hit and eases back over 2 beats; repeats every 2 beats for 30 kicks.", () => new[] {
+            S(Cam, "Zoom kick", "Camera snaps 10% closer on the hit and eases back over 2 beats; repeats every 2 beats for 30 kicks.", () => new[] {
                 E(LevelEventType.MoveCamera, 0, "duration", 0, "zoom", 90, "ease", "Linear", "eventTag", "sapKick"),
                 E(LevelEventType.MoveCamera, 0, "duration", 2, "zoom", 100, "ease", "OutCubic", "eventTag", "sapKick"),
                 E(LevelEventType.RepeatEvents, 0, "repeatType", "Beat", "repetitions", 29, "interval", 2, "tag", "sapKick") }),
-            S("Kick sway", "Two zoom kicks 2 beats apart, tilting the camera left then right.", () => new[] {
+            S(Cam, "Kick sway", "Two zoom kicks 2 beats apart, tilting the camera left then right.", () => new[] {
                 E(LevelEventType.MoveCamera, 0, "duration", 0, "zoom", 96, "ease", "Linear"),
                 E(LevelEventType.MoveCamera, 0, "duration", 2, "rotation", 2, "zoom", 100, "ease", "OutCirc"),
                 E(LevelEventType.MoveCamera, 2, "duration", 0, "zoom", 96, "ease", "Linear"),
                 E(LevelEventType.MoveCamera, 2, "duration", 2, "rotation", -2, "zoom", 100, "ease", "OutCirc"),
                 E(LevelEventType.MoveCamera, 4, "duration", 2, "rotation", 0, "ease", "OutCirc") }),
-            S("Zoom breathe", "Camera drifts out with a small offset and tilt, then drifts back two beats later.", () => new[] {
+            S(Cam, "Zoom breathe", "Camera drifts out with a small offset and tilt, then drifts back two beats later.", () => new[] {
                 E(LevelEventType.MoveCamera, 0, "duration", 2, "position", V(-1.5f, 1.5f), "rotation", 3, "ease", "OutCubic"),
                 E(LevelEventType.MoveCamera, 0, "duration", 2, "zoom", 114, "ease", "OutCirc"),
                 E(LevelEventType.MoveCamera, 2, "duration", 2, "position", V(0f, 0f), "rotation", 0, "ease", "InCubic"),
                 E(LevelEventType.MoveCamera, 2, "duration", 2, "zoom", 100, "ease", "InCirc") }),
-            S("Elastic tilt settle", "Camera snaps to a 3° tilt and wobbles back to level over 26 beats.", () => new[] {
+            S(Cam, "Elastic tilt settle", "Camera snaps to a 3° tilt and wobbles back to level over 26 beats.", () => new[] {
                 E(LevelEventType.MoveCamera, 0, "duration", 0, "rotation", -3, "ease", "Linear"),
                 E(LevelEventType.MoveCamera, 0, "duration", 26, "rotation", 0, "ease", "OutElastic") }),
-            S("Wind-up release", "Two beats before the hit the camera leans and pulls in, then throws out with an overshooting tilt and settles.", () => new[] {
+            S(Cam, "Wind-up release", "Two beats before the hit the camera leans and pulls in, then throws out with an overshooting tilt and settles.", () => new[] {
                 E(LevelEventType.MoveCamera, -2, "duration", 2, "rotation", -2, "ease", "InCirc"),
                 E(LevelEventType.MoveCamera, -1, "duration", 1, "zoom", 92, "ease", "InCirc"),
                 E(LevelEventType.MoveCamera, 0, "duration", 4, "zoom", 110, "ease", "OutCirc"),
                 E(LevelEventType.MoveCamera, 0, "duration", 4, "rotation", 4, "ease", "OutBack"),
                 E(LevelEventType.MoveCamera, 4, "duration", 4, "rotation", 0, "zoom", 100, "ease", "InOutSine") }),
-            S("Freeze-frame tile lock", "Hard cut: the background flashes, the camera locks onto the tile and pushes in for 4 beats, then follows the player again.", () => new[] {
+            S(Cam, "Freeze-frame tile lock", "Hard cut: the background flashes, the camera locks onto the tile and pushes in for 4 beats, then follows the player again.", () => new[] {
                 E(LevelEventType.Flash, 0, "duration", 0, "plane", "Background", "startColor", "ffffff", "startOpacity", 100, "endColor", "000000", "endOpacity", 100, "ease", "Linear"),
                 E(LevelEventType.MoveCamera, 0, "duration", 0, "relativeTo", "Tile", "position", V(0f, 0f), "rotation", 0, "zoom", 100, "ease", "Linear"),
                 E(LevelEventType.MoveCamera, 0, "duration", 4, "zoom", 75, "ease", "OutCirc"),
@@ -55,10 +55,10 @@ namespace Sapphire
                 E(LevelEventType.MoveCamera, 4, "duration", 0, "relativeTo", "Player", "position", V(0f, 0f), "rotation", 0, "zoom", 100, "ease", "Linear") }),
 
             // ── screen ──
-            S("Flash zoom-out drop", "Drop hit: a white flash fades over 16 beats while the camera pulls out to 160% over 8. Stays out: the new section's zoom.", () => new[] {
+            S(Scr, "Flash zoom-out drop", "Drop hit: a white flash fades over 16 beats while the camera pulls out to 160% over 8. Stays out: the new section's zoom.", () => new[] {
                 E(LevelEventType.MoveCamera, 0, "duration", 8, "relativeTo", "Player", "zoom", 160, "ease", "OutCirc"),
                 E(LevelEventType.Flash, 0, "duration", 16, "plane", "Foreground", "startColor", "ffffff", "startOpacity", 50, "endColor", "ffffff", "endOpacity", 0, "ease", "OutCirc") }),
-            S("Impact", "Heavy hit: shake, a faint flash, a slow zoom out and an elastic tilt; the next two tiles squash and spring back.", () => new[] {
+            S(Scr, "Impact", "Heavy hit: shake, a faint flash, a slow zoom out and an elastic tilt; the next two tiles squash and spring back.", () => new[] {
                 E(LevelEventType.ShakeScreen, 0, "duration", 2, "strength", 60, "intensity", 300, "ease", "Linear", "fadeOut", true),
                 E(LevelEventType.Flash, 0, "duration", 2, "plane", "Foreground", "startColor", "ffffff", "startOpacity", 12, "endColor", "ffffff", "endOpacity", 0, "ease", "Linear"),
                 E(LevelEventType.MoveCamera, 0, "duration", 6, "zoom", 112, "ease", "OutCirc"),
@@ -67,7 +67,7 @@ namespace Sapphire
                 E(LevelEventType.MoveCamera, 6, "duration", 4, "zoom", 100, "ease", "InOutSine"),
                 E(LevelEventType.MoveTrack, 0, "startTile", R(1), "endTile", R(2), "gapLength", 0, "duration", 1, "scale", V(5f, 600f), "ease", "Linear"),
                 E(LevelEventType.MoveTrack, 0, "startTile", R(1), "endTile", R(2), "gapLength", 0, "duration", 2, "scale", V(100f, 100f), "ease", "OutExpo") }),
-            S("Section drop", "New section: a tilted close cut that settles, blur and a black flash clearing in under 2 beats, then bloom and contrast stay on.", () => new[] {
+            S(Scr, "Section drop", "New section: a tilted close cut that settles, blur and a black flash clearing in under 2 beats, then bloom and contrast stay on.", () => new[] {
                 E(LevelEventType.MoveCamera, 0, "duration", 0, "position", V(-1.5f, 0f), "rotation", 1.5, "zoom", 120, "ease", "Linear"),
                 E(LevelEventType.MoveCamera, 0, "duration", 0.25, "zoom", 100, "ease", "OutCirc"),
                 E(LevelEventType.MoveCamera, 0, "duration", 4, "position", V(0f, 0f), "ease", "InOutCirc"),
@@ -77,22 +77,55 @@ namespace Sapphire
                 E(LevelEventType.Flash, 0, "duration", 2, "plane", "Foreground", "startColor", "000000", "startOpacity", 100, "endColor", "000000", "endOpacity", 0, "ease", "OutCubic"),
                 E(LevelEventType.Bloom, 0, "enabled", true, "threshold", 1, "intensity", 125, "color", "90a8e1c8", "duration", 0, "ease", "Linear"),
                 E(LevelEventType.SetFilter, 0, "filter", "Contrast", "enabled", true, "intensity", 50, "duration", 0, "ease", "Linear", "disableOthers", false) }),
-            S("Filter kick loop", "Every 4 beats chromatic aberration and a sepia tint spike and ease off; 16 kicks.", () => new[] {
+            S(Scr, "Filter kick loop", "Every 4 beats chromatic aberration and a sepia tint spike and ease off; 16 kicks.", () => new[] {
                 E(LevelEventType.SetFilter, 0, "filter", "Aberration", "enabled", true, "intensity", 60, "duration", 0, "ease", "Linear", "disableOthers", false, "eventTag", "sapFilterKick"),
                 E(LevelEventType.SetFilter, 1 / 180.0, "filter", "Aberration", "enabled", true, "intensity", 0, "duration", 3, "ease", "OutCirc", "disableOthers", false, "eventTag", "sapFilterKick"),
                 E(LevelEventType.SetFilter, 0, "filter", "Sepia", "enabled", true, "intensity", 15, "duration", 0, "ease", "Linear", "disableOthers", false, "eventTag", "sapFilterKick"),
                 E(LevelEventType.SetFilter, 1 / 180.0, "filter", "Sepia", "enabled", true, "intensity", 0, "duration", 3, "ease", "OutCirc", "disableOthers", false, "eventTag", "sapFilterKick"),
                 E(LevelEventType.RepeatEvents, 0, "repeatType", "Beat", "repetitions", 15, "interval", 4, "tag", "sapFilterKick") }),
 
-            // ── track (stamped onto the following tiles by a Floor RepeatEvents) ──
-            S("Approach blink + streak", "Each upcoming tile flickers 16, 14 and 10 beats before it is reached, and the tile just passed stretches into a white streak. Runs for 40 tiles.", () => new[] {
+            // ── tiles: MoveTrack / RecolorTrack on this tile and the next few ──
+            S(Tiles, "Rainbow pseudo", "Stamp on a chord's first tile: 4 beats early it and the next two stretch in over-bright, settle at 200% with a rainbow neon cycle, turn once and bob up and back; on the hit the tile flashes and bursts into a tall beam.", () => new[] {
+                E(LevelEventType.MoveTrack, -4, "startTile", R(0), "endTile", R(2), "gapLength", 0, "duration", 0, "scale", V(50f, 1000f), "opacity", 10000, "ease", "Linear"),
+                E(LevelEventType.MoveTrack, -4, "startTile", R(0), "endTile", R(2), "gapLength", 0, "duration", 2, "scale", V(100f, 100f), "opacity", 200, "ease", "OutElastic"),
+                E(LevelEventType.RecolorTrack, -4, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "trackColorType", "Rainbow", "trackColorAnimDuration", 0.5, "trackStyle", "NeonLight", "ease", "Linear"),
+                E(LevelEventType.RecolorTrack, -4, "startTile", R(2), "endTile", R(2), "gapLength", 0, "duration", 0, "trackColorType", "Rainbow", "trackColorAnimDuration", 0.5, "trackStyle", "Neon", "ease", "Linear"),
+                E(LevelEventType.MoveTrack, -4, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 4, "rotationOffset", -360, "ease", "OutCirc"),
+                E(LevelEventType.MoveTrack, -4, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "positionOffset", V(float.NaN, 1.5f), "ease", "OutCirc"),
+                E(LevelEventType.MoveTrack, -2, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "positionOffset", V(float.NaN, 0f), "ease", "InQuad"),
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "opacity", 10000, "ease", "Linear"),
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "opacity", 0, "ease", "OutElastic"),
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "scale", V(0f, 10000f), "ease", "OutCirc") }),
+            S(Tiles, "Over-bright from here (200%)", "This tile and every tile after it draw at 200% opacity, brighter than their colour alone. Instant; stamp on the first tile for the whole chart.", () => new[] {
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", Tuple.Create(0, TileRelativeTo.End), "gapLength", 0, "duration", 0, "opacity", 200, "ease", "Linear") }),
+            S(Tiles, "Staggered pop-in", "On the hit the next 8 tiles vanish, then spring back one by one an eighth of a beat apart.", () => Stagger(8, 0.125,
+                E(LevelEventType.MoveTrack, 0, "startTile", R(1), "endTile", R(8), "gapLength", 0, "duration", 0, "scale", V(0f, 0f), "opacity", 0, "ease", "Linear"),
+                (i, b) => E(LevelEventType.MoveTrack, b, "startTile", R(i), "endTile", R(i), "gapLength", 0, "duration", 2, "scale", V(100f, 100f), "opacity", 100, "ease", "OutElastic"))),
+            S(Tiles, "Staggered rise (200%)", "On the hit the next 6 tiles drop out of sight, then rise back a sixth of a beat apart and settle over-bright at 200%.", () => Stagger(6, 1 / 6.0,
+                E(LevelEventType.MoveTrack, 0, "startTile", R(1), "endTile", R(6), "gapLength", 0, "duration", 0, "positionOffset", V(float.NaN, -1f), "opacity", 0, "ease", "Linear"),
+                (i, b) => E(LevelEventType.MoveTrack, b, "startTile", R(i), "endTile", R(i), "gapLength", 0, "duration", 3, "positionOffset", V(float.NaN, 0f), "opacity", 200, "ease", "OutCirc"))),
+            S(Tiles, "Spin-in", "On the hit the next 4 tiles shrink to nothing turned half round, then spin back in a quarter beat apart.", () => Stagger(4, 0.25,
+                E(LevelEventType.MoveTrack, 0, "startTile", R(1), "endTile", R(4), "gapLength", 0, "duration", 0, "rotationOffset", 180, "scale", V(0f, 0f), "ease", "Linear"),
+                (i, b) => E(LevelEventType.MoveTrack, b, "startTile", R(i), "endTile", R(i), "gapLength", 0, "duration", 2, "rotationOffset", 0, "scale", V(100f, 100f), "ease", "OutBack"))),
+            S(Tiles, "Rainbow section", "This tile and the next 16 turn into a rainbow neon-light track with a forward pulse.", () => new[] {
+                E(LevelEventType.RecolorTrack, 0, "startTile", R(0), "endTile", R(16), "gapLength", 0, "duration", 0, "trackColorType", "Rainbow", "trackColorAnimDuration", 1, "trackColorPulse", "Forward", "trackPulseLength", 10, "trackStyle", "NeonLight", "ease", "Linear") }),
+            S(Tiles, "Hit flash", "This tile and the next 3 flash at 1000% on the hit and fade back to 100% over a beat.", () => new[] {
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(3), "gapLength", 0, "duration", 0, "opacity", 1000, "ease", "Linear"),
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(3), "gapLength", 0, "duration", 1, "opacity", 100, "ease", "OutCubic") }),
+            S(Tiles, "Beam burst", "On the hit the tile flashes and stretches into a tall thin beam as it fades out.", () => new[] {
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "opacity", 10000, "ease", "Linear"),
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "opacity", 0, "ease", "OutElastic"),
+                E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "scale", V(0f, 10000f), "ease", "OutCirc") }),
+
+            // ── tile loops (stamped onto the following tiles by a Floor RepeatEvents) ──
+            S(Loops, "Approach blink + streak", "Each upcoming tile flickers 16, 14 and 10 beats before it is reached, and the tile just passed stretches into a white streak. Runs for 40 tiles.", () => new[] {
                 E(LevelEventType.MoveTrack, -16, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "opacity", 25, "ease", "InOutSine", "eventTag", "sapBlink"),
                 E(LevelEventType.MoveTrack, -14, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "opacity", 2222, "ease", "InOutSine", "eventTag", "sapBlink"),
                 E(LevelEventType.MoveTrack, -10, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "opacity", 400, "ease", "InOutSine", "eventTag", "sapBlink"),
                 E(LevelEventType.MoveTrack, 0, "startTile", R(-1), "endTile", R(-1), "gapLength", 0, "duration", 4, "scale", V(500f, 0f), "opacity", 1000, "ease", "OutCirc", "eventTag", "sapBlink"),
                 E(LevelEventType.RecolorTrack, 0, "startTile", R(-1), "endTile", R(-1), "gapLength", 0, "duration", 0, "trackColor", "ffffffff", "trackStyle", "Minimal", "trackGlowIntensity", 100, "ease", "Linear", "eventTag", "sapBlink"),
                 E(LevelEventType.RepeatEvents, 0, "repeatType", "Floor", "floorCount", 40, "executeOnCurrentFloor", true, "tag", "sapBlink") }),
-            S("Twist reveal", "Each tile appears 5 beats early, turned 45° and over-bright with a rainbow pulse, springs into place and turns gold. Runs for 29 tiles.", () => new[] {
+            S(Loops, "Twist reveal", "Each tile appears 5 beats early, turned 45° and over-bright with a rainbow pulse, springs into place and turns gold. Runs for 29 tiles.", () => new[] {
                 E(LevelEventType.MoveTrack, -5, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "rotationOffset", 45, "opacity", 1000, "ease", "Linear", "eventTag", "sapTwist"),
                 E(LevelEventType.MoveTrack, -5, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 8, "rotationOffset", 0, "opacity", 400, "ease", "OutElastic", "eventTag", "sapTwist"),
                 E(LevelEventType.RecolorTrack, -5, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "trackColorType", "Rainbow", "trackColor", "debb7b", "secondaryTrackColor", "ffffff",
@@ -100,15 +133,57 @@ namespace Sapphire
                 E(LevelEventType.RecolorTrack, -4, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "trackColorType", "Single", "trackColor", "debb7b", "secondaryTrackColor", "ffffff",
                     "trackColorAnimDuration", 2, "trackColorPulse", "None", "trackPulseLength", 10, "trackStyle", "Neon", "trackGlowIntensity", 0, "ease", "Linear", "eventTag", "sapTwist"),
                 E(LevelEventType.RepeatEvents, 0, "repeatType", "Floor", "floorCount", 29, "executeOnCurrentFloor", true, "tag", "sapTwist") }),
-            S("Exit trail", "Each tile drifts down-left and fades as soon as it is passed. Runs for 32 tiles.", () => new[] {
+            S(Loops, "Exit trail", "Each tile drifts down-left and fades as soon as it is passed. Runs for 32 tiles.", () => new[] {
                 E(LevelEventType.MoveTrack, 0, "startTile", R(-1), "endTile", R(-1), "gapLength", 0, "duration", 2, "positionOffset", V(-0.2f, -0.5f), "opacity", 0, "ease", "InCirc", "eventTag", "sapTrail"),
                 E(LevelEventType.RepeatEvents, 0, "repeatType", "Floor", "floorCount", 32, "executeOnCurrentFloor", true, "tag", "sapTrail") }),
         };
 
         // Built on click, never at type init: a field a game update renamed must not take the
         // whole Presets window down with a TypeInitializationException.
-        private static Stock S(string name, string desc, Func<LevelEvent[]> evs)
-            => new Stock { Name = name, Description = desc, Build = () => new List<LevelEvent>(evs()) };
+        internal const string Cam = "Camera", Scr = "Screen", Tiles = "Tiles", Loops = "Tile loops";
+
+        // The effect as the user last edited it in the VFX panel, else its stock build.
+        internal static List<LevelEvent> Events(Stock sp)
+        {
+            var edit = EditOf(sp);
+            if (edit != null)
+            {
+                var l = MultitrackBake.Decode(edit.Json);
+                if (l.Count > 0) return l;
+            }
+            return sp.Build();
+        }
+
+        internal static StockEdit EditOf(Stock sp) => MainClass.Settings?.StockEdits?.Find(x => x != null && x.Name == sp.Name);
+
+        // Stores the edited events; an edit that matches the stock again is dropped.
+        internal static void Save(Stock sp, List<LevelEvent> evs)
+        {
+            var list = MainClass.Settings?.StockEdits;
+            if (list == null) return;
+            list.RemoveAll(x => x == null || x.Name == sp.Name);
+            string json = MultitrackBake.Encode(evs);
+            if (json != MultitrackBake.Encode(sp.Build())) list.Add(new StockEdit { Name = sp.Name, Json = json });
+        }
+
+        internal static void Reset(Stock sp) => MainClass.Settings?.StockEdits?.RemoveAll(x => x == null || x.Name == sp.Name);
+
+        private static Stock S(string group, string name, string desc, Func<LevelEvent[]> evs)
+            => new Stock { Group = group, Name = name, Description = desc, Build = () => new List<LevelEvent>(evs()) };
+
+        // The whole-chart 200% switch: tile 1 to the last, instant, tagged so it can be found again.
+        internal static LevelEvent WholeChartBright(string tag)
+            => E(LevelEventType.MoveTrack, 0, "startTile", Tuple.Create(0, TileRelativeTo.Start),
+                "endTile", Tuple.Create(0, TileRelativeTo.End), "gapLength", 0, "duration", 0,
+                "opacity", 200, "ease", "Linear", "eventTag", tag);
+
+        // A hide on tiles 1..n, then each tile's return `step` beats after the last.
+        private static LevelEvent[] Stagger(int n, double step, LevelEvent hide, Func<int, double, LevelEvent> back)
+        {
+            var list = new List<LevelEvent> { hide };
+            for (int i = 1; i <= n; i++) list.Add(back(i, (i - 1) * step));
+            return list.ToArray();
+        }
 
         // One event at `beats` after the tile's hit, with ONLY the named optional fields on.
         private static LevelEvent E(LevelEventType type, double beats, params object[] kv)

@@ -15,6 +15,13 @@ namespace Sapphire
         public List<PresetEvent> Events = new List<PresetEvent>();
     }
 
+    // A VFX stock effect's events as the user edited them (the game's own event JSON), by stock name.
+    public class StockEdit
+    {
+        public string Name;
+        public string Json;
+    }
+
     // Shape-library custom shapes (persisted). A shape is a base angle with key-count variants;
     // each variant is relative charters + a per-tile twirl flag + a default repeat count.
     public class ShapeVariantDto
@@ -41,6 +48,7 @@ namespace Sapphire
     {
         // Inspector-tool event presets (user-named bundles of events applied per tile).
         public List<EventPreset> EventPresets = new List<EventPreset>();
+        public List<StockEdit> StockEdits = new List<StockEdit>();
 
         // Shape library: user-created shapes + their category names (built-in category is implicit).
         public List<string> ShapeCategories = new List<string>();
@@ -190,6 +198,7 @@ namespace Sapphire
         public void EnsureDefaults()
         {
             if (EventPresets == null) EventPresets = new List<EventPreset>();
+            if (StockEdits == null) StockEdits = new List<StockEdit>();
             if (ShapeCategories == null) ShapeCategories = new List<string>();
             if (CustomShapes == null) CustomShapes = new List<CustomShapeDto>();
             if (Keybinds == null) Keybinds = new List<KeyBindDto>();

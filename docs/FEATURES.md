@@ -45,14 +45,27 @@ Other QoL tools:
 - **One SetSpeed per tile** — adding a second one selects the existing one instead, a paste keeps
   the pasted one, and Sapphire's tools fold their speed change into the tile's own.
 - **Filter browser** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable,
-  category-organized browser (chip rides the game's event panel).
+  category-organized browser (chip rides the game's event panel). Its **◉ Preview** button shows,
+  in the editor, the filters play mode would have on at the selected tile (every filter event up
+  to that hit, at its end value); it follows the selection and turns off when the manager closes.
 - **Event presets** — save named bundles of events (via the Inspector) and stamp them back.
-  **Stock effects** below your own presets are ready-made camera, screen and track effects
-  distilled from charts that build them by hand: zoom kick, kick sway, zoom breathe, elastic tilt
+- **VFX window** — a tab on the right rail (drag it off or onto the left rail like any rail panel)
+  with ready-made camera, screen and tile effects distilled from charts that build them by hand: zoom kick, kick sway, zoom breathe, elastic tilt
   settle, wind-up release, freeze-frame tile lock, flash zoom-out drop, impact, section drop, filter
-  kick loop, approach blink + streak, twist reveal and exit trail. A click loads one into the
-  Inspector; right-click tiles to stamp it. Timing rides on each event's angle offset, so an effect
-  keeps its rhythm on any tile; zooms assume the default camera (100%).
+  kick loop, approach blink + streak, twist reveal and exit trail. Tile effects act on the stamped
+  tile and the next few: rainbow pseudo (a chord tile stretches in over-bright with a rainbow neon
+  cycle and bursts into a beam on the hit), over-bright from here (200% opacity), staggered pop-in,
+  staggered rise (200%), spin-in, rainbow section, hit flash and beam burst. Hovering one plays it
+  at the selected tile (or the one nearest the view centre) on a loop, without touching the level:
+  camera, tile moves, flashes and shakes show; filters, bloom and recolours don't, and a moved tile's
+  icon hides while it plays. A click loads one into the Inspector; right-click tiles to stamp it. The
+  click also opens the effect's events below it as editable rows: an edit stays as that effect's
+  default, for the preview and every stamp, until **Reset to stock**. Timing rides on each event's angle offset, so an effect
+  keeps its rhythm on any tile. Values are relative to what the chart already has at the stamped
+  tile: zoom and tile scale and opacity multiply, rotation and position add, and a lock-then-release
+  hands the camera back in the mode it found it. **Whole chart at 200%
+  opacity** at the top is the over-bright trick as a switch: one instant MoveTrack on the first tile
+  draws every tile at 200%, and switching it off takes that event out again.
 
 ---
 

@@ -268,14 +268,14 @@ namespace Sapphire.UI
            module's own open flag, not anything PanelKit owns. Panels absent from this table
            still dock to a sidebar the old way (stacked). */
         internal static void RegisterTabbable(PanelKit kit, string label, System.Func<bool> available,
-            System.Func<bool> isOpen, System.Action<bool> setOpen, bool defaultTab = false)
+            System.Func<bool> isOpen, System.Action<bool> setOpen, bool defaultTab = false, int side = 1)
         {
             if (kit == null) return;
             foreach (var t in _tabbable) if (t.Kit == kit) return;   // idempotent across rebuilds
             _tabbable.Add(new DockTab
             {
                 Kit = kit, Label = label, Available = available, IsOpen = isOpen, SetOpen = setOpen,
-                Side = defaultTab ? 1 : 0,
+                Side = defaultTab ? side : 0,   // 1 left rail, 2 right
             });
         }
 
