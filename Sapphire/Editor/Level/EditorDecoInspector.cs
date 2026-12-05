@@ -1,17 +1,21 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using Sapphire.UI;
 
 namespace Sapphire
 {
-    /* Property inspector for ONE decoration, in its own floating window. The deco browser
+    /* Property inspector for a decoration, in its own floating window. The deco browser
        (EditorDecoMenu) owns the selection and hands the event here; this
        panel renders it and nothing else. It used to render INLINE under the browser's list
        row, which reflowed the list on every select and buried it entirely for a particle
        (35+ properties). The game marks most AddParticle properties "control": "Hidden"
        because it edits them in a dedicated panel — this IS that panel, so EventRows
        renders them all. Rows flow into side-by-side columns (an object deco runs ~25 rows, a
-       particle 35+, which as one column was mostly scrolling), under the deco's preview. */
+       particle 35+, which as one column was mostly scrolling), under the deco's preview.
+       With more decorations selected it edits them all: the settings every one has, shown with
+       _evt's values (marked where they differ), and an edit goes to each of them. */
     internal static class EditorDecoInspector
     {
         private static readonly PanelKit K = new PanelKit("SapphireDecoInspector", 903, PanelW, focusable: true);
@@ -24,21 +28,30 @@ namespace Sapphire
         private static float _scroll;
         private static ADOFAI.LevelEvent _evt;
         private static ADOFAI.LevelEvent _built;   // what the shell's title was built for
+        private static int _builtN;
+        private static readonly List<ADOFAI.LevelEvent> _group = new List<ADOFAI.LevelEvent>();   // the rest of the selection
+        // _evt's settings as last rendered, to tell what an edit changed
+        private static readonly Dictionary<string, object> _before = new Dictionary<string, object>();
+        private static readonly Dictionary<string, bool> _beforeOff = new Dictionary<string, bool>();
+        private static readonly HashSet<string> _mixed = new HashSet<string>();
         private static long _sig;
         private static int _scanCd;
         private static bool _dockInited;
 
         internal static bool IsOpen => _evt != null;
 
+        internal static ADOFAI.LevelEvent Current => _evt;
+
+        // evt leads; the rest of the game's selection, if it holds evt, is edited along with it.
         internal static void Show(ADOFAI.LevelEvent evt)
         {
+            if (_evt != evt) _scroll = 0f;
             _evt = evt;
             _sig = 0;
-            _scroll = 0f;
         }
 
         // Nulling _built also drops the dead LevelEvent reference it was pinning after close.
-        internal static void Close() { _evt = null; _built = null; _sig = 0; }
+        internal static void Close() { _evt = null; _built = null; _group.Clear(); _sig = 0; }
 
         private static readonly EventRows.Ctx _ctx = new EventRows.Ctx
         {
@@ -47,7 +60,8 @@ namespace Sapphire
             // AfterCommit fires for every committed edit (toggle, enum, or text like `tag`) —
             // unlike MarkDirty, CommitText doesn't call that. Null _built here so a same-evt
             // edit still rebuilds the shell and picks up the new title (e.g. tag changed).
-            AfterCommit = (ed, evt, pi) => { try { ed.UpdateDecorationObjects(); } catch { } _built = null; },
+            AfterCommit = (ed, evt, pi) => { Spread(evt); try { ed.UpdateDecorationObjects(); } catch { } _built = null; },
+            Mixed = key => _mixed.Contains(key),
         };
 
         internal static void Tick()
@@ -74,7 +88,8 @@ namespace Sapphire
                     return;
                 }
 
-                if (!K.Built || _built != _evt) { BuildShell(); _built = _evt; }
+                Regroup(ed);
+                if (!K.Built || _built != _evt || _builtN != _group.Count) { BuildShell(); _built = _evt; _builtN = _group.Count; }
                 long sig = Sig();
                 if (sig != _sig || _content == null || _content.childCount == 0)
                 {
@@ -93,7 +108,7 @@ namespace Sapphire
         {
             K.Dispose();
             _viewport = null; _content = null;
-            _evt = null; _built = null; _sig = 0;
+            _evt = null; _built = null; _group.Clear(); _sig = 0;
         }
 
         private static long Sig()
@@ -102,17 +117,136 @@ namespace Sapphire
             try
             {
                 h = h * 31 + (int)_evt.eventType;
-                var d = EditorEvents.EventData(_evt);
-                if (d != null)
-                    foreach (var kv in d)
-                        h = h * 31 + (kv.Key?.GetHashCode() ?? 0) + (kv.Value?.GetHashCode() ?? 0);
+                h = h * 31 + DataHash(_evt);
+                foreach (var g in _group) h = h * 31 + g.GetHashCode() + DataHash(g);
             }
             catch { }
             return h;
         }
 
+        private static long DataHash(ADOFAI.LevelEvent e)
+        {
+            long h = 0;
+            var d = EditorEvents.EventData(e);
+            if (d != null)
+                foreach (var kv in d)
+                    h = h * 31 + (kv.Key?.GetHashCode() ?? 0) + (kv.Value?.GetHashCode() ?? 0);
+            return h;
+        }
+
+        // The selected decorations other than _evt, while the selection holds _evt (a click in the
+        // scene that drops it leaves _evt shown alone, as before).
+        private static void Regroup(scnEditor ed)
+        {
+            _group.Clear();
+            try
+            {
+                var sel = ed.selectedDecorations;
+                if (sel == null || sel.Count < 2 || !sel.Contains(_evt)) return;
+                var live = new HashSet<ADOFAI.LevelEvent>(ed.decorations);
+                foreach (var e in sel) if (e != null && e != _evt && live.Contains(e)) _group.Add(e);
+            }
+            catch { }
+        }
+
+        private static bool Off(ADOFAI.LevelEvent e, string key)
+        {
+            try { return e.disabled != null && e.disabled.TryGetValue(key, out bool d) && d; }
+            catch { return false; }
+        }
+
+        private static bool AllHave(string key)
+        {
+            foreach (var g in _group)
+            {
+                var gd = EditorEvents.EventData(g);
+                if (gd == null || !gd.ContainsKey(key)) return false;
+            }
+            return true;
+        }
+
+        private static void Snapshot()
+        {
+            _before.Clear(); _beforeOff.Clear(); _mixed.Clear();
+            var data = _evt != null ? EditorEvents.EventData(_evt) : null;
+            if (data == null) return;
+            foreach (var kv in data)
+            {
+                bool off = Off(_evt, kv.Key);
+                _before[kv.Key] = kv.Value;
+                _beforeOff[kv.Key] = off;
+                foreach (var g in _group)
+                {
+                    var gd = EditorEvents.EventData(g);
+                    object v;
+                    if (gd != null && gd.TryGetValue(kv.Key, out v) && (!Equals(v, kv.Value) || Off(g, kv.Key) != off))
+                    { _mixed.Add(kv.Key); break; }
+                }
+            }
+        }
+
+        /* An edit to _evt goes to the rest of the selection: only the part that changed (one axis
+           of a Vector2, one half of a pair), so each keeps its own value in the rest. Runs right
+           after the edit's SaveStateScope, which snapshots the level before it, so one undo takes
+           back every decoration's change. */
+        private static void Spread(ADOFAI.LevelEvent evt)
+        {
+            if (evt != _evt || _group.Count == 0) return;
+            var data = EditorEvents.EventData(evt);
+            if (data == null) return;
+            foreach (var kv in data)
+            {
+                object old;
+                bool wasOff, off = Off(evt, kv.Key);
+                bool changed = _before.TryGetValue(kv.Key, out old) && !Equals(old, kv.Value);
+                _beforeOff.TryGetValue(kv.Key, out wasOff);
+                if (!changed && off == wasOff) continue;
+                foreach (var g in _group)
+                {
+                    var gd = EditorEvents.EventData(g);
+                    object theirs;
+                    if (gd == null || !gd.TryGetValue(kv.Key, out theirs)) continue;
+                    try
+                    {
+                        if (changed && (theirs == null || kv.Value == null || theirs.GetType() == kv.Value.GetType()))
+                        {
+                            g[kv.Key] = Merge(old, kv.Value, theirs);
+                            if (kv.Value is Vector2 n && old is Vector2 o)
+                            {
+                                if (n.x != o.x) LevelVars.SetFormula(g, kv.Key + ".x", LevelVars.FormulaOf(evt, kv.Key + ".x"));
+                                if (n.y != o.y) LevelVars.SetFormula(g, kv.Key + ".y", LevelVars.FormulaOf(evt, kv.Key + ".y"));
+                            }
+                            else LevelVars.SetFormula(g, kv.Key, LevelVars.FormulaOf(evt, kv.Key));
+                        }
+                        if (off != wasOff && g.disabled != null) g.disabled[kv.Key] = off;
+                    }
+                    catch (Exception ex) { SapphireLog.Log("Deco bulk edit failed: " + ex.Message); }
+                }
+            }
+            Snapshot();
+        }
+
+        // nv where it differs from old, theirs elsewhere: per axis for a Vector2, per item for a pair.
+        // ponytail: reference values (a particle gradient) are shared, not copied; clone if one ever gets edited in place
+        private static object Merge(object old, object nv, object theirs)
+        {
+            if (nv is Vector2 n && old is Vector2 o && theirs is Vector2 t)
+                return new Vector2(n.x != o.x ? n.x : t.x, n.y != o.y ? n.y : t.y);
+            var ty = nv?.GetType();
+            if (ty != null && ty.IsGenericType && ty.GetGenericTypeDefinition() == typeof(Tuple<,>)
+                && old != null && old.GetType() == ty && theirs != null && theirs.GetType() == ty)
+            {
+                var p1 = ty.GetProperty("Item1"); var p2 = ty.GetProperty("Item2");
+                object a = Equals(p1.GetValue(nv), p1.GetValue(old)) ? p1.GetValue(theirs) : p1.GetValue(nv);
+                object b = Equals(p2.GetValue(nv), p2.GetValue(old)) ? p2.GetValue(theirs) : p2.GetValue(nv);
+                return Activator.CreateInstance(ty, a, b);
+            }
+            return nv;
+        }
+
         private static string Title()
         {
+            if (_group.Count > 0) return Loc.T("Decoration") + " · " + (_group.Count + 1) + " " + Loc.T("selected");
             string type = "?";
             try { type = EditorDecoMenu.DecoTypeName(_evt.eventType); } catch { }
             string tag = "";
@@ -181,6 +315,7 @@ namespace Sapphire
             const float top = -2f;
             float y = top;
             _rows.Clear();
+            Snapshot();
             try
             {
                 float ps = Mathf.Min(colW - Pad * 2f, PreviewMax);
@@ -225,6 +360,7 @@ namespace Sapphire
                 var pt = ADOFAI.PropertyType.NotAssigned;
                 try { pt = pi.type; } catch { }
                 if (pt == ADOFAI.PropertyType.Note || pt == ADOFAI.PropertyType.Export) continue;
+                if (_group.Count > 0 && !AllHave(kvp.Key)) continue;   // only what every selected one has
                 int first = col0.childCount;
                 float top = y;
                 if (pt == ADOFAI.PropertyType.ParticlePlayback)

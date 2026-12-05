@@ -1112,6 +1112,8 @@ namespace Sapphire
             ["Unlock"] = "잠금 풀기",
             ["Hide"] = "숨기기",
             ["Show"] = "보이기",
+            ["mixed"] = "값이 다름",
+            ["Edit settings"] = "설정 편집",
             ["L: lock / unlock · H: hide / show · right-click: menu"] = "L: 잠그기 / 풀기 · H: 숨기기 / 보이기 · 우클릭: 메뉴",
             ["Compile"] = "컴파일",
             ["Help"] = "도움말",

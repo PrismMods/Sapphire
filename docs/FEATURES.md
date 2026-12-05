@@ -659,8 +659,12 @@ right sidebar works the same way; it just starts with no tabs on it.
   `+ Decoration` picks the type (**image / text / object / particle / component**), `Duplicate`
   copies the selection, and `Delete` removes it. Double-clicking a decoration opens the
   **decoration inspector** in its own floating, resizable, dockable window (closing it also clears
-  the selection); while it is open it follows a single selected decoration — the browser list
-  itself never reflows. The inspector lays its rows out in
+  the selection); while it is open it follows the selection — the browser list itself never
+  reflows. With several decorations selected it **edits them all at once**: it shows the settings
+  every one of them has, marked `· mixed` where their values differ, and a change goes to each of
+  them — only the part changed, so setting a position's X leaves every Y as it was. One undo
+  takes the whole change back. Enter on a selected decoration, or `Edit settings` in the
+  right-click menu, opens it for the selection. The inspector lays its rows out in
   side-by-side columns (more columns as the window widens) with the decoration's preview on top.
   Object, text and particle decorations get a live snapshot as their thumbnail. Decorations is a
   left-rail tab right after Events by default.

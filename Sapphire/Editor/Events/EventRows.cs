@@ -28,6 +28,7 @@ namespace Sapphire
             // The event being rendered isn't in the chart (bulk-edit template): skip the undo
             // scope, or every keystroke on a scratch object pushes a level state nobody can use.
             public bool Scratch;
+            public Func<string, bool> Mixed;  // the setting differs across what's being edited together
         }
 
         // render every visible property of `evt` (from its registry info), return ending y
@@ -158,6 +159,7 @@ namespace Sapphire
             var content = c.Content;
             float panelW = c.PanelW;
             string lbl = LabelOf(evt, pi, key);
+            if (c.Mixed != null && c.Mixed(key)) lbl += " · " + Loc.T("mixed");
 
             bool canDisable = false;
             try { canDisable = pi.canBeDisabled; } catch { }

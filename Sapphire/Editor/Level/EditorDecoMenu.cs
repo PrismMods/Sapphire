@@ -365,6 +365,18 @@ namespace Sapphire
             ApplySelection(ed, true, dbl);
         }
 
+        // The decoration the inspector shows for the selection: the cursor's, else the one it
+        // already shows, else any.
+        private static ADOFAI.LevelEvent Lead()
+        {
+            var c = _cursor as ADOFAI.LevelEvent;
+            if (c != null && _sel.Contains(c)) return c;
+            var cur = EditorDecoInspector.Current;
+            if (cur != null && _sel.Contains(cur)) return cur;
+            foreach (var e in _sel) return e;
+            return null;
+        }
+
         private static void SelectOnly(scnEditor ed, ADOFAI.LevelEvent evt)
         {
             _sel.Clear(); _sel.Add(evt); _anchor = evt;
@@ -380,7 +392,7 @@ namespace Sapphire
         private static object _lastClickKey;
         private static float _lastClickT;
 
-        // inspector: a lone selection retargets an open inspector (open: opens it), else closes it.
+        // inspector: a selection retargets an open inspector (open: opens it), none closes it.
         private static void ApplySelection(scnEditor ed, bool inspector, bool open = false)
         {
             try
@@ -392,10 +404,9 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("Deco select failed: " + ex.Message); }
             if (inspector)
             {
-                ADOFAI.LevelEvent one = null;
-                if (_sel.Count == 1) foreach (var e in _sel) one = e;
-                if (one == null) EditorDecoInspector.Close();
-                else if (open || EditorDecoInspector.IsOpen) EditorDecoInspector.Show(one);
+                var lead = Lead();
+                if (lead == null) EditorDecoInspector.Close();
+                else if (open || EditorDecoInspector.IsOpen) EditorDecoInspector.Show(lead);
             }
             _sig = 0;
         }
@@ -1241,7 +1252,8 @@ namespace Sapphire
             {
                 new KeyValuePair<string, Action>(Loc.T(lockTo ? "Lock" : "Unlock"), () => ToggleLock(ed)),
                 new KeyValuePair<string, Action>(Loc.T(hideTo ? "Hide" : "Show"), () => ToggleHide(ed)),
-            }, new[] { "L", "H" });
+                new KeyValuePair<string, Action>(Loc.T("Edit settings"), () => { var l0 = Lead(); if (l0 != null) EditorDecoInspector.Show(l0); }),
+            }, new[] { "L", "H", "Enter" });
         }
 
         // As in Finder, acting on something unselected (a drag, a right-click) selects just it first.
@@ -1319,7 +1331,12 @@ namespace Sapphire
         private static void OpenRow(scnEditor ed, int vi)
         {
             var key = _vis[vi].Key;
-            if (key is ADOFAI.LevelEvent e) { SelectOnly(ed, e); return; }
+            if (key is ADOFAI.LevelEvent e)
+            {
+                if (_sel.Count > 1 && _sel.Contains(e)) EditorDecoInspector.Show(e);   // all of them, edited together
+                else SelectOnly(ed, e);
+                return;
+            }
             string fk = key is int uf ? UKey(uf) : key as string;
             if (fk == null) return;
             if (_icons) { if (key is int f) Nav(ed, f, null); else Nav(ed, _cwd, fk); }
@@ -1521,7 +1538,7 @@ namespace Sapphire
             if (_mqHit.SetEquals(_sel)) return;
             _sel.Clear();
             _sel.UnionWith(_mqHit);
-            _anchor = null;
+            _anchor = _cursor = null;
             ApplySelection(ed, true);
         }
 
