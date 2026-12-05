@@ -149,18 +149,41 @@ namespace Sapphire
         private static class NotificationCenterFadePatch
         {
             private static System.Reflection.FieldInfo _seqFi;
+            // The game's own layout, so the vanilla slide gets the rect it was written for back.
+            private static bool _saved;
+            private static Vector2 _aMin, _aMax, _pivot, _pos;
+            private static TMPro.TextAlignmentOptions _align;
 
             public static bool Prefix(scnEditor __instance, string text,
                 System.Nullable<Color> textColor, float delayDuration)
             {
                 try
                 {
-                    if (MainClass.Settings == null || !MainClass.EditorSuiteOn) return true;
                     var go = __instance.notificationText;
                     if (go == null) return true;
                     var rt = go.GetComponent<RectTransform>();
                     var tmp = go.GetComponent<TMPro.TMP_Text>();
                     if (rt == null || tmp == null) return true;
+                    // Raw master switch, not EditorSuiteOn: Sapphire's play mode turns that off, and
+                    // the vanilla slide on our centred rect parks the text on screen at x = -135.
+                    if (MainClass.Settings == null || !MainClass.MasterSwitchOn)
+                    {
+                        if (_saved)
+                        {
+                            rt.anchorMin = _aMin; rt.anchorMax = _aMax; rt.pivot = _pivot;
+                            rt.anchoredPosition = _pos; tmp.alignment = _align;
+                            var c = go.GetComponent<CanvasGroup>();
+                            if (c != null) c.alpha = 1f;
+                            _saved = false;
+                        }
+                        return true;
+                    }
+                    if (!_saved)
+                    {
+                        _aMin = rt.anchorMin; _aMax = rt.anchorMax; _pivot = rt.pivot;
+                        _pos = rt.anchoredPosition; _align = tmp.alignment;
+                        _saved = true;
+                    }
 
                     tmp.text = text;
                     tmp.color = textColor ?? Color.white;

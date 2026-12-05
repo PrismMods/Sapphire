@@ -147,6 +147,15 @@ namespace Sapphire
             catch { }
             if (!want)
             {
+                // Play mode (or both tool sets off) takes the toolbar and its key tick down, but the
+                // mode key is the way back out and must still answer.
+                try
+                {
+                    if (ed != null && s != null && MainClass.MasterSwitchOn && (s.PlayModeActive || !ed.playMode)
+                        && !ed.userIsEditingAnInputField && Keybinds.Down(Bind.ModeToggle))
+                        Tweaks.TogglePlayMode();
+                }
+                catch { }
                 try { _wasPlayMode = ed != null && ed.playMode; } catch { }
                 if (_canvasGo != null && _canvasGo.activeSelf) { _canvasGo.SetActive(false); CloseDialog(); }
                 return;
