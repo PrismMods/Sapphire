@@ -184,6 +184,16 @@ namespace Sapphire
             for (int i = t.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(t.GetChild(i).gameObject);
         }
 
+        /* Build every new label's mesh now. Korean glyphs come from a fallback font, which TMP
+           draws in sub-mesh objects it creates when the mesh is first generated — later in the
+           frame than RectMask2D's clipping pass — so a rebuilt list flashed its clipped rows for
+           one frame. Generated here, the sub-meshes exist before that pass clips them. */
+        private static void SettleText(RectTransform root)
+        {
+            if (root == null) return;
+            foreach (var t in root.GetComponentsInChildren<TMP_Text>(true)) t.ForceMeshUpdate();
+        }
+
         // ── left rail: categories (collapsible) + shapes ──────────────────────
 
         private static ShapeEntry SelShape()
@@ -260,6 +270,7 @@ namespace Sapphire
                 if (moved) BuildPreview();   // the detail sits under the list
             }
             ScrollRail(0f);
+            SettleText(_railList);
         }
 
         // Stacked, the list rides the detail's scroll; in two columns it scrolls by itself.
@@ -302,6 +313,7 @@ namespace Sapphire
             foreach (var v in sh.Variants) y = AddShapeBlock(y, w, sh, v);
             _content.sizeDelta = new Vector2(0f, -y + 6f);
             ClampScroll();
+            SettleText(_content);
         }
 
         private const float PreviewH = 130f, CapH = 16f, MetaH = 14f, BlockGap = 10f;
