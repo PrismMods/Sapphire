@@ -500,7 +500,7 @@ right sidebar works the same way; it just starts with no tabs on it.
 - **Artist permission status** — a colour-coded chip at the top of the Level tab shows the
   artist's approval status; click it to expand the full condition text. Hidden when no artist
   is set.
-- **Decoration browser** — list grouped by tag (collapsible folders) or a thumbnail grid. A
+- **Decoration browser** — a list or a thumbnail grid, both grouped by tag in collapsible folders. A
   multitrack's tiles and planets sit in one **Multitracks** folder, one group per track, with the
   tiles under inserted hits in their own group; the beat drops' marker and droppers sit in one
   **Beat drops** folder, and the stand-in tiles of hidden midspins in one **Hidden midspins**
@@ -662,15 +662,18 @@ Everything below writes ordinary game events, one undo per write.
   play, as if it was never there. A chord's midspin takes its ~0° pseudo tile with it (the tile
   before, when it turns under 5°), the way chord levels hide them: a clear just-this-tile
   ColorTrack on both, PositionTrack scale 0 on the 999 and the tile icons off (the level's Hide
-  state back on the next tile). The 999 sits on the tile before and the pseudo tile under the
+  state back on the next tile). A 999 beside a hold tile keeps its size and is hidden by the clear
+  colour alone: the hold bar takes its width from the tiles on either side. The 999 sits on the tile before and the pseudo tile under the
   next, so the track reads straight through. A plain midspin (no pseudo tile) sends the next tile
   back onto the one before it, so the two would stack with their own turns: both are hidden the
   same way and one stand-in tile (a floor decoration that fades in and out with the track) is drawn
   there from the first tile's entry to the last one's exit, across runs of hidden midspins. A Twirl
   on a hidden tile keeps its swirl: the stand-in shows it, and after a chord the next tile gets a
   stand-in carrying it (twirls that cancel show none). While editing, hidden midspins (and their
-  pseudo tiles) still show faintly in the track colour, with a dotted ring, so they can be seen
-  and picked; that tint is Sapphire's alone and never reaches play or the saved level.
+  pseudo tiles) still show, tinted in Sapphire's accent colour and drawn over the tiles around
+  them, so they can be seen and picked, midspins the level hides itself with its own clear
+  ColorTrack included (the dotted ring is only for tiles hidden with *Hide / show tile*); that
+  tint is Sapphire's alone and never reaches play or the saved level.
   *Show midspin(s)* takes back exactly what was added, and every hide or show redraws the
   stand-ins for the whole level.
 - **Multitrack** (tile menu · *Create multitrack here*, then *Edit multitrack*). A decorative

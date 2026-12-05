@@ -143,10 +143,15 @@ namespace Sapphire
                     for (int j = 1; j < n; j++)
                     {
                         int fl = h + j;
-                        var hide = new LevelEvent(fl, LevelEventType.Hide);
-                        hide["hideJudgment"] = hideJudge;
-                        hide["hideTileIcon"] = true;
-                        ed.events.Add(hide);
+                        if (j == 1)
+                        {
+                            // One Hide on the first piece holds for the rest (a Hide carries forward);
+                            // the next main tile shows the icons again.
+                            var hide = new LevelEvent(fl, LevelEventType.Hide);
+                            hide["hideJudgment"] = hideJudge;
+                            hide["hideTileIcon"] = true;
+                            ed.events.Add(hide);
+                        }
                         if (inHold)
                         {
                             bool mid = o.Facings[j] == MultitrackLayout.MidspinAngle;
@@ -159,10 +164,11 @@ namespace Sapphire
                                 int d = end ? MultitrackInsert.LastPieceDistance(dist, turns, o.Turns[j],
                                     MultitrackInsert.Turn(main[o.Tile].Tail, main[o.Tile].Facing, main[o.Tile].Ccw) >= 360) : 0;
                                 ed.events.Add(HoldEvent(fl, o.Turns[j], d, end && landing));
-                                if (end) { ed.events.Add(Hidden(fl)); pieces.Add(Shrunk(fl, true)); ed.events.Add(pieces[pieces.Count - 1]); continue; }
                             }
+                            // Clear only, never scale 0: a hold bar takes its width at each end from the
+                            // floors before and after its hold tile (scrHoldRenderer _StartWidth/_EndWidth).
                             ed.events.Add(Hidden(fl));
-                            pieces.Add(Shrunk(fl, true));
+                            pieces.Add(Sticky(fl));
                             ed.events.Add(pieces[pieces.Count - 1]);
                             continue;
                         }
@@ -525,13 +531,12 @@ namespace Sapphire
 
         internal static double[] V(Vector2 v) => new double[] { v.x, v.y };
 
-        private static LevelEvent Shrunk(int floor, bool sticky = false)
+        private static LevelEvent Shrunk(int floor)
         {
             var e = new LevelEvent(floor, LevelEventType.PositionTrack);
             e["scale"] = 0f;
             EditorQuickChart.Enable(e, "scale");
             e["justThisTile"] = true;
-            if (sticky) { e["stickToFloors"] = true; EditorQuickChart.Enable(e, "stickToFloors"); }
             return e;
         }
 

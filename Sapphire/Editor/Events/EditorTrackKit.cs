@@ -21,7 +21,7 @@ namespace Sapphire
         private static int _used;
         private static Sprite _dot;
         private static readonly HashSet<int> _hidden = new HashSet<int>();
-        private static readonly HashSet<int> _midHidden = new HashSet<int>();   // hidden 999s and their pseudo tiles
+        private static readonly HashSet<int> _midHidden = new HashSet<int>();   // every 999 and its pseudo tile; tinted while clear
         private static readonly Dictionary<scrFloor, Color> _faint = new Dictionary<scrFloor, Color>();   // tinted floor -> its own colour
         private static int _scanCd, _lastEventCount = -1;
 
@@ -127,12 +127,17 @@ namespace Sapphire
             {
                 _scanCd = 30; _lastEventCount = count;
                 _hidden.Clear(); _midHidden.Clear();
-                foreach (var e in ed.events)
+                foreach (var e in ed.events) if (IsHideEvent(e)) _hidden.Add(e.floor);
+                // Sapphire's hidden midspins and the level's own (chord charts clear them with their
+                // own ColorTrack) alike: every 999 and a chord's ~0° pseudo tile before it. Faint
+                // tints only those the editor draws clear.
+                var fl = ADOBase.lm.listFloors;
+                for (int k = 1; k < fl.Count; k++)
                 {
-                    if (IsHideEvent(e)) _hidden.Add(e.floor);
-                    else if (IsMidMarker(e)) { _midHidden.Add(e.floor); if (Str(e, "comment").Contains(" p=1")) _midHidden.Add(e.floor - 1); }
+                    if (fl[k] == null || !fl[k].midSpin) continue;
+                    _midHidden.Add(k);
+                    if (k >= 2 && fl[k - 1] != null && !fl[k - 1].midSpin && fl[k - 1].angleLength < PseudoMax) _midHidden.Add(k - 1);
                 }
-                _hidden.UnionWith(_midHidden);
             }
             var floors = ADOBase.lm.listFloors;
             Faint(ed, floors);
@@ -151,25 +156,54 @@ namespace Sapphire
             }
         }
 
-        /* Hidden midspins show faintly while editing: their floors' renderers only, never the level.
-           The clear ColorTrack is the game's colour; a floor still clear gets the track colour at low
-           alpha, every frame (the editor recolours floors on rebuild, select and deselect). Leaving
-           edit mode puts back the colours still ours; play also recolours every floor at its start
-           (scnGame.PrepVfx -> ffxChangeTrack.PrepFloor). */
+        /* Hidden midspins (Sapphire's or the level's own) show while editing in the UI accent colour (the track colour over a tile of
+           the same colour can't be told apart): their floors' renderers only, never the level.
+           The clear ColorTrack is the game's colour; a floor still clear gets the tint, every frame
+           (the editor recolours floors on rebuild, select and deselect), is drawn over every
+           floor (MakeLevel orders floor i (100 + count - i) * 5, earlier on top, so a split hold's
+           midspins sit under its head) and at full size (ApplyEventsToFloors gives a floor its
+           PositionTrack scale in the editor too, and hidden 999s carry scale 0). Leaving edit mode
+           puts back the colours still ours, the order and the scale; play also recolours every floor at its start (scnGame.PrepVfx ->
+           ffxChangeTrack.PrepFloor). */
+        // The 999 near solid; a chord's pseudo tile lighter, since it lies over the next tile. The
+        // alphas also tell our tint from the game's own colours (0 or 1).
+        private const float FaintA = 0.45f, MidA = 0.6f;   // see-through; the 999 a little stronger than its pseudo tile
+        private static bool OurTint(Color c) => Mathf.Abs(c.a - FaintA) < 0.005f || Mathf.Abs(c.a - MidA) < 0.005f;
+
+        private static int TopOrder(int count) => (100 + count) * 5 + 5;
+
+        // A lifted floor back to MakeLevel's order and the level's scale.
+        private static void Lower(scrFloor f, int count)
+        {
+            if (f == null || f.floorRenderer == null) return;
+            if (f.floorRenderer.sortingOrder >= TopOrder(count) - 4) f.SetSortingOrder((100 + count - f.seqID) * 5);
+            f.transform.localScale = f.startScale;
+        }
+
         private static void Faint(scnEditor ed, List<scrFloor> floors)
         {
-            Color tint = ed.levelData.trackColor; tint.a = 0.3f;
+            int top = TopOrder(floors.Count);
             var keep = new HashSet<scrFloor>();
             foreach (int s in _midHidden)
             {
                 if (s < 0 || s >= floors.Count || floors[s] == null || floors[s].floorRenderer == null) continue;
                 var f = floors[s];
                 keep.Add(f);
+                Color tint = UI.Theme.Accent; tint.a = f.midSpin ? MidA : FaintA;
                 Color c = f.floorRenderer.color;
-                if (c == tint) continue;
-                if (c.a > 0.01f) { _faint.Remove(f); continue; }   // the game shows it (selected, or recoloured)
-                _faint[f] = c;
-                f.floorRenderer.color = tint;
+                if (c != tint)
+                {
+                    bool ours = _faint.ContainsKey(f) && OurTint(c);   // an older accent colour
+                    if (!ours && c.a > 0.01f)   // the game shows it (selected, or recoloured)
+                    {
+                        if (_faint.Remove(f)) Lower(f, floors.Count);
+                        continue;
+                    }
+                    if (!ours) _faint[f] = c;
+                    f.floorRenderer.color = tint;
+                }
+                if (f.floorRenderer.sortingOrder != top) f.SetSortingOrder(top);   // again after a rebuild
+                if (f.transform.localScale.x < 0.99f) f.transform.localScale = new Vector3(1f, 1f, 0f);
             }
             if (_faint.Count > keep.Count) Unfaint(keep);
         }
@@ -185,7 +219,8 @@ namespace Sapphire
                 try
                 {
                     var r = kv.Key != null ? kv.Key.floorRenderer : null;
-                    if (r != null && r.color.a <= 0.31f && r.color.a >= 0.29f) r.color = kv.Value;
+                    if (r != null && OurTint(r.color)) r.color = kv.Value;
+                    Lower(kv.Key, ADOBase.lm.listFloors.Count);
                 }
                 catch { }
             }
@@ -195,7 +230,8 @@ namespace Sapphire
 
         /* "As if the midspin was never there", in play too: the TUF chord hide. A clear
            just-this-tile ColorTrack on the 999 and, when the tile before it is the chord's pseudo
-           tile (a near-zero turn), on that too; PositionTrack scale 0 on the 999; and the icons
+           tile (a near-zero turn), on that too; PositionTrack scale 0 on the 999 (not beside a hold
+           tile, see BarEnd); and the icons
            hidden from the first of them to the 999, the level's Hide state put back on the next
            tile (a Hide carries forward). A 999 exits back along its own entry, so it sits on the
            tile before the pseudo tile and the pseudo tile sits where the next one does: with both
@@ -254,10 +290,14 @@ namespace Sapphire
                 c["justThisTile"] = true;
                 ed.events.Add(c);
             }
-            var s = new ADOFAI.LevelEvent(m, ADOFAI.LevelEventType.PositionTrack);
-            EditorQuickChart.SetNum(s, "scale", 0); EditorQuickChart.Enable(s, "scale");
-            try { s["justThisTile"] = true; } catch { }
-            ed.events.Add(s);
+            if (BarEnd(floors, m)) sb.Append(" keep=1");
+            else
+            {
+                var s = new ADOFAI.LevelEvent(m, ADOFAI.LevelEventType.PositionTrack);
+                EditorQuickChart.SetNum(s, "scale", 0); EditorQuickChart.Enable(s, "scale");
+                try { s["justThisTile"] = true; } catch { }
+                ed.events.Add(s);
+            }
             var own = MultitrackMove.FirstHide(ed, first);
             if (own != null) { sb.Append(" own=").Append(own.GetBool("hideTileIcon") ? 1 : 0); own["hideTileIcon"] = true; }
             else ed.events.Add(MultitrackMove.HideEvent(first, MultitrackMove.Judge(wasFirst), true));
@@ -288,7 +328,7 @@ namespace Sapphire
                 if (e.eventType == ADOFAI.LevelEventType.ColorTrack && Str(e, "secondaryTrackColor") == MidMark && Str(e, "trackColor") == Clear) drop.Add(e);
                 else if (e.floor == m && e.eventType == ADOFAI.LevelEventType.PositionTrack && IsScaleZero(e)) scale = e;   // the last one: ours
             }
-            if (scale != null) drop.Add(scale);
+            if (scale != null && !c.Contains(" keep=1")) drop.Add(scale);
             var own = MultitrackMove.FirstHide(ed, first);
             if (c.Contains(" own=0")) { if (own != null) own["hideTileIcon"] = false; }
             else if (!c.Contains(" own=1") && own != null) drop.Add(own);
@@ -362,6 +402,7 @@ namespace Sapphire
                     c["trackGlowIntensity"] = 0f;
                     c["justThisTile"] = true;
                     ed.events.Add(c);
+                    if (BarEnd(floors, k)) continue;
                     var z = new ADOFAI.LevelEvent(k, ADOFAI.LevelEventType.PositionTrack);
                     EditorQuickChart.SetNum(z, "scale", 0); EditorQuickChart.Enable(z, "scale");
                     try { z["justThisTile"] = true; } catch { }
@@ -403,6 +444,15 @@ namespace Sapphire
             int n = 0;
             foreach (var e in ed.events) if (e != null && e.floor == floor && e.eventType == ADOFAI.LevelEventType.Twirl) n++;
             return n;
+        }
+
+        // A hold bar takes its width at each end from the floors before and after its hold tile
+        // (scrHoldRenderer _StartWidth/_EndWidth = their scale): those keep their scale, clear hides them.
+        private static bool BarEnd(List<scrFloor> f, int k)
+        {
+            for (int i = k - 1; i <= k + 1; i += 2)
+                if (i >= 0 && i < f.Count && f[i] != null && !f[i].midSpin && f[i].holdLength > -1) return true;
+            return false;
         }
 
         private static bool IsScaleZero(ADOFAI.LevelEvent e)
