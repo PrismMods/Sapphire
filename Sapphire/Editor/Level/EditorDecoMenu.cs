@@ -60,6 +60,7 @@ namespace Sapphire
             {
                 K.Show(false);
                 EndDrag();
+                EndMarquee();
                 if (!inEditor) _sig = 0;
                 // The inspector shows the same snapshot textures; free them once neither is up.
                 if (!_open && !EditorDecoInspector.IsOpen) DecoPreview.ReleaseAll();
@@ -69,8 +70,11 @@ namespace Sapphire
             {
                 // Esc cancels a drag or a folder rename (the field restores its name) before closing
                 if (_dragging) { EndDrag(); return; }
+                if (_marquee) { EndMarquee(); return; }
                 if (_renaming == 0 && _renameEnd != Time.frameCount && !FieldNav.Typing && K.DockSide == 0) { Close(); return; }
             }
+            // Before the rebuild: cells it replaces linger until frame end with stale row numbers.
+            TickMarquee(ed);
             bool dirty = _sig == 0 || !K.Built;
             if (--_scanCd <= 0) { _scanCd = 12; dirty = true; }
             if (dirty)
@@ -83,7 +87,7 @@ namespace Sapphire
             }
             // After any rebuild, so the folder lit under a drag is the one on screen.
             TickDrag(ed);
-            if (Input.GetMouseButtonDown(1) && !_dragging) OpenContext(ed);
+            if (Input.GetMouseButtonDown(1) && !_dragging && !_marquee) OpenContext(ed);
 
             K.Show(true);
             ClampIntoView();
@@ -162,6 +166,7 @@ namespace Sapphire
                 _sel.Clear(); _anchor = null; _selFolder = 0;
                 ApplySelection(ed, true);
             });
+            vpGo.AddComponent<DecoMarquee>();
 
             var cGo = new GameObject("Content", typeof(RectTransform));
             cGo.transform.SetParent(vpGo.transform, false);
@@ -1443,6 +1448,89 @@ namespace Sapphire
             _ghost = null;
         }
 
+        // ── rectangle select ────────────────────────────────────────────────
+        // A drag that starts on empty space selects every decoration it touches (folders and
+        // stacks are skipped, so nothing unseen gets picked up); Shift / Ctrl / Cmd adds to the
+        // selection held when it began. The start point is kept in content space so it holds
+        // while the view scrolls; the box lives on the viewport so a rebuild doesn't take it.
+        private static bool _marquee;
+        private static Vector2 _mqStart;
+        private static RectTransform _mqBox;
+        private static readonly HashSet<LevelEvent> _mqBase = new HashSet<LevelEvent>();
+        private static readonly HashSet<LevelEvent> _mqHit = new HashSet<LevelEvent>();
+        private static readonly List<DecoDragSource> _mqSrc = new List<DecoDragSource>();
+        private static readonly Vector3[] _corners = new Vector3[4];
+
+        internal static void BeginMarquee()
+        {
+            if (scnEditor.instance == null || _content == null || _viewport == null || _dragging) return;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_content, Input.mousePosition, null, out _mqStart)) return;
+            bool add = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
+                    || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                    || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand);
+            _mqBase.Clear();
+            if (add) _mqBase.UnionWith(_sel);
+            _selFolder = 0;
+            _marquee = true;
+            var go = new GameObject("Marquee", typeof(RectTransform));
+            go.transform.SetParent(_viewport, false);
+            go.transform.SetAsLastSibling();
+            _mqBox = (RectTransform)go.transform;
+            _mqBox.anchorMin = _mqBox.anchorMax = _viewport.pivot;
+            _mqBox.pivot = Vector2.zero;
+            var g = go.AddComponent<RoundedRectGraphic>();
+            g.Radius = 2f; g.color = Accent(0.18f); g.BorderWidth = 1f; g.BorderColor = Theme.Accent;
+            g.raycastTarget = false;
+        }
+
+        private static void TickMarquee(scnEditor ed)
+        {
+            if (!_marquee) return;
+            if (!Input.GetMouseButton(0) || _mqBox == null || _content == null) { EndMarquee(); return; }
+            // past the top or bottom edge the view scrolls, faster the further out
+            Vector2 vp;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, Input.mousePosition, null, out vp);
+            var vr = _viewport.rect;
+            float d = vp.y > vr.yMax ? vp.y - vr.yMax : vp.y < vr.yMin ? vp.y - vr.yMin : 0f;
+            if (d != 0f)
+            {
+                _scroll -= Mathf.Clamp(d, -60f, 60f) * 12f * Time.unscaledDeltaTime;
+                ClampScroll();
+            }
+            Vector2 cur;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(_content, Input.mousePosition, null, out cur);
+            var r = Rect.MinMaxRect(Mathf.Min(_mqStart.x, cur.x), Mathf.Min(_mqStart.y, cur.y),
+                                    Mathf.Max(_mqStart.x, cur.x), Mathf.Max(_mqStart.y, cur.y));
+            Vector2 a = _viewport.InverseTransformPoint(_content.TransformPoint(r.min));
+            Vector2 b = _viewport.InverseTransformPoint(_content.TransformPoint(r.max));
+            _mqBox.anchoredPosition = a;
+            _mqBox.sizeDelta = b - a;
+
+            _mqHit.Clear();
+            _mqHit.UnionWith(_mqBase);
+            _content.GetComponentsInChildren(_mqSrc);
+            foreach (var src in _mqSrc)
+            {
+                if (src.Row < 0 || src.Row >= _vis.Count || !(_vis[src.Row].Key is LevelEvent)) continue;
+                ((RectTransform)src.transform).GetWorldCorners(_corners);
+                Vector2 c0 = _content.InverseTransformPoint(_corners[0]), c2 = _content.InverseTransformPoint(_corners[2]);
+                if (r.Overlaps(Rect.MinMaxRect(c0.x, c0.y, c2.x, c2.y)))
+                    foreach (var e in _vis[src.Row].Members) _mqHit.Add(e);
+            }
+            if (_mqHit.SetEquals(_sel)) return;
+            _sel.Clear();
+            _sel.UnionWith(_mqHit);
+            _anchor = null;
+            ApplySelection(ed, true);
+        }
+
+        private static void EndMarquee()
+        {
+            _marquee = false;
+            if (_mqBox != null) UnityEngine.Object.Destroy(_mqBox.gameObject);
+            _mqBox = null;
+        }
+
         // ── scroll / resize / clamp ─────────────────────────────────────────
 
         private static void TickScroll()
@@ -1514,6 +1602,20 @@ namespace Sapphire
         }
 
         public void OnDrag(PointerEventData e) { }   // a drag only starts on an IDragHandler
+    }
+
+    // On the browser's viewport: a drag over empty space (or a label with no drag of its own)
+    // draws a selection rectangle.
+    internal class DecoMarquee : MonoBehaviour, IBeginDragHandler, IDragHandler
+    {
+        public void OnBeginDrag(PointerEventData e)
+        {
+            if (e.button != PointerEventData.InputButton.Left) return;
+            e.eligibleForClick = false;   // else the release clicks the viewport and deselects all
+            EditorDecoMenu.BeginMarquee();
+        }
+
+        public void OnDrag(PointerEventData e) { }
     }
 
     // Where a drag can land: user folder Folder (0 = top level). G lights up while a drag is over it.

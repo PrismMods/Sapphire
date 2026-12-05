@@ -625,6 +625,9 @@ right sidebar works the same way; it just starts with no tabs on it.
   Selecting works like Finder, in the list and the icon view alike: click a folder's arrow to open
   or close it, click a row to select it (a folder row selects everything in it), Shift+click to
   select a range, Cmd/Ctrl+click to add or remove a row, and click empty space to deselect.
+  Dragging from empty space draws a selection rectangle that picks every decoration it touches
+  (folders are left out, so nothing unseen is picked up); hold Shift or Cmd/Ctrl to add to the
+  selection, and drag past the top or bottom edge to scroll.
   Double-clicking a folder opens or closes it. The selection is the game's own, so
   decorations picked in the scene show here too, and `Duplicate`, `Delete` and bulk edit act on
   all of it.
