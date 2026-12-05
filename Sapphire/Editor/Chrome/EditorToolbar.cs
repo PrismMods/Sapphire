@@ -289,7 +289,7 @@ namespace Sapphire
 
             if (active)
             {
-                if (!_faActive) _faClicked = false;                 // rising edge
+                if (!_faActive) { _faClicked = false; EditorKeyHints.Used("Alt"); }   // rising edge
                 if (Input.GetMouseButtonDown(0)) _faClicked = true; // committed a placement
             }
             else if (_faActive && !_faClicked)                      // exited without committing
@@ -435,26 +435,37 @@ namespace Sapphire
 
             if (sap)
             {
-                Place(0, "ToolCircle", Loc.T("Circular path"), "tool_circle", OpenDialog);
+                Keyed(Place(0, "ToolCircle", Loc.T("Circular path"), "tool_circle", OpenDialog), () => Digit("1"));
                 _freeAngleCellBg = Place(0, "ToolFreeAngle", Loc.T("Free angle"), "tool_angle", ToggleFreeAngle);
+                Keyed(_freeAngleCellBg, () => { var d = Digit("2"); return (d != null ? d + "  ·  " : "") + Loc.T("Hold Alt"); });
                 _pseudoCellBg = Place(0, "ToolPseudo", Loc.T("Pseudo"), "tool_pseudo", TogglePseudo);
+                Keyed(_pseudoCellBg, () => Digit("3"));
                 _zipCellBg = Place(0, "ToolZip", Loc.T("Zip"), "tool_zip", ToggleZip);
+                Keyed(_zipCellBg, () => Digit("4"));
                 _shapeLibCellBg = Place(0, "ToolShapeLib", Loc.T("Shape library"), "tool_shape", EditorShapeLibrary.Toggle);
             }
             if (mods)
             {
                 _magicCellBg = Place(0, "ToolMagic", Loc.T("Magic shape (multiply / create / rotate)"), "tool_magic", EditorMagicShape.Toggle);
+                Keyed(_magicCellBg, () => Digit("5"));
                 _trackCellBg = Place(1, "ToolTrack", Loc.T("Track tools (fades / explode / copies / generate)"), "tool_track", EditorTrackTools.Toggle);
+                Keyed(_trackCellBg, () => Digit("6"));
                 _decoCellBg = Place(1, "ToolDeco", Loc.T("Deco tools (flipbook / video / 3D / lyrics)"), "tool_deco", EditorDecoTools.Toggle);
+                Keyed(_decoCellBg, () => Digit("7"));
             }
             if (sap)
             {
                 _inspCellBg = Place(2, "ToolInspector", Loc.T("Inspector (copy tile events)"), "tool_dropper", ToggleInspector);
+                Keyed(_inspCellBg, () => Digit("8"));
                 _cameraCellBg = Place(3, "ToolCamera", Loc.T("Camera path"), "tool_camera", ToggleCameraPath);
-                Place(3, "ToolVfx", Loc.T("VFX preview (ESC exits)"), "tool_vfx", EditorVfxPreview.Toggle);
+                Keyed(_cameraCellBg, () => Digit("9"));
+                Keyed(Place(3, "ToolVfx", Loc.T("VFX preview (ESC exits)"), "tool_vfx", EditorVfxPreview.Toggle), () => Digit("0"));
                 _hzCellBg = Place(4, "ToolHz", Loc.T("Hz tool"), "tool_hz", EditorHzTool.Toggle);
-                _quickChartCellBg = Place(4, "ToolQuickChart",
-                    Loc.T("Quickchart Mode"), "tool_quick", ToggleQuickChart);
+                Keyed(_hzCellBg, () => Keybinds.Label(Bind.HzTool));
+                // Its many keys get a hover card (they used to fill the key-hint card); the line
+                // under the bar would be one name only.
+                _quickChartCellBg = Place(4, "ToolQuickChart", null, "tool_quick", ToggleQuickChart);
+                UI.HoverTip.Attach(_quickChartCellBg.gameObject, EditorKeyHints.QuickChartTip);
             }
             r.sizeDelta = new Vector2(cx + pad, cell + pad * 2f);
             SyncInspectorHighlight();
@@ -515,6 +526,7 @@ namespace Sapphire
             r.sizeDelta = new Vector2(320f, 16f);
             _tipText = UIBuilder.Tmp(_tipGo, "", 11.5f, TextAnchor.MiddleCenter, Theme.TextMuted);
             _tipText.raycastTarget = false;
+            _tipText.enableWordWrapping = false;   // name + key on one line, never cut
             _tipGo.SetActive(false);
         }
 
@@ -633,6 +645,20 @@ namespace Sapphire
         }
 
         private static readonly Color IconCol = new Color(0.82f, 0.82f, 0.86f, 1f);
+
+        // A cell's shortcut, shown after its name in the hover line (read on hover: rebinds).
+        private static void Keyed(RoundedRectGraphic cell, Func<string> key)
+        {
+            var h = cell != null ? cell.GetComponent<CellHover>() : null;
+            if (h != null) h.Key = key;
+        }
+
+        // Digit tool keys only while the setting leaves them on (TickToolHotkeys' own gate).
+        private static string Digit(string d)
+        {
+            var st = MainClass.Settings;
+            return st != null && st.RemoveToolbarShortcuts ? null : d;
+        }
 
         private static void ToggleCameraPath()
         {
@@ -3431,11 +3457,17 @@ namespace Sapphire
             public RoundedRectGraphic Bg;
             public Color Base = new Color(1f, 1f, 1f, 0.05f);
             public string Tip;
+            public Func<string> Key;
             public void OnPointerEnter(PointerEventData e)
             {
                 if (Bg != null) Bg.color = new Color(
                     UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.22f);
-                if (!string.IsNullOrEmpty(Tip)) ShowToolTip(Tip);
+                if (string.IsNullOrEmpty(Tip)) return;
+                string key = null;
+                try { key = Key?.Invoke(); } catch { }
+                // Name bright, key in the line's muted gray.
+                ShowToolTip(string.IsNullOrEmpty(key) ? Tip
+                    : "<color=#" + ColorUtility.ToHtmlStringRGB(UI.Theme.Text) + ">" + Tip + "</color>   " + key);
             }
             public void OnPointerExit(PointerEventData e)
             {

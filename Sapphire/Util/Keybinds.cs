@@ -128,7 +128,9 @@ namespace Sapphire
             if (PrismBridge.Available && PrismBridge.InputHeldElsewhere()) return false;
             // Unity drops some letters under Option on macOS; PrismBridge.KeyDown reads them there.
             bool down = _alt[i] ? PrismBridge.KeyDown(k) : Input.GetKeyDown(k);
-            return down && ShiftHeld == _shift[i] && AltHeld == _alt[i];
+            if (!down || ShiftHeld != _shift[i] || AltHeld != _alt[i]) return false;
+            EditorKeyHints.Used(b);
+            return true;
         }
 
         internal static KeyCode Key(Bind b) { Ensure(); return _key[(int)b]; }

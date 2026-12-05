@@ -894,8 +894,9 @@ namespace Sapphire
                 new KeyValuePair<Button, string>(ed.buttonHelp,       "Help"),
             };
 
-            const float rowH = 32f, padY = 8f, width = 280f;
-            float y = -padY;
+            // Sized to the widest row: a label is never cut, so the menu grows instead.
+            const float rowH = 32f, padY = 8f, minW = 220f, gap = 28f;
+            float y = -padY, width = minW;
             foreach (var e in entries)
             {
                 if (e.Key == null) continue;
@@ -928,9 +929,33 @@ namespace Sapphire
                 t.color = new Color(0.93f, 0.93f, 0.94f, 1f);
                 t.alignment = TextAlignmentOptions.Left;
                 t.enableWordWrapping = false;
-                t.overflowMode = TextOverflowModes.Ellipsis;
+                t.overflowMode = TextOverflowModes.Overflow;
                 t.raycastTarget = false;
-                t.text = GameLabel(btn, e.Value);
+                SplitShortcut(GameLabel(btn, e.Value), out var label, out var combo);
+                t.text = label;
+                float rowW = 12f + t.GetPreferredValues(label).x + 12f + 12f;
+
+                // The game's own shortcut suffix is near-black (for its light menu): a gray
+                // column of key symbols here instead.
+                if (combo != null)
+                {
+                    var kGo = new GameObject("Keys", typeof(RectTransform));
+                    kGo.transform.SetParent(rowGo.transform, false);
+                    var kr = (RectTransform)kGo.transform;
+                    kr.anchorMin = Vector2.zero; kr.anchorMax = Vector2.one;
+                    kr.offsetMin = new Vector2(12f, 0f); kr.offsetMax = new Vector2(-12f, 0f);
+                    var k = kGo.AddComponent<TextMeshProUGUI>();
+                    k.font = UI.Theme.TmpFont;
+                    k.fontSize = 14;
+                    k.color = new Color(0.56f, 0.56f, 0.6f, 1f);
+                    k.alignment = TextAlignmentOptions.Right;
+                    k.enableWordWrapping = false;
+                    k.overflowMode = TextOverflowModes.Overflow;
+                    k.raycastTarget = false;
+                    k.text = combo;
+                    rowW += gap + k.GetPreferredValues(combo).x;
+                }
+                width = Mathf.Max(width, rowW);
 
                 UI.ClickHandler.Attach(rowGo, () =>
                 {
@@ -941,6 +966,43 @@ namespace Sapphire
                 y -= rowH;
             }
             panel.sizeDelta = new Vector2(width, -y + padY * 2f);
+        }
+
+        /* The game appends "<color=#00000077> (cmd-n)</color>" (scnEditor.Start) or
+           " <color=#00000077>(cmd-shift-o)</color>" (UpdateOpenRecentLabel) to a file button's
+           label. Split it off and spell the combo in key symbols: ⌘⇧O. */
+        private static readonly System.Text.RegularExpressions.Regex ShortcutTail =
+            new System.Text.RegularExpressions.Regex(@"\s*<color=#[0-9A-Fa-f]{6,8}>\s*\((.+?)\)</color>\s*$");
+
+        private static void SplitShortcut(string raw, out string label, out string combo)
+        {
+            label = raw; combo = null;
+            if (string.IsNullOrEmpty(raw)) return;
+            var m = ShortcutTail.Match(raw);
+            if (!m.Success) return;
+            label = raw.Substring(0, m.Index);
+            combo = KeySymbols(m.Groups[1].Value);
+        }
+
+        private static string KeySymbols(string combo)
+        {
+            bool cmd = false, ctrl = false, shift = false, opt = false, alt = false;
+            string key = combo;
+            while (true)
+            {
+                if (key.StartsWith("cmd-")) cmd = true;
+                else if (key.StartsWith("ctrl-")) ctrl = true;
+                else if (key.StartsWith("shift-")) shift = true;
+                else if (key.StartsWith("opt-")) opt = true;
+                else if (key.StartsWith("alt-")) alt = true;
+                else break;
+                key = key.Substring(key.IndexOf('-') + 1);
+            }
+            if (key.Length == 1) key = key.ToUpperInvariant();
+            // Command (or Ctrl) first, then Shift, then Option/Alt (user's order). Windows keeps
+            // Ctrl+/Alt+ as words, with ⇧ for Shift.
+            return (cmd ? "⌘" : "") + (ctrl ? "Ctrl+" : "") + (shift ? "⇧" : "") + (opt ? "⌥" : "")
+                   + (alt ? "Alt+" : "") + key;
         }
 
         // The game's own (localized) label for a file button, falling back to English.
@@ -1045,26 +1107,14 @@ namespace Sapphire
             chev.raycastTarget = false;
             chev.text = "›";
 
-            /* Settings + leave chips beside the file chip. Children of the chip anchored
+            /* Leave (first, beside the filename), settings, game settings, help. Children of the chip anchored
                to its RIGHT edge, so they follow filename width changes and hide with it.
                Settings drives the public ShowPreferences() (the game wires
                buttonPreferences to it, but the button reference can be flaky — the menu
                row used to vanish); leave proxies the game's exit button. */
-            var settingsGo = MakeSideChip("SettingsChip", 6f);
-            for (int i = 0; i < 3; i++) // no ⚙ in the user fonts — procedural slider bars
-            {
-                var barGo = new GameObject("Bar", typeof(RectTransform));
-                barGo.transform.SetParent(settingsGo.transform, false);
-                var br = (RectTransform)barGo.transform;
-                br.anchorMin = br.anchorMax = new Vector2(0.5f, 0.5f);
-                br.pivot = new Vector2(0.5f, 0.5f);
-                br.anchoredPosition = new Vector2(i == 1 ? 2f : -1f, 5f - i * 5f);
-                br.sizeDelta = new Vector2(i == 1 ? 10f : 14f, 2.5f);
-                var bar = barGo.AddComponent<RoundedRectGraphic>();
-                bar.Radius = 1.25f;
-                bar.color = new Color(0.8f, 0.8f, 0.84f, 1f);
-                bar.raycastTarget = false;
-            }
+            var settingsGo = MakeSideChip("SettingsChip", 42f);
+            var iconCol = new Color(0.8f, 0.8f, 0.84f, 1f);
+            UI.PanelKit.Icon(settingsGo, "editor_settings", iconCol, 20f);
             UI.ClickHandler.Attach(settingsGo, () =>
             {
                 CloseMenu();
@@ -1079,38 +1129,8 @@ namespace Sapphire
             });
 
             // Game settings (the shared SettingsMenu the pause menu drives; public Show()).
-            var gameSetGo = MakeSideChip("GameSettingsChip", 42f);
-            // Procedural gear (no ⚙ in the user fonts): a ring with 8 rim teeth.
-            var iconCol = new Color(0.8f, 0.8f, 0.84f, 1f);
-            for (int i = 0; i < 8; i++)
-            {
-                float a = i * 45f * Mathf.Deg2Rad;
-                var toothGo = new GameObject("Tooth", typeof(RectTransform));
-                toothGo.transform.SetParent(gameSetGo.transform, false);
-                var tr = (RectTransform)toothGo.transform;
-                tr.anchorMin = tr.anchorMax = new Vector2(0.5f, 0.5f);
-                tr.pivot = new Vector2(0.5f, 0.5f);
-                tr.anchoredPosition = new Vector2(Mathf.Sin(a) * 6.5f, Mathf.Cos(a) * 6.5f);
-                tr.sizeDelta = new Vector2(3f, 4.5f);
-                tr.localRotation = Quaternion.Euler(0f, 0f, -i * 45f);
-                var tooth = toothGo.AddComponent<RoundedRectGraphic>();
-                tooth.Radius = 1.2f;
-                tooth.color = iconCol;
-                tooth.raycastTarget = false;
-            }
-            var ringGo = new GameObject("Ring", typeof(RectTransform));
-            ringGo.transform.SetParent(gameSetGo.transform, false);
-            var rr = (RectTransform)ringGo.transform;
-            rr.anchorMin = rr.anchorMax = new Vector2(0.5f, 0.5f);
-            rr.pivot = new Vector2(0.5f, 0.5f);
-            rr.anchoredPosition = Vector2.zero;
-            rr.sizeDelta = new Vector2(11f, 11f);
-            var ring = ringGo.AddComponent<RoundedRectGraphic>();
-            ring.Radius = 5.5f;
-            ring.color = new Color(0f, 0f, 0f, 0f);
-            ring.BorderWidth = 2.4f;
-            ring.BorderColor = iconCol;
-            ring.raycastTarget = false;
+            var gameSetGo = MakeSideChip("GameSettingsChip", 78f);
+            UI.PanelKit.Icon(gameSetGo, "game_settings", iconCol, 20f);
             UI.ClickHandler.Attach(gameSetGo, () =>
             {
                 CloseMenu();
@@ -1136,7 +1156,7 @@ namespace Sapphire
             hGlyph.text = "?";
             UI.ClickHandler.Attach(helpGo, () => { CloseMenu(); EditorHelp.Toggle(); });
 
-            var leaveGo = MakeSideChip("LeaveChip", 78f);
+            var leaveGo = MakeSideChip("LeaveChip", 6f);
             var xGo = new GameObject("Glyph", typeof(RectTransform));
             xGo.transform.SetParent(leaveGo.transform, false);
             var xr = (RectTransform)xGo.transform;

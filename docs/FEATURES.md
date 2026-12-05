@@ -791,8 +791,14 @@ release asset, and archive entries that would escape the mods folder are rejecte
   selections and a click wipes redo. With this on, Ctrl+Z goes straight to the last edit and selecting
   keeps redo; undoing an edit still restores the selection it was made with.
 - **On-screen key hints** — a card in the bottom-right lists the keys live in the current
-  context. It rides above the event timeline, sizes itself to its content, collapses to a
-  header, and can be turned off (`Ctrl+E` → Features).
+  context that have no button of their own. Keys that belong to a button sit on the button:
+  hovering a toolbar tool shows its key after its name (`1`–`0`, `Shift+F` for the Hz tool),
+  and hovering the Quickchart button lists every quick-chart key. The card rides above the
+  event timeline and sizes itself to its content. A key leaves the card once you have used it
+  three times in a session, so the card shrinks to what you haven't picked up yet; `Ctrl+E`
+  stays and opens the full list. **Show learned key hints again**
+  (`Ctrl+E` → Keybinds) brings every row back, and the card can be turned off
+  (`Ctrl+E` → Features).
 
 ---
 

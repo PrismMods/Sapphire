@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -7,7 +8,7 @@ namespace Sapphire.UI
     internal enum ResizeEdge { Top, Left, Right, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
 
     internal class ResizeHandle : MonoBehaviour, IPointerDownHandler, IDragHandler,
-        IBeginDragHandler, IEndDragHandler
+        IBeginDragHandler, IEndDragHandler, IPointerEnterHandler, IPointerExitHandler
     {
         /* A live resize drag freezes imperative rebuilds. The tool palettes rebuild by
            destroying and recreating their panel GameObject, which takes the handle being
@@ -26,7 +27,6 @@ namespace Sapphire.UI
         public float MinH = MinHeight;
 
         // Hit zones are larger than visual cues so users can grab edges without precise aim.
-        // No cursor change on hover (would need bundled cursor textures); thresholds compensate.
         // BR is the visible grip corner, so it's larger; the other corners stay subtle.
         private const float CornerSize = 12f;
         private const float CornerSizeBr = 22f;
@@ -50,9 +50,54 @@ namespace Sapphire.UI
         }
 
         public void OnBeginDrag(PointerEventData e) { _active = this; }
-        public void OnEndDrag(PointerEventData e) { if (_active == this) _active = null; }
-        // Panel torn down (module disposed, tab switched) with the button still held.
-        private void OnDisable() { if (_active == this) _active = null; }
+        public void OnEndDrag(PointerEventData e) { if (_active == this) { _active = null; Release(); } }
+        // Panel torn down (module disposed, tab switched, window closed) mid-drag or mid-hover.
+        private void OnDisable()
+        {
+            if (_active == this) _active = null;
+            if (_hover == this) _hover = null;
+            Release();
+        }
+
+        /* Resize cursor: the dragged handle's, else the hovered one's, so it holds for the whole
+           drag after the pointer slips off the edge. The swap is global, so whoever drops it puts
+           the arrow back. Re-applied every frame: the engine resets an OS cursor on pointer move. */
+        private static ResizeHandle _hover;
+        private static bool _cursorSet, _noCursor;
+        private static ResizeHandle Shown => _active != null ? _active : _hover;
+
+        public void OnPointerEnter(PointerEventData e) { _hover = this; SetCursor(Shown.CursorKind); }
+        public void OnPointerExit(PointerEventData e) { if (_hover == this) { _hover = null; Release(); } }
+        private void Update() { if (Shown == this) SetCursor(CursorKind); }
+
+        private static void Release() { if (_cursorSet && Shown == null) SetCursor(0); }
+
+        // Facet's Cursors.Kind by number (append-only): 1 horizontal, 2 NW-SE, 5 vertical, 6 NE-SW.
+        // An older Facet without 5/6 falls back to the arrow.
+        private int CursorKind
+        {
+            get
+            {
+                switch (Edge)
+                {
+                    case ResizeEdge.Left: case ResizeEdge.Right: return 1;
+                    case ResizeEdge.Top: case ResizeEdge.Bottom: return 5;
+                    case ResizeEdge.TopRight: case ResizeEdge.BottomLeft: return 6;
+                    default: return 2;
+                }
+            }
+        }
+
+        private static void SetCursor(int kind)
+        {
+            if (_noCursor) return;
+            try { ApplyCursor(kind); _cursorSet = kind != 0; } catch { _noCursor = true; }
+        }
+
+        // Only one PrismLib.UI loads per session, maybe an older one: touch it behind NoInlining + try.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ApplyCursor(int kind) =>
+            PrismLib.UI.Toolkit.Cursors.Apply((PrismLib.UI.Toolkit.Cursors.Kind)kind);
 
         public void OnDrag(PointerEventData e)
         {

@@ -59,10 +59,10 @@ namespace Sapphire.UI.Pages
                which has no chip of its own, stays. */
             UIBuilder.Collapsible(content, Loc.T("Autoplay in edit mode"), s.EditorModeAutoplay,
                 v => { s.EditorModeAutoplay = v; notify?.Invoke(); },
-                b => UIBuilder.Label(b, Loc.T("Turns autoplay on when you start a play-test from edit mode. Off means you play it yourself.")));
+                info: Loc.T("Turns autoplay on when you start a play-test from edit mode. Off means you play it yourself."));
             UIBuilder.Collapsible(content, Loc.T("No-fail in play mode"), s.PlayModeNoFail,
                 v => { s.PlayModeNoFail = v; notify?.Invoke(); },
-                b => UIBuilder.Label(b, Loc.T("Off lets failure apply for real. Useful when you want to feel your misses as you check.")));
+                info: Loc.T("Off lets failure apply for real. Useful when you want to feel your misses as you check."));
             UIBuilder.NavRow(content, Loc.T("Autoplay pause"), !Persistence.disableLevelEditorPause,
                 v => SetGamePref(() => Persistence.disableLevelEditorPause = !v),
                 () => stack.Push(Loc.T("Autoplay"), AutoplayPage),

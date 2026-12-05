@@ -67,7 +67,9 @@ namespace Sapphire
             if (--_cooldown <= 0)
             {
                 _cooldown = 10;
-                SyncContent(panel);
+                bool unsaved = false;
+                try { unsaved = panel.gameObject == ed.unsavedChangesPopupContainer; } catch { }
+                SyncContent(panel, unsaved);
             }
         }
 
@@ -109,11 +111,34 @@ namespace Sapphire
 
         // ── content mirror ──────────────────────────────────────────────────
 
-        private static void SyncContent(Transform panel)
+        /* The game localizes the unsaved-changes popup once, when the editor scene loads, so a
+           language switch (the game's, or Sapphire's own) never reached it: that one popup's words
+           are Sapphire's, by Loc, as long as its three buttons read as cancel / don't save / save. */
+        private static bool _ownWords;
+
+        private static string OwnLabel(Button b, string gameLabel)
+        {
+            if (!_ownWords) return gameLabel;
+            switch (Classify(b))
+            {
+                case BtnKind.Positive: return Loc.T("Save");
+                case BtnKind.Danger: return Loc.T("Don't save");
+                default: return Loc.T("Cancel");
+            }
+        }
+
+        private static void SyncContent(Transform panel, bool unsaved)
         {
             _btns.Clear();
             foreach (var b in panel.GetComponentsInChildren<Button>(false))
                 if (b != null && b.gameObject.activeInHierarchy) _btns.Add(b);
+            _ownWords = false;
+            if (unsaved && _btns.Count == 3)
+            {
+                int kinds = 0;
+                foreach (var b in _btns) kinds |= 1 << (int)Classify(b);
+                _ownWords = kinds == 7;
+            }
 
             _msg.Length = 0;
             foreach (var t in panel.GetComponentsInChildren<TMP_Text>(false))
@@ -123,14 +148,14 @@ namespace Sapphire
                 if (_msg.Length > 0) _msg.Append('\n');
                 _msg.Append(t.text.Trim());
             }
-            string message = _msg.ToString();
+            string message = _ownWords ? Loc.T("You have unsaved changes.\nWhat would you like to do?") : _msg.ToString();
             if (_btns.Count == 0 || message.Length == 0) { HideBox(); return; }
 
             int sig = panel.GetInstanceID() * 397 ^ message.GetHashCode();
             for (int i = 0; i < _btns.Count; i++)
             {
                 sig = sig * 31 + _btns[i].GetInstanceID();
-                sig = sig * 31 + GameLabel(_btns[i]).GetHashCode();
+                sig = sig * 31 + OwnLabel(_btns[i], GameLabel(_btns[i])).GetHashCode();
             }
             if (sig != _sig || _cardGo == null)
             {
@@ -186,7 +211,7 @@ namespace Sapphire
             for (int i = _btns.Count - 1; i >= 0; i--)
             {
                 var gameBtn = _btns[i];
-                string label = GameLabel(gameBtn);
+                string label = OwnLabel(gameBtn, GameLabel(gameBtn));
                 var kind = Classify(gameBtn);
                 float w = MakeButton(label, kind, new Vector2(x, btnY), gameBtn);
                 x -= w + BtnGap;

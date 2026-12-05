@@ -47,6 +47,7 @@ REQUIRED = {
     '⚙': 0x2699, '♪': 0x266A, '☰': 0x2630,                       # settings, hz, menus
     '✓': 0x2713, '✕': 0x2715, '❚': 0x275A,                       # confirm, cancel, bars
     '⇥': 0x21E5, '⎵': 0x23B5, '␣': 0x2423, '⏎': 0x23CE, '↵': 0x21B5, '⇧': 0x21E7,  # keycaps
+    '⌘': 0x2318, '⌥': 0x2325,                                    # file menu shortcuts
 }
 
 

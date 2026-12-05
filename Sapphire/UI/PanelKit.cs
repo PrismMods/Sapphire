@@ -228,7 +228,7 @@ namespace Sapphire.UI
         internal class DockTab
         {
             internal PanelKit Kit;
-            internal string Label;
+            internal string Label;   // Loc key, translated at draw
             internal System.Func<bool> Available;   // the owning feature is enabled
             internal System.Func<bool> IsOpen;
             internal System.Action<bool> SetOpen;
@@ -750,7 +750,8 @@ namespace Sapphire.UI
                 }
 
                 var lbl = labels[i];
-                if (lbl.text != list[i].Label) lbl.text = list[i].Label;
+                string word = Loc.T(list[i].Label);   // per frame: follows a language switch
+                if (lbl.text != word) lbl.text = word;
                 var lc = on || hover ? Theme.Text : new Color(Theme.Text.r, Theme.Text.g, Theme.Text.b, 0.72f);
                 if (lbl.color != lc) lbl.color = lc;
                 var fs = on ? FontStyles.Bold : FontStyles.Normal;
@@ -1198,6 +1199,9 @@ namespace Sapphire.UI
                 // A panel built on the frame it is first shown has no transition to detect, so
                 // seed it closed and let the first Show play it open.
                 _anim = 0f; _animWant = false; _animCg = null;
+                // Dispose (language switch, leaving the editor) drops the panel from its side's
+                // list but keeps DockSide; nothing else re-docks it, so it came back floating.
+                if (DockSide != 0) { var sl = SideList(DockSide); if (!sl.Contains(this)) sl.Add(this); ReRankFocus(); }
             }
             else
             {

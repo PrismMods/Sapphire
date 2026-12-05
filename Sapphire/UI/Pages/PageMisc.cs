@@ -23,10 +23,10 @@ namespace Sapphire.UI.Pages
                 v => { s.InvertScroll = v; notify?.Invoke(); }, null);
             UIBuilder.Collapsible(content, Loc.T("Exclude tile selection from undo history"), s.UndoSkipSelection,
                 v => { s.UndoSkipSelection = v; notify?.Invoke(); },
-                body => UIBuilder.Label(body, Loc.T("Selecting tiles no longer adds undo steps: Ctrl+Z goes straight back to the last edit, and selecting does not clear redo. Undoing an edit still brings back the selection it was made with.")));
+                info: Loc.T("Selecting tiles no longer adds undo steps: Ctrl+Z goes straight back to the last edit, and selecting does not clear redo. Undoing an edit still brings back the selection it was made with."));
             UIBuilder.Collapsible(content, Loc.T("Keep panel layout after restart"), s.PersistPanelLayout,
                 v => { s.PersistPanelLayout = v; PanelLayout.OnOptionChanged(); notify?.Invoke(); },
-                body => UIBuilder.Label(body, Loc.T("Which panels are open, and where, is kept for the rest of the session. With this on it is restored after the game restarts too; with it off it resets on each launch.")));
+                info: Loc.T("Which panels are open, and where, is kept for the rest of the session. With this on it is restored after the game restarts too; with it off it resets on each launch."));
 
             UIBuilder.Spacer(content);
             UIBuilder.SectionHeader(content, Loc.T("Appearance"));
@@ -36,13 +36,10 @@ namespace Sapphire.UI.Pages
                 v => { UICore.ApplyScale(v); notify?.Invoke(); }, "0.00", 0.05f);
             UIBuilder.Collapsible(content, Loc.T("Panel animations"), s.UiAnimations,
                 v => { s.UiAnimations = v; notify?.Invoke(); },
-                body =>
-                {
-                    UIBuilder.Label(body, Loc.T("Panels fade briefly and grow slightly as they open and close. Off makes them appear and disappear instantly."));
-                    // Instant at the left, slow at the right. Applies live — the next open reads it.
-                    UIBuilder.Slider(body, Loc.T("Animation duration (s)"), s.UiAnimSeconds, 0f, UiAnim.MaxSec,
-                        v => { s.UiAnimSeconds = v; notify?.Invoke(); }, "0.00", 0.01f);
-                });
+                // Instant at the left, slow at the right. Applies live — the next open reads it.
+                body => UIBuilder.Slider(body, Loc.T("Animation duration (s)"), s.UiAnimSeconds, 0f, UiAnim.MaxSec,
+                    v => { s.UiAnimSeconds = v; notify?.Invoke(); }, "0.00", 0.01f),
+                Loc.T("Panels fade briefly and grow slightly as they open and close. Off makes them appear and disappear instantly."));
             UIBuilder.AccentSwatches(content, Loc.T("Accent colour"), Theme.AccentPresets,
                 new Color(s.UiAccentR, s.UiAccentG, s.UiAccentB),
                 c => { UICore.ApplyAccent(c); notify?.Invoke(); });
@@ -51,7 +48,7 @@ namespace Sapphire.UI.Pages
             UIBuilder.SectionHeader(content, Loc.T("Developer"));
             UIBuilder.Collapsible(content, Loc.T("Debug mode"), s.DebugMode,
                 v => { s.DebugMode = v; notify?.Invoke(); },
-                body => UIBuilder.Label(body, Loc.T("Shows [dbg] lines in the log viewer. Only needed when reporting a problem.")));
+                info: Loc.T("Shows [dbg] lines in the log viewer. Only needed when reporting a problem."));
         }
 
         private static void LanguagePage(Transform body)

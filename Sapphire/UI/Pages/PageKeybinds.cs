@@ -46,7 +46,7 @@ namespace Sapphire.UI.Pages
             UIBuilder.SectionHeader(content, Loc.T("Toolbar"));
             UIBuilder.Collapsible(content, Loc.T("Remove toolbar shortcuts"), s.RemoveToolbarShortcuts,
                 v => { s.RemoveToolbarShortcuts = v; notify?.Invoke(); UICore.RebuildBody(); },
-                body => UIBuilder.Label(body, Loc.T("With nothing selected, digits 1-0 no longer switch the active toolbar tool, so a stray keypress mid-chart cannot swap tools under you. With a tile selected they still pick dock events.")));
+                info: Loc.T("With nothing selected, digits 1-0 no longer switch the active toolbar tool, so a stray keypress mid-chart cannot swap tools under you. With a tile selected they still pick dock events."));
 
             UIBuilder.SectionHeader(content, Loc.T("Fixed keys"));
             FixedRow(content, "Ctrl+E", Loc.T("Sapphire settings"));
@@ -67,6 +67,7 @@ namespace Sapphire.UI.Pages
                 notify?.Invoke();
                 foreach (var r in refresh) r();
             });
+            UIBuilder.Button(content, Loc.T("Show learned key hints again"), EditorKeyHints.ResetLearned);
         }
 
         private static Action BindRow(Transform body, Keybinds.Def d, KeyListener listener, List<Action> refreshAll)

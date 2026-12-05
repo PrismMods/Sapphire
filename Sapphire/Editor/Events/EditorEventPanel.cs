@@ -801,6 +801,7 @@ namespace Sapphire
             var last = rowEvents[rowEvents.Count - 1];
             _gameSel = last;
 
+            EditorKeyHints.Used(ctrl ? "CtrlClick" : "ShiftClick");
             if (ctrl)
             {
                 bool allOn = true;

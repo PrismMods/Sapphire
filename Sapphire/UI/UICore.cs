@@ -113,7 +113,7 @@ namespace Sapphire.UI
         private static List<FontLoader.FontEntry> _availableFonts;
         // Re-runnable tab registration, so RebuildBody() can repopulate the fresh rail.
         private static Action _buildTabs;
-        private static bool _rebuildPending;
+        private static bool _rebuildPending, _builtKorean;
 
         public static TabRail Tabs { get { return _tabs; } }
         public static Settings Settings { get { return _settings; } }
@@ -620,11 +620,15 @@ namespace Sapphire.UI
             ver2.rectTransform.offsetMax = new Vector2(-28f, 0f);
 
             _tabs = new TabRail(_railRect, _pageHostRect);
+            _builtKorean = Loc.Korean;
         }
 
         public static void HandleUpdate()
         {
             if (_canvasGo == null) return;
+            // The rail's names are baked once; pages rebuild on open. A language change from the
+            // game or the Prism menu never passes the Language button, so watch for it here.
+            if (_panel != null && Loc.Korean != _builtKorean) _rebuildPending = true;
             if (_rebuildPending) { _rebuildPending = false; DoRebuildBody(); }
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             // Exactly Ctrl+E: Ctrl+Shift+E is the game's open-the-editor chord, and opening the

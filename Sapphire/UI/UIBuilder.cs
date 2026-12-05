@@ -354,7 +354,8 @@ namespace Sapphire.UI
             string title,
             bool initial,
             Action<bool> onToggle,
-            Action<Transform> buildBody = null)
+            Action<Transform> buildBody = null,
+            string info = null)
         {
             SettingsSearch.Register(title);
             var container = Rect("Coll", parent);
@@ -401,7 +402,26 @@ namespace Sapphire.UI
             titleRect.offsetMax = new Vector2(-36f, 0);
             var titleBg = SolidImage(titleGo, new Color(0, 0, 0, 0));
             titleBg.raycastTarget = true;
-            labelChild(titleGo.transform, title, (int)LabelFontSize, TextAnchor.MiddleLeft, Theme.Text);
+            var titleTmp = labelChild(titleGo.transform, title, (int)LabelFontSize, TextAnchor.MiddleLeft, Theme.Text);
+
+            // (i) right after the title: hovering shows the description as a wrapped floating tip,
+            // instead of a dropdown whose one-line body ran off the panel.
+            if (!string.IsNullOrEmpty(info))
+            {
+                var iGo = Rect("Info", header.transform);
+                var ir = (RectTransform)iGo.transform;
+                ir.anchorMin = ir.anchorMax = ir.pivot = new Vector2(0f, 0.5f);
+                ir.sizeDelta = new Vector2(16f, 16f);
+                ir.anchoredPosition = new Vector2(titleRect.offsetMin.x + titleTmp.GetPreferredValues(title).x + 6f, 0f);
+                var ibg = iGo.AddComponent<RoundedRectGraphic>();
+                ibg.Radius = 8f;
+                ibg.AAFringe = 0.5f;
+                ibg.color = new Color(1f, 1f, 1f, 0.08f);
+                ibg.raycastTarget = true;
+                Label(iGo.transform, "i", (int)SmallCapsFontSize, TextAnchor.MiddleCenter, Theme.TextMuted).fontStyle = FontStyles.Bold;
+                HoverTip.Attach(iGo, info);
+                ClickHandler.Attach(iGo, () => { });   // a click here must not toggle the row
+            }
 
             // Radio (right side) — separate click zone, doesn't bubble to title/header
             const float ringSize = 14f;

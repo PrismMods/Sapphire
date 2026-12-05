@@ -354,58 +354,60 @@ namespace Sapphire
                 // chrome (dividers / drop indicator / canvas) down — gating it on EditorSuiteOn
                 // left that chrome stranded on screen.
                 {
-                    /* Which panels CAN live on the sidebar rail. Events, Decorations and Level settings
+                    /* Labels are Loc keys: the rail translates them as it draws, so a language switch
+                       renames the tabs at once.
+                       Which panels CAN live on the sidebar rail. Events, Decorations and Level settings
                        start there; the rest join by being dragged onto the sidebar and leave the
                        same way. A panel absent from this table still docks the old stacked way — it
                        just has no open flag PanelKit could drive from a tab. */
                     if (!_leftTabsReg)
                     {
                         _leftTabsReg = true;
-                        UI.PanelKit.RegisterTabbable(EditorEventSelector.Kit, Loc.T("Events"),
+                        UI.PanelKit.RegisterTabbable(EditorEventSelector.Kit, "Events",
                             EditorEventSelector.TabAvailable,
                             () => EditorEventSelector.IsOpen, EditorEventSelector.SetOpen, true);
                         // Before Level settings: when the level menu's Decorations entry opens this
                         // with the level tab still open, the rail keeps the EARLIER tab, so this wins.
-                        UI.PanelKit.RegisterTabbable(EditorDecoMenu.Kit, Loc.T("Decorations"),
+                        UI.PanelKit.RegisterTabbable(EditorDecoMenu.Kit, "Decorations",
                             EditorDecoMenu.TabAvailable,
                             () => EditorDecoMenu.IsOpen, EditorDecoMenu.SetOpen, true);
-                        UI.PanelKit.RegisterTabbable(EditorLevelMenu.Kit, Loc.T("Level settings"),
+                        UI.PanelKit.RegisterTabbable(EditorLevelMenu.Kit, "Level settings",
                             EditorLevelMenu.TabAvailable,
                             () => EditorLevelMenu.IsOpen, EditorLevelMenu.SetOpen, true);
-                        UI.PanelKit.RegisterTabbable(EditorVisualizer.Kit, Loc.T("Audio"),
+                        UI.PanelKit.RegisterTabbable(EditorVisualizer.Kit, "Audio",
                             EditorVisualizer.TabAvailable,
                             () => EditorVisualizer.IsOpen, EditorVisualizer.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorChartAnalysis.Kit, Loc.T("Chart analysis"),
+                        UI.PanelKit.RegisterTabbable(EditorChartAnalysis.Kit, "Chart analysis",
                             EditorChartAnalysis.TabAvailable,
                             () => EditorChartAnalysis.IsOpen, EditorChartAnalysis.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorTempoMap.Kit, Loc.T("Tempo map"),
+                        UI.PanelKit.RegisterTabbable(EditorTempoMap.Kit, "Tempo map",
                             EditorTempoMap.TabAvailable,
                             () => EditorTempoMap.IsOpen, EditorTempoMap.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorChartHelper.Kit, Loc.T("Chart helper"),
+                        UI.PanelKit.RegisterTabbable(EditorChartHelper.Kit, "Chart helper",
                             EditorChartHelper.TabAvailable,
                             () => EditorChartHelper.IsOpen, EditorChartHelper.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorShapeLibrary.Kit, Loc.T("Shape library"), null,
+                        UI.PanelKit.RegisterTabbable(EditorShapeLibrary.Kit, "Shape library", null,
                             () => EditorShapeLibrary.IsOpen, EditorShapeLibrary.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorMagicShape.Kit, Loc.T("Magic Shape"), null,
+                        UI.PanelKit.RegisterTabbable(EditorMagicShape.Kit, "Magic Shape", null,
                             () => EditorMagicShape.IsOpen, EditorMagicShape.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorTrackTools.Kit, Loc.T("Track Tools"), null,
+                        UI.PanelKit.RegisterTabbable(EditorTrackTools.Kit, "Track Tools", null,
                             () => EditorTrackTools.IsOpen, EditorTrackTools.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorDecoTools.Kit, Loc.T("Deco Tools"), null,
+                        UI.PanelKit.RegisterTabbable(EditorDecoTools.Kit, "Deco Tools", null,
                             () => EditorDecoTools.IsOpen, EditorDecoTools.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorHzTool.Kit, Loc.T("Hz tool"), null,
+                        UI.PanelKit.RegisterTabbable(EditorHzTool.Kit, "Hz tool", null,
                             () => EditorHzTool.IsOpen, EditorHzTool.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorPatterns.Kit, Loc.T("Patterns"), EditorPatterns.TabAvailable,
+                        UI.PanelKit.RegisterTabbable(EditorPatterns.Kit, "Patterns", EditorPatterns.TabAvailable,
                             () => EditorPatterns.IsOpen, EditorPatterns.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorEventTray.Kit, Loc.T("Tray"), EditorEventTray.TabAvailable,
+                        UI.PanelKit.RegisterTabbable(EditorEventTray.Kit, "Tray", EditorEventTray.TabAvailable,
                             () => EditorEventTray.IsOpen, EditorEventTray.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorVariables.Kit, Loc.T("Variables"), EditorVariables.TabAvailable,
+                        UI.PanelKit.RegisterTabbable(EditorVariables.Kit, "Variables", EditorVariables.TabAvailable,
                             () => EditorVariables.IsOpen, EditorVariables.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorScript.Kit, Loc.T("Script"), EditorScript.TabAvailable,
+                        UI.PanelKit.RegisterTabbable(EditorScript.Kit, "Script", EditorScript.TabAvailable,
                             () => EditorScript.IsOpen, EditorScript.SetOpen);
                         // The RIGHT rail: event settings first, so it wins a tie for the open slot.
-                        UI.PanelKit.RegisterTabbable(EditorEventPanel.Kit, Loc.T("Event settings"), EditorEventPanel.TabAvailable,
+                        UI.PanelKit.RegisterTabbable(EditorEventPanel.Kit, "Event settings", EditorEventPanel.TabAvailable,
                             () => EditorEventPanel.IsOpen, EditorEventPanel.SetOpen, true, 2);
-                        UI.PanelKit.RegisterTabbable(EditorVfx.Kit, Loc.T("VFX"), EditorVfx.TabAvailable,
+                        UI.PanelKit.RegisterTabbable(EditorVfx.Kit, "VFX", EditorVfx.TabAvailable,
                             () => EditorVfx.IsOpen, EditorVfx.SetOpen, true, 2);
                     }
                     bool rails = false;

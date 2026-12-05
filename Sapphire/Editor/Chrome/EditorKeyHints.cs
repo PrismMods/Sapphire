@@ -14,16 +14,21 @@ namespace Sapphire
        Bottom-anchored above the event timeline (EditorEvents.BottomStripTop), so the list
        grows UPWARD and is content-height-aware for free — no height math. Shows only the keys
        live in the CURRENT context; the table is hand-maintained here because EditorHelp's
-       per-topic "Keys" sections are prose and would break on the first rewrite. */
+       per-topic "Keys" sections are prose and would break on the first rewrite.
+
+       A row leaves the card once its key has been used LearnUses times in a session (kept in
+       Settings.KeyHintsLearned): the card shrinks to what the user hasn't picked up yet. The
+       Ctrl+E row never goes, since the full list lives there.
+
+       Keys that belong to a button live on that button instead: toolbar cells show theirs in
+       the hover line under the bar, and the Quickchart cell's hover card lists QuickKeys. The
+       card keeps only keys with nothing on screen to hover. */
     internal static class EditorKeyHints
     {
         // context bits
-        private const int Always = 0, NoSel = 1, Sel = 2, Quick = 8;
-        // Exactly one tile selected AND tile actions enabled — TickFreeAngle's real Alt gate
-        // (plain Sel overclaimed for 2+ selected tiles or Sapphire-tools-off).
-        private const int FreeAngle = 16;
-        // Toolbar digit shortcuts switched off in settings — the "1-0" row would be lying.
-        private const int NoToolKeys = 32;
+        private const int Always = 0, NoSel = 1, Sel = 2;
+        // Event inspector open: its rows are what ctrl/shift-click act on.
+        private const int EventPanel = 64;
 
         /* A row's key column is either a literal (game keys we don't own) or one/two Bind ids,
            rendered live so a rebind shows up here instead of leaving the card lying. */
@@ -31,10 +36,11 @@ namespace Sapphire
         {
             public readonly int Ctx, Not; public readonly string Keys, What;
             public readonly Bind? Key, Key2;
-            public Hint(int ctx, string keys, string what, int not = 0)
-            { Ctx = ctx; Not = not; Keys = keys; What = what; Key = null; Key2 = null; }
+            public readonly string Learn;   // id Used() reports for a literal row; null = never leaves
+            public Hint(int ctx, string keys, string what, int not = 0, string learn = null)
+            { Ctx = ctx; Not = not; Keys = keys; What = what; Key = null; Key2 = null; Learn = learn; }
             public Hint(int ctx, Bind key, string what, int not = 0, Bind? key2 = null)
-            { Ctx = ctx; Not = not; Keys = null; What = what; Key = key; Key2 = key2; }
+            { Ctx = ctx; Not = not; Keys = null; What = what; Key = key; Key2 = key2; Learn = null; }
         }
 
         private static string KeyColumn(Hint h)
@@ -46,33 +52,47 @@ namespace Sapphire
 
         private static readonly Hint[] Table =
         {
-            new Hint(Always, "Ctrl+E",  "Sapphire settings"),
-            new Hint(Always, "ESC",     "Close panel / disarm tool"),
-            // TickToolHotkeys is the only one of these three gated on selection; TickToolSwap
-            // (the tool-swap + quick-chart binds) has no selection check at all — tagging it
-            // NoSel hid live hotkeys the instant a tile was selected, the commonest edit state.
-            new Hint(NoSel,  "1-0",     "Select tool", not: NoToolKeys),
-            // Tweaks.PanEligible bails once anything is selected, so this is NoSel too.
+            new Hint(Always, "Ctrl+E",  "Sapphire settings · all keys"),
+            // Tweaks.PanEligible bails once anything is selected, so this is NoSel.
             new Hint(NoSel,  "WASD",     "Pan camera"),
-            new Hint(Always, Bind.QuickChart,   "Quick chart mode"),
+            // No button to hover for these: the tool swap works whether or not a tool is up.
             new Hint(Always, Bind.ToolPrev,     "Previous tool"),
             new Hint(Always, Bind.ToolSlot,     "Saved tool slot"),
             new Hint(Always, Bind.ToolSlotSave, "Save current tool to slot"),
-            new Hint(Always, Bind.HzTool,       "Hz tool"),
-            new Hint(FreeAngle, "Alt",  "Hold: free-angle aim"),
-            new Hint(Sel,    "Ctrl+click",  "Add/remove event row"),
-            new Hint(Sel,    "Shift+click", "Select event range"),
-            new Hint(Quick,  Bind.QcSwirl,     "Swirl on/off"),
-            new Hint(Quick,  Bind.QcSetSpeed,  "Set speed"),
-            new Hint(Quick,  Bind.QcSpeedDown, "Halve / double speed", key2: Bind.QcSpeedUp),
-            new Hint(Quick,  Bind.QcPause,     "Pause event"),
-            new Hint(Quick,  Bind.QcLocate,    "Tile location event"),
-            new Hint(Quick,  Bind.QcMoveTrack, "Move tile event"),
-            new Hint(Quick,  Bind.QcHold,      "Hold event"),
-            new Hint(Quick,  Bind.QcHoldHits,  "Hold + extra hits"),
-            new Hint(Quick,  Bind.QcEdit,      "Edit this tile's event"),
-            new Hint(Quick,  Bind.QcAnglePad,  "Angle pad"),
+            new Hint(EventPanel, "Ctrl+click",  "Add/remove event row", learn: "CtrlClick"),
+            new Hint(EventPanel, "Shift+click", "Select event range", learn: "ShiftClick"),
         };
+
+        // Shown on the toolbar's Quickchart cell (QuickChartTip), not on the card.
+        private static readonly Hint[] QuickKeys =
+        {
+            new Hint(Always, Bind.QcSwirl,     "Swirl on/off"),
+            new Hint(Always, Bind.QcSetSpeed,  "Set speed"),
+            new Hint(Always, Bind.QcSpeedDown, "Halve / double speed", key2: Bind.QcSpeedUp),
+            new Hint(Always, Bind.QcPause,     "Pause event"),
+            new Hint(Always, Bind.QcLocate,    "Tile location event"),
+            new Hint(Always, Bind.QcMoveTrack, "Move tile event"),
+            new Hint(Always, Bind.QcHold,      "Hold event"),
+            new Hint(Always, Bind.QcHoldHits,  "Hold + extra hits"),
+            new Hint(Always, Bind.QcEdit,      "Edit this tile's event"),
+            new Hint(Always, Bind.QcAnglePad,  "Angle pad"),
+        };
+
+        // Hover card for the Quickchart cell: its own key, then every key the mode adds. Read on
+        // hover, so a rebind shows at once.
+        internal static string QuickChartTip()
+        {
+            string keyHex = ColorUtility.ToHtmlStringRGB(Theme.Text);
+            string descHex = ColorUtility.ToHtmlStringRGB(Theme.TextMuted);
+            var sb = new StringBuilder();
+            sb.Append("<color=#").Append(keyHex).Append('>').Append(Loc.T("Quickchart Mode")).Append("</color>  ")
+              .Append("<color=#").Append(descHex).Append('>').Append(Keybinds.Label(Bind.QuickChart)).Append("</color>");
+            foreach (var h in QuickKeys)
+                sb.Append('\n').Append("<color=#").Append(keyHex).Append('>').Append(KeyColumn(h)).Append("</color>")
+                  .Append("<pos=").Append(KeyCol.ToString("0")).Append('>')
+                  .Append("<color=#").Append(descHex).Append('>').Append(Loc.T(h.What)).Append("</color>");
+            return sb.ToString();
+        }
 
         private const float BoxW = 260f, Margin = 12f, KeyCol = 74f, FontSize = 11f;
         private static GameObject _canvasGo, _textGo;
@@ -80,6 +100,58 @@ namespace Sapphire
         private static int _sig = int.MinValue;
         private static float _lastBottom = float.NaN;
         private static readonly StringBuilder _sb = new StringBuilder();
+
+        private const int LearnUses = 3;
+        private static readonly Dictionary<string, int> _uses = new Dictionary<string, int>();
+        private static readonly Dictionary<string, int> _usedFrame = new Dictionary<string, int>();
+        private static HashSet<string> _learned;
+        private static int _learnRev;
+
+        internal static void Used(Bind b) => Used(b.ToString());
+
+        // One use per id per frame: several modules poll the same bind (QcSwirl, say).
+        internal static void Used(string id)
+        {
+            var s = MainClass.Settings;
+            if (s == null || id == null) return;
+            int f = Time.frameCount;
+            if (_usedFrame.TryGetValue(id, out var last) && last == f) return;
+            _usedFrame[id] = f;
+            _uses.TryGetValue(id, out var n);
+            _uses[id] = ++n;
+            if (n != LearnUses || Learned(id)) return;
+            if (s.KeyHintsLearned == null) s.KeyHintsLearned = new List<string>();
+            s.KeyHintsLearned.Add(id);
+            _learned = null;
+            _learnRev++;
+            MainClass.SaveSettings();
+        }
+
+        internal static void ResetLearned()
+        {
+            var s = MainClass.Settings;
+            if (s != null) { s.KeyHintsLearned = new List<string>(); MainClass.SaveSettings(); }
+            _uses.Clear();
+            _learned = null;
+            _learnRev++;
+        }
+
+        private static bool Learned(string id)
+        {
+            if (_learned == null)
+            {
+                var list = MainClass.Settings?.KeyHintsLearned;
+                _learned = list != null ? new HashSet<string>(list) : new HashSet<string>();
+            }
+            return _learned.Contains(id);
+        }
+
+        private static bool Learned(Hint h)
+        {
+            if (h.Key.HasValue)
+                return Learned(h.Key.Value.ToString()) && (!h.Key2.HasValue || Learned(h.Key2.Value.ToString()));
+            return h.Learn != null && Learned(h.Learn);
+        }
 
         internal static void Tick()
         {
@@ -103,7 +175,7 @@ namespace Sapphire
             // Fold the keybind revision into the signature: a rebind changes the key column
             // without changing the context, and the card would otherwise keep the stale text.
             int ctx = Context(ed, s);
-            int sig = ctx | (Keybinds.Revision << 8);
+            int sig = unchecked((ctx | (Keybinds.Revision << 8)) * 31 + _learnRev);
             if (sig != _sig) { _sig = sig; Compose(ctx); }
             Place();
         }
@@ -121,9 +193,7 @@ namespace Sapphire
             int sel = 0;
             try { sel = ed.selectedFloors != null ? ed.selectedFloors.Count : 0; } catch { }
             ctx |= sel == 0 ? NoSel : Sel;
-            try { if (s.FeatQuickChart) ctx |= Quick; } catch { }
-            try { if (s.EditorTileActions && ed.SelectionIsSingle()) ctx |= FreeAngle; } catch { }
-            if (s.RemoveToolbarShortcuts) ctx |= NoToolKeys;
+            try { if (EditorEventPanel.IsOpen) ctx |= EventPanel; } catch { }
             return ctx;
         }
 
@@ -172,6 +242,7 @@ namespace Sapphire
                 // Any-bit match on Ctx, but Not is a veto: a row whose keys are being consumed by
                 // an active tool must not claim it still does its normal job.
                 if (!(h.Ctx == Always || (ctx & h.Ctx) != 0) || (h.Not != 0 && (ctx & h.Not) != 0)) continue;
+                if (Learned(h)) continue;
                 if (_sb.Length > 0) _sb.Append('\n');
                 _sb.Append("<color=#").Append(keyHex).Append('>').Append(KeyColumn(h)).Append("</color>")
                    .Append("<pos=").Append(KeyCol.ToString("0")).Append('>')
