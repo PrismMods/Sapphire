@@ -42,6 +42,19 @@ namespace Sapphire
         private static readonly Dictionary<string, int> _nOverride = new Dictionary<string, int>();
         private static readonly Dictionary<string, bool> _rotate = new Dictionary<string, bool>();
         private static readonly HashSet<string> _collapsed = new HashSet<string>();
+        // Built-in categories start folded so the rail opens short; one the user unfolds stays
+        // open for the session.
+        private static readonly HashSet<string> _openedBuiltIn = new HashSet<string>();
+
+        private static bool IsCollapsed(string c) =>
+            ShapeStore.IsBuiltInCat(c) ? !_openedBuiltIn.Contains(c) : _collapsed.Contains(c);
+
+        private static void SetCollapsed(string c, bool fold)
+        {
+            if (ShapeStore.IsBuiltInCat(c)) { if (fold) _openedBuiltIn.Remove(c); else _openedBuiltIn.Add(c); }
+            else if (fold) _collapsed.Add(c);
+            else _collapsed.Remove(c);
+        }
         private static string _selId;
         private static bool _formOpen;
         private static TMP_InputField _fName, _fCat, _fExpr;
@@ -221,12 +234,12 @@ namespace Sapphire
             foreach (var cat in ShapeStore.Categories)
             {
                 string c = cat;
-                bool collapsed = _collapsed.Contains(c);
+                bool collapsed = IsCollapsed(c);
                 bool builtin = ShapeStore.IsBuiltInCat(c);
 
                 var hgo = RailRow(y, rowH, new Color(1f, 1f, 1f, 0.06f));
                 // collapse arrow (+ = expand, − = collapse) — plain ASCII, always available
-                var arrow = SmallBtn(hgo, collapsed ? "+" : "−", 2f, 18f, () => { if (collapsed) _collapsed.Remove(c); else _collapsed.Add(c); BuildRail(); });
+                var arrow = SmallBtn(hgo, collapsed ? "+" : "−", 2f, 18f, () => { SetCollapsed(c, !collapsed); BuildRail(); });
                 if (builtin)
                     RailLabel(hgo, Loc.T(c), 22f, rw - 30f, Theme.Text, 12f);
                 else
@@ -443,7 +456,7 @@ namespace Sapphire
             if (v == null) { if (_formHint != null) { _formHint.text = Loc.T("check the angles"); _formHint.color = Theme.DangerHover; } return; }
             double baseAngle = ShapeStore.SumOf(v);
             var e = ShapeStore.AddShape(_fName != null ? _fName.text : null, _fCat != null ? _fCat.text : null, baseAngle, v);
-            if (e != null) { _selId = e.Id; _formOpen = false; _collapsed.Remove(e.Category); BuildRail(); BuildPreview(); }
+            if (e != null) { _selId = e.Id; _formOpen = false; SetCollapsed(e.Category, false); BuildRail(); BuildPreview(); }
         }
 
         private static TextMeshProUGUI ContentLabel(string text, float x, float y, float w, float h, Color col)

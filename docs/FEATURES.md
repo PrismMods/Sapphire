@@ -315,7 +315,8 @@ A dockable, resizeable palette of reusable **shapes** — each a base angle subd
 key-count variants, inserted as a repeating pseudo. Docked in a side panel, or narrower than
 480, it stacks the category list above the shape instead of beside it, and the angle fields wrap.
 
-- **Categories** — a collapsible rail of four built-in categories plus your own. `+ Category` /
+- **Categories** — a collapsible rail of four built-in categories plus your own. The built-in
+  ones start folded and stay open for the session once you unfold them. `+ Category` /
   `+ Shape`; rename inline; `×` deletes (with a confirmation popup). Each shape's repeat count makes
   one half turn or closes the figure, and most come from 이하늘's charting guide.
   - **Curves** — curved paths of 8, 12, 16 or 32 tiles per half turn (157.5° / 165° / 168.75° /
