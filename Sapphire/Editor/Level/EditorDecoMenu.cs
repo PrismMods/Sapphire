@@ -1380,7 +1380,8 @@ namespace Sapphire
             bg.Radius = size / 2f;
             bg.color = new Color(0f, 0f, 0f, 0.6f);
             bg.raycastTarget = false;
-            PanelKit.Icon(go, icon, Theme.Text, size - 4f);
+            // The eye art fills its square, the lock only half of its own: both end up ~60% of the badge.
+            PanelKit.Icon(go, icon, Theme.Text, (size - 4f) * (icon == "tool_vfx" ? 0.78f : 1.15f));
         }
 
         // DecoDragSource starts it; from then on the mouse is followed here and the drop happens
