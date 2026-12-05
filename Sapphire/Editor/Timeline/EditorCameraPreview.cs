@@ -171,18 +171,44 @@ namespace Sapphire
                 _song.playOnAwake = false;
                 _song.loop = false;
             }
+            // The game pauses the listener on scrub and pause; the preview must not inherit that.
+            _song.ignoreListenerPause = true;
             _song.clip = clip;
             _song.pitch = _pitch;
             _song.volume = ld.volume * 0.01f;
             if (cond != null && cond.song != null) _song.outputAudioMixerGroup = cond.song.outputAudioMixerGroup;
             double fileT = t * _pitch + AudioAnalysis.SongShift(ld);
-            if (fileT >= clip.length) return;
+            string diag = "CameraPreview: song '" + clip.name + "' len=" + clip.length.ToString("F1")
+                + " state=" + clip.loadState + " type=" + clip.loadType + " decoded=" + (clip == AudioAnalysis.PlayableClip())
+                + " fileT=" + fileT.ToString("F2") + " vol=" + _song.volume.ToString("F2")
+                + " group=" + (_song.outputAudioMixerGroup != null ? _song.outputAudioMixerGroup.name : "none")
+                + " listenerPaused=" + AudioListener.pause + " listenerVol=" + AudioListener.volume.ToString("F2");
+            if (fileT >= clip.length) { SapphireLog.Log(diag + " -> past the end, silent"); return; }
             if (fileT >= 0.0) { _song.time = (float)fileT; _song.Play(); }
             else { _song.time = 0f; _song.PlayScheduled(AudioSettings.dspTime - fileT / _pitch); }   // before the song starts
+            SapphireLog.Log(diag);
+            _songCheckAt = Time.unscaledTime + 0.5f;
+        }
+
+        // One look at the source half a second in: is it actually moving through the clip?
+        private static float _songCheckAt = -1f;
+        private static void CheckSong()
+        {
+            if (_songCheckAt < 0f || Time.unscaledTime < _songCheckAt) return;
+            _songCheckAt = -1f;
+            try
+            {
+                SapphireLog.Log("CameraPreview: song after 0.5s playing=" + (_song != null && _song.isPlaying)
+                    + " time=" + (_song != null ? _song.time.ToString("F2") : "-")
+                    + " samples=" + (_song != null ? _song.timeSamples : -1)
+                    + " listenerPaused=" + AudioListener.pause);
+            }
+            catch (Exception ex) { SapphireLog.Log("CameraPreview: song check failed: " + ex.Message); }
         }
 
         private static void Advance(List<scrFloor> floors)
         {
+            CheckSong();
             float now = Time.unscaledTime;
             if (now >= _t0)
             {
