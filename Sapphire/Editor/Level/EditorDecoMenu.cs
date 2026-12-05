@@ -74,6 +74,8 @@ namespace Sapphire
                 if (_renaming == 0 && _renameEnd != Time.frameCount && !FieldNav.Typing && K.DockSide == 0) { Close(); return; }
             }
             // Before the rebuild: cells it replaces linger until frame end with stale row numbers.
+            Reveal();
+            TickArrows(ed);
             TickMarquee(ed);
             bool dirty = _sig == 0 || !K.Built;
             if (--_scanCd <= 0) { _scanCd = 12; dirty = true; }
@@ -163,7 +165,7 @@ namespace Sapphire
             {
                 var ed = scnEditor.instance;
                 if (ed == null || (_sel.Count == 0 && _selFolder == 0)) return;
-                _sel.Clear(); _anchor = null; _selFolder = 0;
+                _sel.Clear(); _anchor = null; _cursor = null; _selFolder = 0;
                 ApplySelection(ed, true);
             });
             vpGo.AddComponent<DecoMarquee>();
@@ -200,6 +202,9 @@ namespace Sapphire
         private struct VisRow { public object Key; public ADOFAI.LevelEvent[] Members; }
         private static readonly System.Collections.Generic.List<VisRow> _vis = new System.Collections.Generic.List<VisRow>();
         private static object _anchor;
+        private static object _cursor;   // the row the arrow keys move from: the last clicked or reached by key
+        private static int _cols = 1;    // icon-view columns this build (1 in the list), for Up / Down
+        private static object _reveal;   // a row to scroll into view once its cell is built
         private static bool _icons = true;   // false = grouped list, true = Finder icon grid (the default)
         private static bool _byTag = true;   // false: plain decorations in level order (Sapphire's folders stay)
         // Icon view shows one level: user folder _cwd (0 = top), or a built-in group (_vdir: a tag,
@@ -346,6 +351,7 @@ namespace Sapphire
                 return;
             }
             _selFolder = !shift && !add && row.Key is int f ? f : 0;
+            _cursor = row.Key;
             int a = -1;
             if (shift && _anchor != null)
                 for (int k = 0; k < _vis.Count; k++) if (Equals(_vis[k].Key, _anchor)) { a = k; break; }
@@ -461,6 +467,7 @@ namespace Sapphire
             _sel.Clear();
             try { foreach (var e in ed.selectedDecorations) if (e != null) _sel.Add(e); } catch { }
             _vis.Clear();
+            _cols = 1;
             // a folder an undo (or another level) took away can't stay open, picked or renaming
             if (_cwd != 0 && DecoFolders.Get(ed, _cwd) == null) { _cwd = 0; _vdir = null; }
             if (DecoFolders.Get(ed, _selFolder) == null) _selFolder = 0;
@@ -852,6 +859,7 @@ namespace Sapphire
                 return y - RowH - Gap;
             }
             int cols = Mathf.Max(1, Mathf.FloorToInt((w + IconGap) / (IconTarget + IconGap)));
+            _cols = cols;
             float cw = (w - IconGap * (cols - 1)) / cols, icon = Mathf.Min(cw - 8f, 72f);
             float cellH = 4f + icon + 3f + IconLblH + 2f;
             for (int k = 0; k < items.Count; k++)
@@ -1330,6 +1338,65 @@ namespace Sapphire
                 _anchor = row.Key; _selFolder = folder;
                 ApplySelection(ed, false);
             }
+            _cursor = row.Key;
+        }
+
+        /* Arrow keys move the selection as in Finder: a row in the list; a cell (Left / Right) or a
+           grid row (Up / Down) in the icon view. Shift extends from the anchor. Only with no tile
+           selected (the game's own arrows act on tiles) and nothing else taking keys. */
+        private static void TickArrows(scnEditor ed)
+        {
+            int dx = !_icons ? 0 : Input.GetKeyDown(KeyCode.RightArrow) ? 1 : Input.GetKeyDown(KeyCode.LeftArrow) ? -1 : 0;
+            int dy = Input.GetKeyDown(KeyCode.DownArrow) ? 1 : Input.GetKeyDown(KeyCode.UpArrow) ? -1 : 0;
+            if ((dx == 0 && dy == 0) || _vis.Count == 0 || _dragging || _marquee || _renaming != 0) return;
+            if (FieldNav.Typing || UI.ConfirmBox.OwnsKeys || UI.EditorDropdown.IsOpen || EditorTileMenu.OwnsEsc || EditorEventPanel.OwnsArrows()) return;
+            if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) || Input.GetKey(KeyCode.LeftAlt)
+                || Input.GetKey(KeyCode.RightAlt) || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)) return;
+            try { if (ed.userIsEditingAnInputField || ed.selectedFloors.Count > 0) return; }
+            catch { return; }
+            int at = RowOf(_cursor);
+            if (at < 0) at = RowOf(_anchor);
+            for (int k = 0; at < 0 && k < _vis.Count; k++)
+                if (_vis[k].Members.Length > 0 && CountSel(_vis[k].Members) == _vis[k].Members.Length) at = k;
+            int to;
+            if (at < 0) to = dx + dy > 0 ? 0 : _vis.Count - 1;   // nothing picked: Down / Right start at the top
+            else
+            {
+                to = at + dx + dy * _cols;
+                // Down from the row above a short last row lands on its last cell
+                if (dy > 0 && to >= _vis.Count && at / _cols < (_vis.Count - 1) / _cols) to = _vis.Count - 1;
+                if (to < 0 || to >= _vis.Count) return;
+            }
+            ClickRow(ed, to);
+            _reveal = _vis[to].Key;
+        }
+
+        private static int RowOf(object key)
+        {
+            if (key != null)
+                for (int k = 0; k < _vis.Count; k++) if (Equals(_vis[k].Key, key)) return k;
+            return -1;
+        }
+
+        // Scrolls the row asked for into view; a frame after the move, when the old cells are gone.
+        private static void Reveal()
+        {
+            if (_reveal == null || _content == null || _viewport == null) return;
+            var key = _reveal;
+            _reveal = null;
+            _content.GetComponentsInChildren(_mqSrc);
+            foreach (var src in _mqSrc)
+            {
+                if (src.Row < 0 || src.Row >= _vis.Count || !Equals(_vis[src.Row].Key, key)) continue;
+                ((RectTransform)src.transform).GetWorldCorners(_corners);
+                float bottom = _content.InverseTransformPoint(_corners[0]).y, top = _content.InverseTransformPoint(_corners[1]).y;
+                float h = _viewport.rect.height;
+                if (top > -_scroll) _scroll = -top;
+                else if (bottom < -_scroll - h) _scroll = -bottom - h;
+                else return;
+                ClampScroll();
+                return;
+            }
         }
 
         // Lock and hidden-eye badges, right to left from pos at the parent's anchor corner.
@@ -1478,6 +1545,7 @@ namespace Sapphire
             _mqBase.Clear();
             if (add) _mqBase.UnionWith(_sel);
             _selFolder = 0;
+            _cursor = null;
             _marquee = true;
             var go = new GameObject("Marquee", typeof(RectTransform));
             go.transform.SetParent(_viewport, false);

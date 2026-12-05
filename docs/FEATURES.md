@@ -628,6 +628,9 @@ right sidebar works the same way; it just starts with no tabs on it.
   Dragging from empty space (the padding around an icon counts) draws a selection rectangle that
   picks everything it touches, a folder or group standing for all it holds as in a Shift range;
   hold Shift or Cmd/Ctrl to add to the selection, and drag past the top or bottom edge to scroll.
+  The arrow keys move the selection too (Up / Down in the list; Left / Right by one icon and
+  Up / Down by a row in the icon view), Shift extending it, and the view scrolls to follow. They
+  work while the browser is open and no tile is selected, since the game's own arrows act on tiles.
   Double-clicking a folder opens or closes it. The selection is the game's own, so
   decorations picked in the scene show here too, and `Duplicate`, `Delete` and bulk edit act on
   all of it.
