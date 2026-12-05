@@ -62,6 +62,7 @@
         <Reference Include="DOTween"><HintPath>$(AdofaiManaged)/DOTween.dll</HintPath><Private>False</Private></Reference>
         <Reference Include="DOTweenPro"><HintPath>$(AdofaiManaged)/DOTweenPro.dll</HintPath><Private>False</Private></Reference>
         <Reference Include="RDTools"><HintPath>$(AdofaiManaged)/RDTools.dll</HintPath><Private>False</Private></Reference>
+        <Reference Include="UnityFileDialog"><HintPath>$(AdofaiManaged)/UnityFileDialog.dll</HintPath><Private>False</Private></Reference>
         <Reference Include="Newtonsoft.Json"><HintPath>$(AdofaiManaged)/Newtonsoft.Json.dll</HintPath><Private>False</Private></Reference>
         <Reference Include="netstandard"><HintPath>$(AdofaiManaged)/netstandard.dll</HintPath><Private>False</Private></Reference>
         <Reference Include="System" />
@@ -236,6 +237,7 @@
         <Compile Include="Editor\Level\ScriptLang.cs" />
         <Compile Include="Editor\Level\EditorScript.cs" />
         <Compile Include="Editor\Level\EditorDecoMenu.cs" />
+        <Compile Include="Editor\Level\LevelBackup.cs" />
         <Compile Include="Editor\Level\EditorChartAnalysis.cs" />
         <Compile Include="Editor\Level\TempoMapStore.cs" />
         <Compile Include="Editor\Level\TempoMapApply.cs" />

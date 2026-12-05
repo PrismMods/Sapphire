@@ -897,10 +897,8 @@ namespace Sapphire
             // Sized to the widest row: a label is never cut, so the menu grows instead.
             const float rowH = 32f, padY = 8f, minW = 220f, gap = 28f;
             float y = -padY, width = minW;
-            foreach (var e in entries)
+            void AddRow(string label, string combo, Action onClick)
             {
-                if (e.Key == null) continue;
-                var btn = e.Key;
                 var rowGo = new GameObject("Row", typeof(RectTransform));
                 rowGo.transform.SetParent(panelGo.transform, false);
                 var row = (RectTransform)rowGo.transform;
@@ -931,12 +929,11 @@ namespace Sapphire
                 t.enableWordWrapping = false;
                 t.overflowMode = TextOverflowModes.Overflow;
                 t.raycastTarget = false;
-                SplitShortcut(GameLabel(btn, e.Value), out var label, out var combo);
                 t.text = label;
                 float rowW = 12f + t.GetPreferredValues(label).x + 12f + 12f;
 
                 // The game's own shortcut suffix is near-black (for its light menu): a gray
-                // column of key symbols here instead.
+                // column of key symbols here instead. Backup's location rides the same column.
                 if (combo != null)
                 {
                     var kGo = new GameObject("Keys", typeof(RectTransform));
@@ -960,11 +957,34 @@ namespace Sapphire
                 UI.ClickHandler.Attach(rowGo, () =>
                 {
                     CloseMenu();
-                    try { btn.onClick.Invoke(); }
+                    try { onClick(); }
                     catch (Exception ex) { SapphireLog.Log("EditorChrome: menu action failed: " + ex.Message); }
                 });
                 y -= rowH;
             }
+
+            foreach (var e in entries)
+            {
+                if (e.Key == null) continue;
+                var btn = e.Key;
+                SplitShortcut(GameLabel(btn, e.Value), out var label, out var combo);
+                AddRow(label, combo, () => btn.onClick.Invoke());
+            }
+
+            // Backups: Sapphire's own rows under a divider.
+            var divGo = new GameObject("Divider", typeof(RectTransform));
+            divGo.transform.SetParent(panelGo.transform, false);
+            var div = (RectTransform)divGo.transform;
+            div.anchorMin = new Vector2(0f, 1f); div.anchorMax = new Vector2(1f, 1f);
+            div.pivot = new Vector2(0.5f, 1f);
+            div.offsetMin = new Vector2(14f, 0f); div.offsetMax = new Vector2(-14f, 0f);
+            div.anchoredPosition = new Vector2(0f, y - 4f);
+            div.sizeDelta = new Vector2(div.sizeDelta.x, 1f);
+            divGo.AddComponent<Image>().color = new Color(1f, 1f, 1f, 0.1f);
+            y -= 9f;
+            AddRow(Loc.T("Back up .adofai only"), null, () => LevelBackup.Create(false));
+            AddRow(Loc.T("Back up all files"), null, () => LevelBackup.Create(true));
+            AddRow(Loc.T("Backup location…"), LevelBackup.ShortDir(), LevelBackup.PickDir);
             panel.sizeDelta = new Vector2(width, -y + padY * 2f);
         }
 

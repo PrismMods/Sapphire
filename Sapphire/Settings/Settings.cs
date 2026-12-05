@@ -90,6 +90,7 @@ namespace Sapphire
         public bool FeatExperimental = false;
         public bool EditorKeyHints = true;    // bottom-right on-screen keybind card
         public List<string> KeyHintsLearned = new List<string>();   // hint rows used enough to drop
+        public string BackupDir = "";   // File menu backups; empty = <mod folder>/Backups
         // Presets window follows the Inspector tool by default; on, it stays up on its own.
         public bool EventPresetsFloating = false;
         // Hit rate beside the tile-angle readout: the tile's bpm x 180/angle.

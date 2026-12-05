@@ -792,6 +792,10 @@ release asset, and archive entries that would escape the mods folder are rejecte
 - **Dark reskin** of the game's editor UI (reversible, guard-based) with a Sapphire-blue accent.
 - **File chip / menu**, panel rail, event dock — modern chrome that proxies the game's own
   buttons (never reimplements game logic).
+- **Backups** (File menu) — **Back up .adofai only** or **Back up all files** (the whole level
+  folder) copies the level as it stands in the editor, unsaved edits included, into
+  `Backups` in the Sapphire mod folder with a date-and-time name. **Backup location…** picks
+  another folder; the menu shows the current one.
 - **Floating windows** — level-settings popup and dialogs are blocker-less, draggable, and
   remember their position (some also resize).
 - **Panel layout memory** — open/closed state and position stick for the whole session. A
