@@ -165,6 +165,7 @@ namespace Sapphire
 
         internal static void Tick()
         {
+            EditorJsonEdit.Tick();   // opened from a comment's page here
             var s = MainClass.Settings;
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
@@ -307,6 +308,7 @@ namespace Sapphire
 
         internal static void Dispose()
         {
+            EditorJsonEdit.Dispose();
             RestoreGamePanel();
             K.Dispose();
             if (_chipGo != null) UnityEngine.Object.Destroy(_chipGo);
@@ -1451,6 +1453,17 @@ namespace Sapphire
 
             _ctx.Content = _content;
             y = EventRows.Render(_ctx, ed, info, evt, y);
+
+            // a comment holding JSON gets the JSON editor
+            string note = null;
+            try { if (evt.eventType == ADOFAI.LevelEventType.EditorComment) note = evt["comment"] as string; } catch { }
+            if (note != null && EditorJsonEdit.LooksLikeJson(note))
+            {
+                var e1 = evt;
+                EventRows.Cell(_content, Loc.T("Open in JSON editor"), Pad, y, _size.x - Pad * 2f, RowH,
+                    () => EditorJsonEdit.Open(e1), true);
+                y -= RowH + Gap;
+            }
 
             // the filter manager (browser + parameter column) opens from here now — its
             // chip used to ride the game panel, which is hidden

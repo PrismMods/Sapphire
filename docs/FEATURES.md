@@ -72,7 +72,10 @@ Other QoL tools:
   events are copied. **Search** (the field under the path) shows the tile's events, from every
   folder, whose name, type, tags or values contain every word typed; it applies on Enter.
   A long text field (an editor comment) scrolls with the wheel
-  while the pointer is on it, and past its top or bottom the wheel scrolls the panel again.
+  while the pointer is on it, and past its top or bottom the wheel scrolls the panel again. An
+  editor comment whose text is JSON gets `Open in JSON editor` on its page: a window with line
+  numbers and colours that marks the line a parse error is on and says where, with `Indent`,
+  `Minify` and `Apply` (one undo step; closing the window applies too).
   `Alt+Backspace` deletes every event on the selected tile(s) and keeps the tiles. It is the
   **Event settings** tab on the right rail, grouped with the VFX window: one of the two shows at a
   time, and its tab reopens it after `×`.

@@ -391,7 +391,7 @@ namespace Sapphire
             _shown = null;   // Tick loads the level's script into the fresh field
         }
 
-        private static RectTransform Rect(string name, Transform parent, Vector2 amin, Vector2 amax, Vector2 omin, Vector2 omax)
+        internal static RectTransform Rect(string name, Transform parent, Vector2 amin, Vector2 amax, Vector2 omin, Vector2 omax)
         {
             var go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
@@ -400,7 +400,7 @@ namespace Sapphire
             return r;
         }
 
-        private static float BarButton(RectTransform bar, string label, float x, float w, Action onClick, string tip, bool accent)
+        internal static float BarButton(RectTransform bar, string label, float x, float w, Action onClick, string tip, bool accent)
         {
             var r = Rect("B", bar, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(x, 3f), new Vector2(x + w, -3f));
             var bg = r.gameObject.AddComponent<RoundedRectGraphic>();

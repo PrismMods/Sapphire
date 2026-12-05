@@ -209,6 +209,7 @@
         <Compile Include="Editor\Events\EventRows.cs" />
     <Compile Include="Editor\Events\MultiEdit.cs" />
     <Compile Include="Editor\Events\EventFolders.cs" />
+    <Compile Include="Editor\Events\EditorJsonEdit.cs" />
         <Compile Include="Editor\Events\EventRowsParticle.cs" />
         <Compile Include="Editor\Charting\EditorQuickChart.cs" />
         <Compile Include="Editor\Charting\EditorQuickEdit.cs" />
