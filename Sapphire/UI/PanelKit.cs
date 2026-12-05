@@ -1416,6 +1416,29 @@ namespace Sapphire.UI
             return tmp;
         }
 
+        // muted wrapped one-liner under a tool's mode tabs: what the mode does
+        internal float Hint(float y, string text)
+        {
+            float w = W - Pad * 2f;
+            var tmp = Label(text, Pad, y, w, 14f, Theme.TextMuted, 11f);
+            tmp.alignment = TextAlignmentOptions.TopLeft;
+            float h = 14f;
+            try { h = Mathf.Max(14f, tmp.GetPreferredValues(text, w, 0f).y); } catch { }
+            ((RectTransform)tmp.transform).sizeDelta = new Vector2(w, h);
+            return y - h - 6f;
+        }
+
+        // column captions over the two number fields of RandRow / FloatPairRow
+        internal float MinMaxHeader(float y, string a = null, string b = null)
+        {
+            float x = Pad + LblW + 4f;
+            float fw = (W - Pad * 2f - LblW - 4f - Gap) * 0.5f;
+            var c = new Color(0.55f, 0.55f, 0.6f, 1f);
+            Label(a ?? Loc.T("min"), x + 4f, y, fw, 12f, c, 9.5f);
+            Label(b ?? Loc.T("max"), x + fw + Gap + 4f, y, fw, 12f, c, 9.5f);
+            return y - 13f;
+        }
+
         internal void Footer(string text, float y)
             => Label(text, Pad, y, W - Pad * 2f, 12f, new Color(0.42f, 0.42f, 0.47f, 1f), 9.5f);
 

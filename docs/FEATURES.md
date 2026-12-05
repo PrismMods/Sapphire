@@ -51,6 +51,13 @@ Other QoL tools:
   in the editor, the filters play mode would have on at the selected tile (every filter event up
   to that hit, at its end value); it follows the selection and turns off when the manager closes.
 - **Event presets** — save named bundles of events (via the Inspector) and stamp them back.
+- **Track tools · Deco tools · Magic Shape** (ports of MappingHelper and MagicShapeMultiply) — a line
+  under the mode tabs says what each mode does. Selecting 2+ tiles in the editor fills every tile range in
+  the open window (typed numbers stand until the selection changes; Generate's *after tile* follows the
+  last selected tile). After **Apply** the status line counts what changed (events, decorations, tiles,
+  tile angles) and on which tiles. **Try ▶** beside Apply applies the change, plays from the range's first
+  tile, and undoes it when you stop playing — press Apply to keep it. Try leaves Lyrics' rendered PNGs in
+  the level folder; Extract has no Try.
 - **Track tools → Stairs** — breaks a straight run into steps, the way TAKIO does its `30 210` runs: a
   PositionTrack offset (default 1.5, 0.75) on every Nth tile of the range (default 6), carried onward.
   The range's first tile stays put; applying again rewrites those events instead of stacking.

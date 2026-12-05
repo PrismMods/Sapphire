@@ -23,6 +23,7 @@ namespace Sapphire
         private static int _tab; // 0 flipbook, 1 extract, 2 3d, 3 lyrics
 
         internal static bool IsOpen => _open;
+        private static readonly ToolRun.SelWatch _sel = new ToolRun.SelWatch();
 
         // flipbook state (defaults = MappingHelper's)
         private static int _fbFrom, _fbTo = -1;
@@ -89,22 +90,24 @@ namespace Sapphire
         {
             _open = !_open;
             _status = "";
-            if (_open && PanelKit.SelectionRange(out int min, out int max) && min != max)
-            {
-                _fbFrom = _d3From = _lyFrom = min;
-                _fbTo = _d3To = _lyTo = max;
-                _layoutSig = NoSig;
-            }
+            if (_open) _sel.Reset();   // Tick refills every range from the editor selection
             EditorToolbar.SyncDecoToolsHighlight();
         }
 
         internal static void Tick()
         {
+            ToolRun.Tick();
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             bool want = _open && ed != null && !ed.playMode && MainClass.EditorSuiteOn
                        && MainClass.Settings != null && MainClass.Settings.FeatToolsMods;
             if (!want) { K.Show(false); return; }
+            if (_sel.Poll(out int smin, out int smax) && smin != smax)
+            {
+                _fbFrom = _d3From = _lyFrom = smin;
+                _fbTo = _d3To = _lyTo = smax;
+                _layoutSig = NoSig;
+            }
             // Integer fold, not a string: `int + string` boxes each operand and the chain
             // compiles to string.Concat(object[]) — ~5 allocations every frame the panel is
             // open. (See EditorCopyPanel.LayoutSig.)
@@ -159,34 +162,21 @@ namespace Sapphire
 
         // ── actions ──────────────────────────────────────────────────────────
 
-        private static void DoFlipbook()
+        private static void DoFlipbook(bool tryIt)
         {
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            if (ed == null) return;
             if (DecoToolsEngine.LevelDir() == null) { SetStatus(Loc.T("Save the level first")); return; }
             if (string.IsNullOrEmpty(_fbTag)) { SetStatus(Loc.T("Enter a tag first")); return; }
             string dir = Path.Combine(DecoToolsEngine.LevelDir(), Path.GetFileName(_fbFolder.TrimEnd('/', Path.DirectorySeparatorChar)));
             if (string.IsNullOrEmpty(_fbFolder) || !Directory.Exists(dir)) { SetStatus(Loc.T("Frame folder not found in the level folder")); return; }
-            try
-            {
-                var r = Range(_fbFrom, _fbTo);
-                int used;
-                using (new SaveStateScope(ed))
-                    used = DecoToolsEngine.Flipbook(new DecoToolsEngine.FlipbookParams
-                    {
-                        From = r.Item1, To = r.Item2,
-                        Folder = _fbFolder, Tag = _fbTag, EventTag = _fbEventTag,
-                        WindowOn = _fbWindowOn, FrameStart = _fbStart, FrameEnd = _fbEnd,
-                        InitialAngleOffset = _fbInitAngle, AngleStep = _fbStep,
-                    });
-                SetStatus(used > 0 ? string.Format(Loc.T("{0} frames per tile"), used) : Loc.T("No frames found"));
-            }
-            catch (Exception ex)
-            {
-                SapphireLog.Log("DecoTools flipbook: " + ex);
-                SetStatus(string.Format(Loc.T("{0} failed — see log"), Loc.T("Flipbook")));
-            }
+            var r = Range(_fbFrom, _fbTo);
+            SetStatus(ToolRun.Apply(Loc.T("Flipbook"), r.Item1, r.Item2, () =>
+                DecoToolsEngine.Flipbook(new DecoToolsEngine.FlipbookParams
+                {
+                    From = r.Item1, To = r.Item2,
+                    Folder = _fbFolder, Tag = _fbTag, EventTag = _fbEventTag,
+                    WindowOn = _fbWindowOn, FrameStart = _fbStart, FrameEnd = _fbEnd,
+                    InitialAngleOffset = _fbInitAngle, AngleStep = _fbStep,
+                }) > 0 ? null : Loc.T("No frames found"), tryIt, SetStatus));
         }
 
         private static void DoExtract()
@@ -205,19 +195,15 @@ namespace Sapphire
             });
         }
 
-        private static void Do3D()
+        private static void Do3D(bool tryIt)
         {
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            if (ed == null) return;
             string imageAbs = InLevelDir(_d3Image, out string levelDir);
             if (levelDir == null) { SetStatus(Loc.T("Save the level first")); return; }
             if (imageAbs == null || !File.Exists(imageAbs)) { SetStatus(Loc.T("Image file not found")); return; }
-            try
+            var r = Range(_d3From, _d3To);
+            SetStatus(ToolRun.Apply(Loc.T("3D stack"), r.Item1, r.Item2, () =>
             {
-                var r = Range(_d3From, _d3To);
-                using (new SaveStateScope(ed))
-                    DecoToolsEngine.Deco3D(new DecoToolsEngine.Deco3DParams
+                DecoToolsEngine.Deco3D(new DecoToolsEngine.Deco3DParams
                     {
                         From = r.Item1, To = r.Item2,
                         Image = _d3Image, Tag = _d3Tag, Count = Math.Max(1, _d3Count),
@@ -226,20 +212,12 @@ namespace Sapphire
                         OpacityA = _d3OpA, OpacityB = _d3OpB, DepthA = _d3DepA, DepthB = _d3DepB,
                         ParA = _d3ParA, ParB = _d3ParB, ColorA = _d3ColA, ColorB = _d3ColB,
                     });
-                SetStatus(Loc.T("Applied"));
-            }
-            catch (Exception ex)
-            {
-                SapphireLog.Log("DecoTools 3D: " + ex);
-                SetStatus(string.Format(Loc.T("{0} failed — see log"), Loc.T("3D stack")));
-            }
+                return null;
+            }, tryIt, SetStatus));
         }
 
-        private static void DoLyrics()
+        private static void DoLyrics(bool tryIt)
         {
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            if (ed == null) return;
             if (string.IsNullOrEmpty(_lyTag)) { SetStatus(Loc.T("Enter a tag first")); return; }
             if (string.IsNullOrWhiteSpace(_lyText)) { SetStatus(Loc.T("Enter the lyric text")); return; }
             if (_lyAsDeco)
@@ -252,12 +230,10 @@ namespace Sapphire
                 if (_lyText.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                 { SetStatus(Loc.T("Lyric contains characters invalid in file names")); return; }
             }
-            try
+            var r = Range(_lyFrom, _lyTo);
+            SetStatus(ToolRun.Apply(Loc.T("Lyrics"), r.Item1, r.Item2, () =>
             {
-                var r = Range(_lyFrom, _lyTo);
-                int parts;
-                using (new SaveStateScope(ed))
-                    parts = DecoToolsEngine.Lyric(new DecoToolsEngine.LyricParams
+                DecoToolsEngine.Lyric(new DecoToolsEngine.LyricParams
                     {
                         From = r.Item1, To = r.Item2,
                         Text = _lyText, SplitByChar = _lySplitChar, AllAtOnce = _lyAllAtOnce,
@@ -281,13 +257,8 @@ namespace Sapphire
                         DisRot = RR(_lyDisRotOn, _lyDisRotMin, _lyDisRotMax), DisScale = RR(_lyDisScaOn, _lyDisScaMin, _lyDisScaMax),
                         DisOpacityOn = _lyDisOpOn, DisOpacity = _lyDisOpacity, DisappearEase = _lyDisEase,
                     });
-                SetStatus(string.Format(Loc.T("Generated {0} lyric parts"), parts));
-            }
-            catch (Exception ex)
-            {
-                SapphireLog.Log("DecoTools lyrics: " + ex);
-                SetStatus(string.Format(Loc.T("{0} failed — see log"), Loc.T("Lyrics")));
-            }
+                return null;
+            }, tryIt, SetStatus));
         }
 
         // ── UI ───────────────────────────────────────────────────────────────
@@ -309,6 +280,7 @@ namespace Sapphire
             float y = -34f;
             y = K.TabRow(y, new[] { Loc.T("Flipbook"), Loc.T("Extract"), Loc.T("3D stack"), Loc.T("Lyrics") },
                          _tab, i => { _tab = i; _status = ""; Refresh(); });
+            y = K.Hint(y, Loc.T(TabHints[_tab]));
 
             switch (_tab)
             {
@@ -325,6 +297,14 @@ namespace Sapphire
             K.SetHeight(y);
         }
 
+        private static readonly string[] TabHints =
+        {
+            "On each tile, flips one decoration through a folder of numbered images, one frame every Angle per frame.",
+            "Splits a video in the level folder into numbered frames for Flipbook.",
+            "Stacks copies of one image on each tile, values eased from → to, for a 3D-looking pile.",
+            "Places lyric words or letters as text (or PNG) decorations that animate in, and optionally out.",
+        };
+
         private static float BuildFlipbook(float y)
         {
             y = K.RangeRow(y, () => _fbFrom, () => _fbTo, (a, b) => { _fbFrom = a; _fbTo = b; }, Refresh, SetStatus);
@@ -336,8 +316,7 @@ namespace Sapphire
                 y = K.PairRow(y, Loc.T("Frames"), () => _fbStart, () => _fbEnd, (a, b) => { _fbStart = Math.Max(1, a); _fbEnd = Math.Max(1, b); });
             y = K.FloatRow(y, Loc.T("Start angle"), _fbInitAngle, v => _fbInitAngle = v);
             y = K.FloatRow(y, Loc.T("Angle per frame"), _fbStep, v => _fbStep = v);
-            y -= 4f;
-            return K.PrimaryRow(y, Loc.T("Create flipbook"), DoFlipbook);
+            return ApplyRow(y, DoFlipbook, Loc.T("Create flipbook"));
         }
 
         private static float BuildExtract(float y)
@@ -371,9 +350,7 @@ namespace Sapphire
             y = K.FloatPairRow(y, Loc.T("Parallax X f/t"), () => _d3ParA.x, () => _d3ParB.x, (a, b) => { _d3ParA.x = a; _d3ParB.x = b; });
             y = K.FloatPairRow(y, Loc.T("Parallax Y f/t"), () => _d3ParA.y, () => _d3ParB.y, (a, b) => { _d3ParA.y = a; _d3ParB.y = b; });
             y = HexPairRow(y, Loc.T("Color from/to"), () => _d3ColA, () => _d3ColB, (a, b) => { _d3ColA = a; _d3ColB = b; });
-            y -= 4f;
-            K.Cell(Loc.T("Create stack"), Pad, y, K.W - Pad * 2f, RowH + 2f, Do3D, true, true);
-            return y - (RowH + 2f) - 10f;
+            return ApplyRow(y, Do3D, Loc.T("Create stack"));
         }
 
         private static float BuildLyrics(float y)
@@ -390,6 +367,7 @@ namespace Sapphire
             y = K.FloatPairRow(y, Loc.T("Spacing X/Y"), () => _lyInterval.x, () => _lyInterval.y, (a, b) => { _lyInterval.x = a; _lyInterval.y = b; });
             y = K.FloatRow(y, Loc.T("Part stagger (°)"), _lyTimeInterval, v => _lyTimeInterval = v);
             y = K.FloatRow(y, Loc.T("Duration"), _lyDuration, v => _lyDuration = Mathf.Max(0f, v));
+            y = K.MinMaxHeader(y);
             y = K.RandRow(y, Loc.T("X offset"), () => _lyXOn, v => _lyXOn = v, () => _lyXMin, () => _lyXMax, (a, b) => { _lyXMin = a; _lyXMax = b; });
             y = K.RandRow(y, Loc.T("Y offset"), () => _lyYOn, v => _lyYOn = v, () => _lyYMin, () => _lyYMax, (a, b) => { _lyYMin = a; _lyYMax = b; });
             y = K.RandRow(y, Loc.T("Pivot X"), () => _lyPxOn, v => _lyPxOn = v, () => _lyPxMin, () => _lyPxMax, (a, b) => { _lyPxMin = a; _lyPxMax = b; });
@@ -422,6 +400,7 @@ namespace Sapphire
             {
                 y = K.FloatRow(y, Loc.T("After (beats)"), _lyDisAfter, v => _lyDisAfter = v);
                 y = K.FloatRow(y, Loc.T("Duration"), _lyDisDur, v => _lyDisDur = Mathf.Max(0f, v));
+                y = K.MinMaxHeader(y);
                 y = K.RandRow(y, Loc.T("X offset"), () => _lyDisXOn, v => _lyDisXOn = v, () => _lyDisXMin, () => _lyDisXMax, (a, b) => { _lyDisXMin = a; _lyDisXMax = b; });
                 y = K.RandRow(y, Loc.T("Y offset"), () => _lyDisYOn, v => _lyDisYOn = v, () => _lyDisYMin, () => _lyDisYMax, (a, b) => { _lyDisYMin = a; _lyDisYMax = b; });
                 y = K.RandRow(y, Loc.T("Rotation"), () => _lyDisRotOn, v => _lyDisRotOn = v, () => _lyDisRotMin, () => _lyDisRotMax, (a, b) => { _lyDisRotMin = a; _lyDisRotMax = b; });
@@ -430,8 +409,15 @@ namespace Sapphire
                 y = K.EaseRow(y, () => _lyDisEase, v => _lyDisEase = v);
             }
 
+            if (_lyAsDeco) y = K.Hint(y, Loc.T("Try leaves the rendered PNGs in the level folder; only the level is undone."));
+            return ApplyRow(y, DoLyrics, Loc.T("Generate lyrics"));
+        }
+
+        // [Apply] [Try ▶] — Try applies, plays from the range start, undoes when play stops
+        private static float ApplyRow(float y, Action<bool> run, string label)
+        {
             y -= 4f;
-            return K.PrimaryRow(y, Loc.T("Generate lyrics"), DoLyrics);
+            return K.PrimaryRow(y, label, () => run(false), Loc.T("Try ▶"), () => run(true));
         }
 
         // [label] [hexA] [hexB]

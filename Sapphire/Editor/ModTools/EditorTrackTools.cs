@@ -21,7 +21,8 @@ namespace Sapphire
         private static TextMeshProUGUI _statusTmp;
         private static long _layoutSig = NoSig;
         private const long NoSig = long.MinValue;   // forces a rebuild; the fold below never produces it
-        private static int _tab; // 0 fade-in, 1 fade-out, 2 explode, 3 size, 4 multi, 5 generate
+        private static int _tab; // 0 fade-in, 1 fade-out, 2 explode, 3 size, 4 multi, 5 generate, 6 stairs
+        private static readonly ToolRun.SelWatch _sel = new ToolRun.SelWatch();
 
         internal static bool IsOpen => _open;
 
@@ -94,18 +95,13 @@ namespace Sapphire
         {
             _open = !_open;
             _status = "";
-            if (_open && SelectionRange(out int min, out int max) && min != max)
-            {
-                _in.From = _out.From = _ex.From = _szFrom = _muFrom = min;
-                _in.To = _out.To = _ex.To = _szTo = _muTo = max;
-                _gtAt = max;
-                _layoutSig = NoSig;
-            }
+            if (_open) _sel.Reset();   // Tick refills every range from the editor selection
             EditorToolbar.SyncTrackToolsHighlight();
         }
 
         internal static void Tick()
         {
+            ToolRun.Tick();
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             bool want = _open && ed != null && !ed.playMode && MainClass.EditorSuiteOn
@@ -115,6 +111,17 @@ namespace Sapphire
                 K.Show(false);
                 SyncPreviewTransition(ed);
                 return;
+            }
+            // Ranges follow the editor selection (2+ tiles); typed numbers stand until it changes.
+            if (_sel.Poll(out int smin, out int smax))
+            {
+                if (smin != smax)
+                {
+                    _in.From = _out.From = _ex.From = _szFrom = _muFrom = _stFrom = smin;
+                    _in.To = _out.To = _ex.To = _szTo = _muTo = _stTo = smax;
+                }
+                _layoutSig = NoSig;
+                if (_gtAt != smax) { _gtAt = smax; PreviewRefresh(); }   // ghosts move with the tile
             }
             // Integer fold, not a string: `int + string` boxes each operand and the chain
             // compiles to string.Concat(object[]) — ~5 allocations every frame the panel is
@@ -169,22 +176,11 @@ namespace Sapphire
         private static TrackToolsEngine.RandRange RR(bool on, float min, float max)
             => new TrackToolsEngine.RandRange(on, min, max);
 
-        private static void Run(string label, Action body)
+        // body returns null on success or a message to show instead (see ToolRun.Apply)
+        private static void Run(string label, int from, int to, bool tryIt, Func<string> body)
         {
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            if (ed == null) return;
             if (ADOBase.lm.isOldLevel) { SetStatus(Loc.T("Needs a modern (mesh-floor) level")); return; }
-            try
-            {
-                using (new SaveStateScope(ed)) body();
-                SetStatus(Loc.T("Applied"));
-            }
-            catch (Exception ex)
-            {
-                SapphireLog.Log("TrackTools " + label + ": " + ex);
-                SetStatus(string.Format(Loc.T("{0} failed — see log"), label));
-            }
+            SetStatus(ToolRun.Apply(label, from, to, body, tryIt, SetStatus));
         }
 
         private static TrackToolsEngine.FadeParams FadeParamsOf(FadeState s)
@@ -203,40 +199,47 @@ namespace Sapphire
             };
         }
 
-        private static void DoFade()
+        private static void DoFade(bool tryIt)
         {
-            if (_tab == 0) Run(Loc.T("Fade in"), () => TrackToolsEngine.FadeIn(FadeParamsOf(_in)));
-            else if (_tab == 1) Run(Loc.T("Fade out"), () => TrackToolsEngine.FadeOut(FadeParamsOf(_out)));
-            else Run(Loc.T("Explode"), () => TrackToolsEngine.Explode(FadeParamsOf(_ex)));
+            var s = _tab == 0 ? _in : _tab == 1 ? _out : _ex;
+            var p = FadeParamsOf(s);
+            string label = _tab == 0 ? Loc.T("Fade in") : _tab == 1 ? Loc.T("Fade out") : Loc.T("Explode");
+            Run(label, p.From, p.To, tryIt, () =>
+            {
+                if (_tab == 0) TrackToolsEngine.FadeIn(p);
+                else if (_tab == 1) TrackToolsEngine.FadeOut(p);
+                else TrackToolsEngine.Explode(p);
+                return null;
+            });
         }
 
-        private static void DoSize()
+        private static void DoSize(bool tryIt)
         {
             var range = ResolveRange(_szFrom, _szTo);
-            Run(Loc.T("Size"), () => TrackToolsEngine.SizeChange(new TrackToolsEngine.SizeParams
+            Run(Loc.T("Size"), range.Item1, range.Item2, tryIt, () => { TrackToolsEngine.SizeChange(new TrackToolsEngine.SizeParams
             {
                 From = range.Item1, To = range.Item2,
                 PosOn = _szPosOn, PosFrom = _szPosA, PosTo = _szPosB,
                 RadiusOn = _szRadOn, RadiusFrom = _szRadA, RadiusTo = _szRadB,
                 PlanetsOn = _szPlaOn, PlanetsFrom = _szPlaA, PlanetsTo = _szPlaB,
                 Ease = _szEase,
-            }));
+            }); return null; });
         }
 
-        private static void DoStairs()
+        private static void DoStairs(bool tryIt)
         {
             var range = ResolveRange(_stFrom, _stTo);
-            int n = 0;
-            Run(Loc.T("Stairs"), () => n = TrackToolsEngine.Stairs(range.Item1, range.Item2, _stEvery, new Vector2(_stX, _stY)));
-            if (n > 0) SetStatus(string.Format(Loc.T("{0} steps"), n));
+            Run(Loc.T("Stairs"), range.Item1, range.Item2, tryIt, () =>
+                TrackToolsEngine.Stairs(range.Item1, range.Item2, _stEvery, new Vector2(_stX, _stY)) > 0
+                    ? null : Loc.T("No steps — the range is shorter than N tiles"));
         }
 
-        private static void DoMulti()
+        private static void DoMulti(bool tryIt)
         {
             var range = ResolveRange(_muFrom, _muTo);
             if (_muMode == 0)
             {
-                Run(Loc.T("Multi-track"), () => TrackToolsEngine.MultiTrackCreate(new TrackToolsEngine.MultiParams
+                Run(Loc.T("Multi-track"), range.Item1, range.Item2, tryIt, () => { TrackToolsEngine.MultiTrackCreate(new TrackToolsEngine.MultiParams
                 {
                     From = range.Item1, To = range.Item2,
                     Centralized = _muCentral, TrackRotation = _muRotation,
@@ -244,12 +247,12 @@ namespace Sapphire
                     UseIncreasingDepth = _muDepthOn, InitialDepth = _muDepth0, IncreasingValue = _muDepthStep,
                     ChangeParallax = _muParaOn, ParallaxFrom = _muParaA, ParallaxTo = _muParaB,
                     AffectPlanet = _muParaPlanet,
-                }));
+                }); return null; });
             }
             else
             {
                 if (string.IsNullOrEmpty(_muTag)) { SetStatus(Loc.T("Enter the copies' tag first")); return; }
-                Run(Loc.T("Animate copies"), () => TrackToolsEngine.MultiTrackAnimate(new TrackToolsEngine.MultiAnimParams
+                Run(Loc.T("Animate copies"), range.Item1, range.Item2, tryIt, () => { TrackToolsEngine.MultiTrackAnimate(new TrackToolsEngine.MultiAnimParams
                 {
                     From = range.Item1, To = range.Item2,
                     Appear = _muAppear, Distributed = _muDistributed,
@@ -261,23 +264,21 @@ namespace Sapphire
                     AngleOffset = _muAngle, Ease = _muEase,
                     ScaleRevertOn = _muRevOn, ScaleRevertTo = _muRevTo,
                     ParallaxRevertOn = _muPRevOn, ParallaxRevertTo = _muPRevTo,
-                }));
+                }); return null; });
             }
         }
 
-        private static void DoGenerate()
+        private static void DoGenerate(bool tryIt)
         {
             int at = Mathf.Clamp(Resolve(_gtAt), 0, Len());
             int added = 0;
-            Run(Loc.T("Generate"), () => { added = TrackToolsEngine.Generate(at, _gtAngles, Math.Max(1, _gtCount)); });
-            if (added > 0)
+            Run(Loc.T("Generate"), at, at, tryIt, () =>
             {
-                _gtPreview = false;
-                Refresh();
-                SetStatus(string.Format(Loc.T("Added {0} tiles"), added));
-            }
-            else if (added == 0 && _status == Loc.T("Applied"))
-                SetStatus(Loc.T("No angles parsed — e.g. 45 90T 135"));
+                added = TrackToolsEngine.Generate(at, _gtAngles, Math.Max(1, _gtCount));
+                return added > 0 ? null : Loc.T("No angles parsed — e.g. 45 90T 135");
+            });
+            // Try too: left on, the ghosts redraw after the undo and look like the added tiles
+            if (added > 0) { _gtPreview = false; Refresh(); }
         }
 
         // ── UI ───────────────────────────────────────────────────────────────
@@ -300,6 +301,7 @@ namespace Sapphire
             y = K.TabRow(y, new[] { Loc.T("Fade in"), Loc.T("Fade out"), Loc.T("Explode"),
                                     Loc.T("Size"), Loc.T("Multi"), Loc.T("Generate"), Loc.T("Stairs") }, _tab,
                          i => { _tab = i; _status = ""; Refresh(); }, perRow: 4);
+            if (_tab != 4) y = K.Hint(y, Loc.T(TabHints[_tab]));   // Multitrack hints per sub-mode
 
             switch (_tab)
             {
@@ -319,10 +321,22 @@ namespace Sapphire
             K.SetHeight(y);
         }
 
+        private static readonly string[] TabHints =
+        {
+            "Tiles start hidden and fly in from the offsets below, a few tiles ahead of the planet.",
+            "Tiles fly off to the offsets below once the planet has passed them.",
+            "Each hit pushes the nearby tiles (Tiles from planet) out and back, rippling outward.",
+            "Eases track scale, tile radius and planet size from → to across the range.",
+            null,
+            "Adds tiles after the chosen tile from an angle list (T = twirl); ghost tiles preview them.",
+            "Shifts every Nth tile by the offset, carried onward, so a straight run climbs like stairs.",
+        };
+
         private static float BuildFade(float y, FadeState s, bool appear, bool explode = false)
         {
             y = RangeRow(y, () => s.From, () => s.To, (a, b) => { s.From = a; s.To = b; });
-            y = PairRow(y, explode ? Loc.T("Window (rel)") : Loc.T("Move window"), () => s.WinFrom, () => s.WinTo,
+            // MoveTrack startTile/endTile relative to the planet's tile: 8 = the tile 8 ahead, -1 = the one just passed
+            y = PairRow(y, Loc.T("Tiles from planet"), () => s.WinFrom, () => s.WinTo,
                 (a, b) => { s.WinFrom = a; s.WinTo = b; });
             y = FieldRow(y, Loc.T("Duration"), s.Duration.ToString("0.###"), v =>
             { float f; if (ExprEval.TryParseFloat(v, out f)) s.Duration = Mathf.Max(0f, f); });
@@ -331,6 +345,7 @@ namespace Sapphire
                 ToggleRow(y, Loc.T("Duration follows BPM"), s.MatchBpm, v => s.MatchBpm = v);
                 y -= RowH + Gap;
             }
+            y = K.MinMaxHeader(y);
             y = RandRow(y, Loc.T("X offset"), () => s.XOn, v => s.XOn = v, () => s.XMin, () => s.XMax, (a, b) => { s.XMin = a; s.XMax = b; });
             y = RandRow(y, Loc.T("Y offset"), () => s.YOn, v => s.YOn = v, () => s.YMin, () => s.YMax, (a, b) => { s.YMin = a; s.YMax = b; });
             y = RandRow(y, Loc.T("Rotation"), () => s.RotOn, v => s.RotOn = v, () => s.RotMin, () => s.RotMax, (a, b) => { s.RotMin = a; s.RotMax = b; });
@@ -343,19 +358,25 @@ namespace Sapphire
             y = FieldRow(y, explode ? Loc.T("Step angle") : Loc.T("Angle offset"), s.AngleOffset.ToString("0.###"), v =>
             { float f; if (ExprEval.TryParseFloat(v, out f)) s.AngleOffset = f; });
             y = EaseRow(y, () => s.Ease, v => s.Ease = v);
+            return ApplyRow(y, DoFade);
+        }
+
+        // [Apply] [Try ▶] — Try applies, plays from the range start, undoes when play stops
+        private static float ApplyRow(float y, Action<bool> run, string label = null)
+        {
             y -= 4f;
-            return K.PrimaryRow(y, Loc.T("Apply"), DoFade);
+            return K.PrimaryRow(y, label ?? Loc.T("Apply"), () => run(false), Loc.T("Try ▶"), () => run(true));
         }
 
         private static float BuildSize(float y)
         {
             y = RangeRow(y, () => _szFrom, () => _szTo, (a, b) => { _szFrom = a; _szTo = b; });
+            y = K.MinMaxHeader(y, Loc.T("from"), Loc.T("to"));
             y = RandRow(y, Loc.T("Track scale"), () => _szPosOn, v => _szPosOn = v, () => _szPosA, () => _szPosB, (a, b) => { _szPosA = a; _szPosB = b; });
             y = RandRow(y, Loc.T("Radius"), () => _szRadOn, v => _szRadOn = v, () => _szRadA, () => _szRadB, (a, b) => { _szRadA = a; _szRadB = b; });
             y = RandRow(y, Loc.T("Planets"), () => _szPlaOn, v => _szPlaOn = v, () => _szPlaA, () => _szPlaB, (a, b) => { _szPlaA = a; _szPlaB = b; });
             y = EaseRow(y, () => _szEase, v => _szEase = v);
-            y -= 4f;
-            return K.PrimaryRow(y, Loc.T("Apply"), DoSize);
+            return ApplyRow(y, DoSize);
         }
 
         private static float BuildStairs(float y)
@@ -367,8 +388,7 @@ namespace Sapphire
             { float f; if (ExprEval.TryParseFloat(v, out f)) _stX = f; });
             y = FieldRow(y, Loc.T("Y offset"), _stY.ToString("0.###"), v =>
             { float f; if (ExprEval.TryParseFloat(v, out f)) _stY = f; });
-            y -= 4f;
-            return K.PrimaryRow(y, Loc.T("Apply"), DoStairs);
+            return ApplyRow(y, DoStairs);
         }
 
         private static float BuildMulti(float y)
@@ -377,6 +397,9 @@ namespace Sapphire
             K.Cell(Loc.T("Copies"), Pad, y, half, RowH, () => { _muMode = 0; Refresh(); }, false).color = PanelKit.Tint(_muMode == 0);
             K.Cell(Loc.T("Animate"), Pad + half + Gap, y, half, RowH, () => { _muMode = 1; Refresh(); }, false).color = PanelKit.Tint(_muMode == 1);
             y -= RowH + Gap;
+            y = K.Hint(y, _muMode == 0
+                ? Loc.T("Copies the range as a decoration track (planets optional), tagged so Animate can move it.")
+                : Loc.T("Moves the tagged copies in or out tile by tile, like Fade in/out."));
 
             y = RangeRow(y, () => _muFrom, () => _muTo, (a, b) => { _muFrom = a; _muTo = b; });
             y = FieldRow(y, Loc.T("Tag"), _muTag, v => _muTag = v.Trim());
@@ -399,8 +422,7 @@ namespace Sapphire
                     () => _muParaA, () => _muParaB, (a, b) => { _muParaA = a; _muParaB = b; });
                 ToggleRow(y, Loc.T("Parallax affects planets"), _muParaPlanet, v => _muParaPlanet = v);
                 y -= RowH + Gap;
-                y -= 4f;
-                K.Cell(Loc.T("Create copies"), Pad, y, K.W - Pad * 2f, RowH + 2f, DoMulti, true, true);
+                return ApplyRow(y, DoMulti, Loc.T("Create copies"));
             }
             else
             {
@@ -413,6 +435,7 @@ namespace Sapphire
                 { int n; if (ExprEval.TryParseInt(v, out n)) _muTagOffset = n; });
                 y = FieldRow(y, Loc.T("Duration"), _muDuration.ToString("0.###"), v =>
                 { float f; if (ExprEval.TryParseFloat(v, out f)) _muDuration = Mathf.Max(0f, f); });
+                y = K.MinMaxHeader(y);
                 y = RandRow(y, Loc.T("X offset"), () => _muXOn, v => _muXOn = v, () => _muXMin, () => _muXMax, (a, b) => { _muXMin = a; _muXMax = b; });
                 y = RandRow(y, Loc.T("Y offset"), () => _muYOn, v => _muYOn = v, () => _muYMin, () => _muYMax, (a, b) => { _muYMin = a; _muYMax = b; });
                 y = RandRow(y, Loc.T("Rotation"), () => _muRotOn, v => _muRotOn = v, () => _muRotMin, () => _muRotMax, (a, b) => { _muRotMin = a; _muRotMax = b; });
@@ -427,10 +450,8 @@ namespace Sapphire
                 y = FieldRow(y, Loc.T("Angle offset"), _muAngle.ToString("0.###"), v =>
                 { float f; if (ExprEval.TryParseFloat(v, out f)) _muAngle = f; });
                 y = EaseRow(y, () => _muEase, v => _muEase = v);
-                y -= 4f;
-                return K.PrimaryRow(y, Loc.T("Apply"), DoMulti);
+                return ApplyRow(y, DoMulti);
             }
-            return y - (RowH + 2f) - 10f;
         }
 
         private static float BuildGenerate(float y)
@@ -451,8 +472,8 @@ namespace Sapphire
             y = FieldRow(y, Loc.T("Repeat"), _gtCount.ToString(), v =>
             { int n; if (ExprEval.TryParseInt(v, out n)) { _gtCount = Math.Max(1, n); PreviewRefresh(); } });
             ToggleRow(y, Loc.T("Preview (ghost tiles)"), _gtPreview, v => { _gtPreview = v; });
-            y -= RowH + Gap + 4f;
-            return K.PrimaryRow(y, Loc.T("Generate"), DoGenerate);
+            y -= RowH + Gap;
+            return ApplyRow(y, DoGenerate, Loc.T("Generate"));
         }
 
         // ── row builders (thin wrappers over PanelKit's shared rows) ─────────

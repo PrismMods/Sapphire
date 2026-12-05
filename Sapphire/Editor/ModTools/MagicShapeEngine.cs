@@ -110,6 +110,7 @@ namespace Sapphire
             var err = CollectExceptions(editor, floors, false, null);
             if (err != null) return err;
             double totalValue = 0;
+            var pauses = new List<LevelEvent>();   // added only once every tile passed: an error return keeps the level as it was
             var pathDataCopy = new StringBuilder(editor.levelData.pathData);
             List<float> angleDataCopy = editor.levelData.angleData.ToList();
             for (int i = floors[0].seqID; i <= floors.Last().seqID - 1; i++)
@@ -134,7 +135,7 @@ namespace Sapphire
                     LevelEvent ev = new LevelEvent(floor.seqID, LevelEventType.Pause);
                     ev["duration"] = (float)((int)(angleLength / multiplier / 360) + 1);
                     ev["angleCorrectionDir"] = angleCorrection.Value;
-                    editor.events.Add(ev);
+                    pauses.Add(ev);
                 }
                 if (editor.levelData.isOldLevel)
                 {
@@ -153,6 +154,7 @@ namespace Sapphire
                     angleDataCopy.Insert(floor.seqID, applyAngle);
                 }
             }
+            foreach (var ev in pauses) editor.events.Add(ev);
             editor.levelData.pathData = pathDataCopy.ToString();
             editor.levelData.angleData = angleDataCopy;
             editor.RemakePath(true);

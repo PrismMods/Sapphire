@@ -199,6 +199,7 @@
         <Compile Include="Editor\ModTools\EditorTrackTools.cs" />
         <Compile Include="Editor\ModTools\DecoToolsEngine.cs" />
         <Compile Include="Editor\ModTools\EditorDecoTools.cs" />
+        <Compile Include="Editor\ModTools\ToolRun.cs" />
         <Compile Include="Editor\Events\EventRows.cs" />
         <Compile Include="Editor\Events\EventRowsParticle.cs" />
         <Compile Include="Editor\Charting\EditorQuickChart.cs" />

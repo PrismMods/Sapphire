@@ -39,6 +39,7 @@ namespace Sapphire
         private static int _rStart, _rEnd = -1;
         private static float _rDeg;
         private static int _tab;            // 0 multiply, 1 create, 2 rotate
+        private static readonly ToolRun.SelWatch _sel = new ToolRun.SelWatch();
 
         internal static bool IsOpen => _open;
         internal static PanelKit Kit => K;
@@ -53,13 +54,13 @@ namespace Sapphire
         {
             _open = !_open;
             _status = "";
-            if (_open && SelectionRange(out int min, out int max) && min != max)
-            { _cStart = min; _cEnd = max; _rStart = min; _rEnd = max; _layoutSig = NoSig; }
+            if (_open) _sel.Reset();   // Tick refills the ranges from the editor selection
             EditorToolbar.SyncMagicShapeHighlight();
         }
 
         internal static void Tick()
         {
+            ToolRun.Tick();
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             bool want = _open && ed != null && !ed.playMode && MainClass.EditorSuiteOn
@@ -69,6 +70,12 @@ namespace Sapphire
                 K.Show(false);
                 SyncPreviewTransition(ed);
                 return;
+            }
+            // Multiply's selection readout + Create/Rotate ranges follow the editor selection
+            if (_sel.Poll(out int smin, out int smax))
+            {
+                if (smin != smax) { _cStart = _rStart = smin; _cEnd = _rEnd = smax; }
+                _layoutSig = NoSig;
             }
             // Integer fold, not a string: `int + string` boxes each operand and the chain
             // compiles to string.Concat(object[]) — ~4 allocations every frame the panel is
@@ -106,15 +113,12 @@ namespace Sapphire
 
         // ── actions ─────────────────────────────────────────────────────────
 
-        private static void DoMultiply()
+        private static void DoMultiply(bool tryIt)
         {
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            if (ed == null) return;
-            Tuple<int, Dictionary<string, object>> result;
-            try
+            SelectionRange(out int min, out int max);
+            SetStatus(ToolRun.Apply(Loc.T("Multiply"), min, max, () =>
             {
-                using (new SaveStateScope(ed, false, false, false))
+                Tuple<int, Dictionary<string, object>> result;
                 {
                     MagicShapeEngine.TwirlDir? dir =
                         _mTwirl == 1 ? MagicShapeEngine.TwirlDir.None
@@ -130,14 +134,8 @@ namespace Sapphire
                     else
                         result = MagicShapeEngine.MultiplyWithAngle(_mMult, _mCorr == 0 ? (int?)null : _mCorr - 2);
                 }
-            }
-            catch (Exception ex)
-            {
-                SapphireLog.Log("MagicShape: multiply failed: " + ex);
-                SetStatus(Loc.T("Multiply failed — see log"));
-                return;
-            }
-            SetStatus(ResultMessage(result));
+                return result.Item1 == 1 ? null : ResultMessage(result);
+            }, tryIt, SetStatus));
         }
 
         private static string ResultMessage(Tuple<int, Dictionary<string, object>> r)
@@ -157,51 +155,34 @@ namespace Sapphire
             }
         }
 
-        private static void DoCreate()
+        private static void DoCreate(bool tryIt)
         {
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            if (ed == null) return;
             if (ADOBase.lm.isOldLevel) { SetStatus(Loc.T("Needs a modern (mesh-floor) level")); return; }
             if (_cVerts < 2) { SetStatus(Loc.T("Vertices must be at least 2")); return; }
             int len = ADOBase.lm.floorAngles.Length;
             int start = Mathf.Clamp(ResolveIdx(_cStart, len), 0, len);
             int end = Mathf.Clamp(ResolveIdx(_cEnd, len), 0, len);
-            try
+            bool ok = false;
+            string msg = ToolRun.Apply(Loc.T("Create"), start, end, () =>
+            { MagicShapeEngine.CreateShape(start, end, _cVerts, _cInverse); ok = true; return null; }, tryIt, SetStatus);
+            // Try too: left on, the ghosts redraw after the undo (and shift the real tiles), so the
+            // reverted level looks exactly like the shape was made.
+            if (ok)
             {
-                using (new SaveStateScope(ed))
-                    MagicShapeEngine.CreateShape(start, end, _cVerts, _cInverse);
                 _cPreview = false;
                 _layoutSig = NoSig; // preview toggle tint refresh
-                SetStatus(Loc.T("Shape created"));
             }
-            catch (Exception ex)
-            {
-                SapphireLog.Log("MagicShape: create failed: " + ex);
-                SetStatus(Loc.T("Create failed — see log"));
-            }
+            SetStatus(msg);
         }
 
-        private static void DoRotate()
+        private static void DoRotate(bool tryIt)
         {
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            if (ed == null) return;
             if (ADOBase.lm.isOldLevel) { SetStatus(Loc.T("Needs a modern (mesh-floor) level")); return; }
             int len = ADOBase.lm.floorAngles.Length;
             int start = Mathf.Clamp(ResolveIdx(_rStart, len), 0, len);
             int end = Mathf.Clamp(ResolveIdx(_rEnd, len), 0, len);
-            try
-            {
-                using (new SaveStateScope(ed))
-                    MagicShapeEngine.Rotate(start, end, _rDeg);
-                SetStatus(Loc.T("Applied"));
-            }
-            catch (Exception ex)
-            {
-                SapphireLog.Log("MagicShape: rotate failed: " + ex);
-                SetStatus(Loc.T("Rotate failed — see log"));
-            }
+            SetStatus(ToolRun.Apply(Loc.T("Rotate"), start, end, () =>
+            { MagicShapeEngine.Rotate(start, end, _rDeg); return null; }, tryIt, SetStatus));
         }
 
         private static int ResolveIdx(int v, int len) => v < 0 ? len : v;
@@ -236,6 +217,8 @@ namespace Sapphire
 
             y = K.TabRow(y, new[] { Loc.T("Multiply"), Loc.T("Create"), Loc.T("Rotate") }, _tab,
                          i => { _tab = i; _status = ""; });
+            if (_tab == 1) y = K.Hint(y, Loc.T("Repeats the range's angles around N vertices, each copy rotated, closing it into a magic shape; ghost tiles preview it."));
+            else if (_tab == 2) y = K.Hint(y, Loc.T("Turns every tile angle in the range by Degrees (midspins skipped)."));
 
             if (_tab == 0) y = BuildMultiply(y);
             else if (_tab == 1) y = BuildCreate(y);
@@ -256,6 +239,15 @@ namespace Sapphire
             K.Cell(Loc.T("Multiplier"), Pad + half + Gap, y, half, RowH, () => { _mMode = 1; }, false)
                 .color = PanelKit.Tint(_mMode == 1);
             y -= RowH + Gap;
+            y = K.Hint(y, _mMode == 0
+                ? Loc.T("Each selected tile gets a SetSpeed so it lasts one beat at this BPM, whatever its angle.")
+                : _mReshape
+                    ? Loc.T("Keeps the rhythm and scales the selected tile angles by 1/×.")
+                    : Loc.T("Multiplies the speed of every selected tile by ×."));
+            bool sel = SelectionRange(out int smin, out int smax) && smin != smax;
+            K.Label(sel ? string.Format(Loc.T("Selected: tiles {0}–{1}"), smin, smax) : Loc.T("Select 2+ tiles in the editor"),
+                Pad, y, K.W - Pad * 2f, 16f, sel ? Theme.Text : Theme.Accent, 11.5f);
+            y -= 20f;
 
             if (_mMode == 0)
                 y = FieldRow(y, Loc.T("BPM"), _mBpm.ToString("0.###"), v =>
@@ -266,10 +258,11 @@ namespace Sapphire
 
             if (!(_mMode == 1 && _mReshape))
             {
-                y = SegRow(y, Loc.T("Write as"), new[] { Loc.T("BPM"), "×" }, () => _mWriteAs, v => _mWriteAs = v);
+                y = SegRow(y, Loc.T("Write speed as"), new[] { Loc.T("BPM"), "×" }, () => _mWriteAs, v => _mWriteAs = v);
                 y = SegRow(y, Loc.T("Twirls"), new[] { Loc.T("Keep"), Loc.T("Strip"), Loc.T("Inner"), Loc.T("Outer") },
                     () => _mTwirl, v => _mTwirl = v);
-                y = SegRow(y, Loc.T("Top icon"), new[] { Loc.T("Speed"), Loc.T("Twirl") }, () => _mIcon, v => _mIcon = v);
+                y = SegRow(y, Loc.T("Icon on top"), new[] { Loc.T("Speed"), Loc.T("Twirl") }, () => _mIcon, v => _mIcon = v);
+                y = K.Hint(y, Loc.T("Twirls: Inner/Outer add one at each corner (toward the sharp / wide side). Icon on top: which bubble shows when a tile has both."));
             }
             if (_mMode == 1)
             {
@@ -279,8 +272,7 @@ namespace Sapphire
                     y = SegRow(y, Loc.T("Angle fix"), new[] { Loc.T("Off"), "-1", "0", "+1" }, () => _mCorr, v => _mCorr = v);
             }
 
-            y -= 4f;
-            return K.PrimaryRow(y, Loc.T("Apply to selection"), DoMultiply);
+            return ApplyRow(y, DoMultiply, Loc.T("Apply to selection"));
         }
 
         private static float BuildCreate(float y)
@@ -291,8 +283,8 @@ namespace Sapphire
             ToggleRow(y, Loc.T("Inverse direction"), _cInverse, v => _cInverse = v);
             y -= RowH + Gap;
             ToggleRow(y, Loc.T("Preview (ghost tiles)"), _cPreview, v => { _cPreview = v; });
-            y -= RowH + Gap + 4f;
-            return K.PrimaryRow(y, Loc.T("Create shape"), DoCreate);
+            y -= RowH + Gap;
+            return ApplyRow(y, DoCreate, Loc.T("Create shape"));
         }
 
         private static float BuildRotate(float y)
@@ -300,8 +292,14 @@ namespace Sapphire
             y = RangeRow(y, () => _rStart, () => _rEnd, (a, b) => { _rStart = a; _rEnd = b; }, true);
             y = FieldRow(y, Loc.T("Degrees"), _rDeg.ToString("0.###"), v =>
             { float f; if (ExprEval.TryParseFloat(v, out f)) _rDeg = f; });
+            return ApplyRow(y, DoRotate, Loc.T("Rotate range"));
+        }
+
+        // [Apply] [Try ▶] — Try applies, plays from the range start, undoes when play stops
+        private static float ApplyRow(float y, Action<bool> run, string label)
+        {
             y -= 4f;
-            return K.PrimaryRow(y, Loc.T("Rotate range"), DoRotate);
+            return K.PrimaryRow(y, label, () => run(false), Loc.T("Try ▶"), () => run(true));
         }
 
         // ── row builders (thin wrappers over PanelKit's shared rows) ─────────

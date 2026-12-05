@@ -608,7 +608,7 @@ With the tool on, click the selected tile again to zip it. The submenu picks the
 Magic-circle toolkit: MULTIPLY retimes the selection so every hit lands at a target BPM (or ×multiplier, or reshapes the angles instead), CREATE sweeps a tile range into an N-vertex shape with a ghost preview, ROTATE offsets tile angles across a range.
 
 <b>How to use</b>
-Open the panel, pick a tab, set the range (Sel = selection, All = whole level) and Apply. Errors show in the status line.
+Open the panel and pick a tab; the line under the tabs says what it does. Select tiles in the editor (Multiply works on the selection; Create/Rotate ranges follow it) and Apply — the status line says what changed. Try ▶ applies, plays from the first tile and undoes when you stop.
 
 <b>Keys</b>
 5 — toggle (no tile selected).
@@ -621,7 +621,7 @@ MagicShapeMultiply (tjwogud, JofoDuh) + MappingHelper (Sprout34).");
 Track VFX generators: FADE IN/OUT (randomized MoveTrack animations), EXPLODE (rippling shockwave), SIZE (eased scale ramps), MULTI (decoration copies of the track ± fake planets, and animating tagged copies), GENERATE (append tiles from an angle string, T = twirl, with ghost preview).
 
 <b>How to use</b>
-Pick a tab, set the tile range, tune the randomization rows (click a row label to enable/disable it) and Apply — one undo step.
+Pick a tab (the line under it says what it does), select the tiles in the editor — every range follows the selection — tune the min/max rows (click a row label to enable/disable it) and Apply: one undo step, and the status line counts what changed. Try ▶ applies, plays from the range start and undoes when you stop.
 
 <b>Keys</b>
 6 — toggle (no tile selected).
@@ -634,7 +634,7 @@ MappingHelper (Sprout34).");
 Decoration generators: FLIPBOOK (image-sequence folder → animated decoration), EXTRACT (video → frame folder), 3D STACK (N lerped decoration copies with a color gradient), LYRICS (text parts as game text or font-rendered PNGs, with appear/disappear moves).
 
 <b>How to use</b>
-Save the level first — file paths are relative to the level folder. Pick a tab, fill the fields and Apply.
+Save the level first — file paths are relative to the level folder. Pick a tab, select the tiles (ranges follow the selection), fill the fields and Apply. Try ▶ applies, plays from the range start and undoes when you stop.
 
 <b>Keys</b>
 7 — toggle (no tile selected).
