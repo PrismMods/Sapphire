@@ -527,7 +527,8 @@ namespace Sapphire
                     // colliding with the game's own ESC behaviors — dropped July 11).
                     // Quick-chart mode hides the strip for a clean charting screen; the mode
                     // chips stay, and the game's play controls come back (below).
-                    bool qc = s.FeatQuickChart;
+                    // Leaving quick chart, the strip waits for the angle pads to drop away first.
+                    bool qc = s.FeatQuickChart || EditorQuickChart.PadsLeaving;
                     wantTl = (inEditor || playing) && s.EditorTimeline && !_tlUserHidden && !qc;
                     wantFold = (inEditor || playing) && s.EditorTimeline && !qc;
                     wantModes = (inEditor || playing) && s.EditorTimeline;

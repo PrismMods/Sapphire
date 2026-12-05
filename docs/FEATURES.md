@@ -556,7 +556,7 @@ right sidebar works the same way; it just starts with no tabs on it.
   folding it), and back up when it returns; docked side panels, the mode chips and the fold grip
   ride its top edge, so the panels grow into the space as it leaves and shrink as it comes back.
   Entering quick chart mode, the angle pads then rise from below the bottom edge into place once
-  the strip is fully gone.
+  the strip is fully gone; leaving it, they drop away first and the strip comes back after.
   In the event panel, expanding a row slides the rows below it down and uncovers the settings
   as they move; collapsing slides them back up, and switching tiles fades the list in.
 - **Hover tips** — icon-only buttons name themselves after a short hover: the angle pad's

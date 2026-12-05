@@ -46,7 +46,13 @@ namespace Sapphire
             scnEditor ed = null;
             bool on = false;
             bool mode = s != null && s.FeatQuickChart;
-            if (mode && !_modeWasOn) { _spawnPending = true; _rising = true; _rise = 0f; }
+            if (mode && !_modeWasOn)
+            {
+                _spawnPending = true; _rising = true;
+                if (!_falling) _rise = 0f;   // turned back on mid-fall: rise from where they are
+                _falling = false;
+            }
+            if (!mode && _modeWasOn) { _falling = PadsShown; _rising = false; }
             _modeWasOn = mode;
             try
             {
@@ -58,8 +64,10 @@ namespace Sapphire
             bool inline = TickInline(ed);
             if (!on)
             {
-                if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
                 if (inline) PreviewRun(ed, _inline); else ClearGhosts();
+                if (_falling && TickFall()) return;   // canvas stays up until the pads are off screen
+                _falling = false;
+                if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
                 return;
             }
             if (_canvasGo != null && !_canvasGo.activeSelf) _canvasGo.SetActive(true);
@@ -140,12 +148,36 @@ namespace Sapphire
                 if (_spawnPending) { _spawnPending = false; if (_pads.Count == 0) SpawnPad(null, "", focus: false); }
                 UI.UiAnim.Advance(_root.gameObject, true, ref _rise, out k);
             }
-            // Far enough down that the highest pad starts fully below the screen.
+            PlaceRoot(k);
+            if (_rise >= 1f) { _rising = false; _root.anchoredPosition = Vector2.zero; }
+        }
+
+        private static bool _falling;
+        private static bool PadsShown => _canvasGo != null && _canvasGo.activeSelf && _root != null && _pads.Count > 0;
+
+        /* Leaving the mode is the rise in reverse: the pads drop below the bottom edge first and
+           the timeline waits for them. True from the moment the setting flips, before this
+           module's Tick has seen it, so the strip never starts up a frame early. */
+        internal static bool PadsLeaving =>
+            _falling || (_modeWasOn && !(MainClass.Settings?.FeatQuickChart ?? false) && PadsShown);
+
+        // Advances the drop; false once the pads are off screen (root reset for the next show).
+        private static bool TickFall()
+        {
+            if (!PadsShown) return false;
+            bool keep = UI.UiAnim.Advance(_root.gameObject, false, ref _rise, out float k);
+            PlaceRoot(k);
+            if (!keep) _root.anchoredPosition = Vector2.zero;   // the canvas hides this same frame
+            return keep;
+        }
+
+        // Far enough down at k = 0 that the highest pad sits fully below the screen.
+        private static void PlaceRoot(float k)
+        {
             float sh = ScaledScreen().y, top = 0f;
             foreach (var p in _pads)
                 if (p.Root != null) top = Mathf.Max(top, sh + ((RectTransform)p.Root.transform).anchoredPosition.y);
             _root.anchoredPosition = new Vector2(0f, -(top + 8f) * (1f - k));
-            if (_rise >= 1f) { _rising = false; _root.anchoredPosition = Vector2.zero; }
         }
 
         private static bool Typing(scnEditor ed) => FieldNav.Typing;
