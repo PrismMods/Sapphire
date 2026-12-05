@@ -624,9 +624,9 @@ right sidebar works the same way; it just starts with no tabs on it.
   Selecting works like Finder, in the list and the icon view alike: click a folder's arrow to open
   or close it, click a row to select it (a folder row selects everything in it), Shift+click to
   select a range, Cmd/Ctrl+click to add or remove a row, and click empty space to deselect.
-  Dragging from empty space draws a selection rectangle that picks every decoration it touches
-  (folders are left out, so nothing unseen is picked up); hold Shift or Cmd/Ctrl to add to the
-  selection, and drag past the top or bottom edge to scroll.
+  Dragging from empty space (the padding around an icon counts) draws a selection rectangle that
+  picks everything it touches, a folder or group standing for all it holds as in a Shift range;
+  hold Shift or Cmd/Ctrl to add to the selection, and drag past the top or bottom edge to scroll.
   Double-clicking a folder opens or closes it. The selection is the game's own, so
   decorations picked in the scene show here too, and `Duplicate`, `Delete` and bulk edit act on
   all of it.
@@ -672,8 +672,9 @@ right sidebar works the same way; it just starts with no tabs on it.
     modifier held and no text field in use; hovering a decoration names the keys. If any selected
     decoration is unlocked (or visible), the key locks (or hides) them all, otherwise it undoes
     that. Locked decorations wear a padlock badge and hidden ones an eye badge (the VFX preview's
-    eye); hidden thumbnails are faded in the icon view. These are the game's own lock and
-    visibility flags, so they save with the level and, like the game's, are not undoable.
+    eye), as does a folder or group whose decorations all are; hidden thumbnails are faded in the
+    icon view. These are the game's own lock and visibility flags, so they save with the level and,
+    like the game's, are not undoable.
   - **Drop highlight** — while dragging, the folder (or `↑`) under the cursor is tinted and ringed
     in the accent colour, so it is clear where the drop lands.
 - **Particle and object decorations are fully editable** — gradient colours (mode: single /

@@ -724,6 +724,7 @@ namespace Sapphire
             hbg.color = _selFolder == f.Id || (n > 0 && n == arr.Length) ? Accent(0.4f) : n > 0 ? Accent(0.18f) : new Color(1f, 1f, 1f, 0.06f);
             DecoDragSource.Attach(hbg.gameObject, vi);
             DecoDropTarget.Attach(hbg.gameObject, f.Id, hbg);
+            Badges(hbg.rectTransform, arr, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), 16f);
             EventRows.Label(_content, expanded ? "▾" : "▸", x + 8f, y, 14f, RowH, Theme.Text);
             FolderIcon(Box(hbg.transform, new Vector2(0f, 0.5f), new Vector2(33f, 0f), 18f), null);
             if (_renaming == f.Id) RenameField(ed, f.Id, f.Name, _content, x + 46f, y, rw - 50f);
@@ -752,6 +753,7 @@ namespace Sapphire
             hbg.color = n == 0 ? new Color(1f, 1f, 1f, 0.06f) : Accent(n == arr.Length ? 0.4f : 0.18f);
             DecoDragSource.Attach(hbg.gameObject, vi);
             DecoDropTarget.Attach(hbg.gameObject, level, hbg);
+            Badges(hbg.rectTransform, arr, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), 16f);
             // the arrow's own hit area, over the row's left end
             var arrow = EventRows.Cell(_content, "", Pad + indent, y, 26f, RowH,
                 () => { if (!_decoExpanded.Remove(key)) _decoExpanded.Add(key); _sig = 0; }, false);
@@ -773,7 +775,7 @@ namespace Sapphire
                 if (_sel.Contains(e)) rbg.color = Accent(0.4f);
                 DecoDragSource.Attach(rbg.gameObject, vi);
                 DecoDropTarget.Attach(rbg.gameObject, level, rbg);
-                Badges(rbg.rectTransform, e, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), 16f);
+                Badges(rbg.rectTransform, _vis[vi].Members, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), 16f);
                 UI.HoverTip.Attach(rbg.gameObject, KeyHelp);
                 y -= RowH + Gap;
             }
@@ -893,20 +895,22 @@ namespace Sapphire
             var bg = go.AddComponent<RoundedRectGraphic>();
             bg.Radius = 6f;
             bg.color = picked || (n > 0 && n == it.Members.Length) ? Accent(0.35f) : n > 0 ? Accent(0.15f) : new Color(1f, 1f, 1f, 0f);
+            bg.raycastTarget = false;   // only the icon and name are hit, as in Finder: the padding is empty space a rectangle can start in
             UI.ClickHandler.Attach(go, () => ClickRow(ed, vi));
             DecoDragSource.Attach(go, vi);
             if (it.Drop >= 0) DecoDropTarget.Attach(go, it.Drop, bg);
 
             var box = Box(go.transform, new Vector2(0.5f, 1f), new Vector2(0f, -4f - icon / 2f), icon);
+            box.gameObject.AddComponent<RoundedRectGraphic>().color = new Color(1f, 1f, 1f, 0f);   // the hit area
             if (it.Stack) StackIcon(box, it.Members);
             else if (it.Folder) FolderIcon(box, it.Face, it.Glyph);
             else
             {
                 DecoPreview.Thumb(box, it.Face, Vector2.zero, icon);
                 if (!it.Face.visible) box.gameObject.AddComponent<CanvasGroup>().alpha = 0.4f;   // hidden: faded, as Finder fades hidden files
-                Badges(box, it.Face, new Vector2(1f, 1f), new Vector2(2f, 2f), 18f);
                 UI.HoverTip.Attach(go, KeyHelp);
             }
+            Badges(box, it.Members, new Vector2(1f, 1f), new Vector2(2f, 2f), 18f);
 
             float lblTop = 4f + icon + 3f;
             if (it.UserId != 0 && _renaming == it.UserId) { RenameField(ed, it.UserId, it.Name, r, 1f, -lblTop, cw - 2f); return; }
@@ -924,7 +928,6 @@ namespace Sapphire
             t.alignment = TextAlignmentOptions.Top;
             t.enableWordWrapping = true;              // a long name takes two lines, then "…"
             t.overflowMode = TextOverflowModes.Ellipsis;
-            t.raycastTarget = false;
             t.text = it.Name;
         }
 
@@ -1259,6 +1262,7 @@ namespace Sapphire
             if (l.Count == 0) return;
             bool to = l.Exists(e => !e.locked);
             foreach (var e in l) ed.LockEvent(e, to);
+            SapphireLog.Log("[deco] lock " + l.Count + " -> " + to);
             _sig = 0;
         }
 
@@ -1270,6 +1274,7 @@ namespace Sapphire
             bool show = !l.Exists(e => e.visible);
             // UpdateEventVisibility reads the scene object without a null check: one missing must not stop the rest.
             foreach (var e in l) { try { ed.ShowEvent(e, show); } catch { } }
+            SapphireLog.Log("[deco] show " + l.Count + " -> " + show);
             _sig = 0;
         }
 
@@ -1328,12 +1333,15 @@ namespace Sapphire
         }
 
         // Lock and hidden-eye badges, right to left from pos at the parent's anchor corner.
-        private static void Badges(RectTransform parent, LevelEvent e, Vector2 anchor, Vector2 pos, float size)
+        // A decoration by its own flags; a folder or group when everything in it shares the flag.
+        private static void Badges(RectTransform parent, LevelEvent[] members, Vector2 anchor, Vector2 pos, float size)
         {
-            if (e == null) return;
+            if (members == null || members.Length == 0) return;
+            bool locked = true, hidden = true;
+            foreach (var e in members) { locked &= e.locked; hidden &= !e.visible; }
             float x = pos.x;
-            if (e.locked) { Badge(parent, "lock_closed", anchor, new Vector2(x, pos.y), size); x -= size + 2f; }
-            if (!e.visible) Badge(parent, "tool_vfx", anchor, new Vector2(x, pos.y), size);
+            if (locked) { Badge(parent, "lock_closed", anchor, new Vector2(x, pos.y), size); x -= size + 2f; }
+            if (hidden) Badge(parent, "tool_vfx", anchor, new Vector2(x, pos.y), size);
         }
 
         private static void Badge(RectTransform parent, string icon, Vector2 anchor, Vector2 pos, float size)
@@ -1449,9 +1457,8 @@ namespace Sapphire
         }
 
         // ── rectangle select ────────────────────────────────────────────────
-        // A drag that starts on empty space selects every decoration it touches (folders and
-        // stacks are skipped, so nothing unseen gets picked up); Shift / Ctrl / Cmd adds to the
-        // selection held when it began. The start point is kept in content space so it holds
+        // A drag that starts on empty space selects everything it touches (a folder or group: all
+        // it holds, as a Shift range does); Shift / Ctrl / Cmd adds to the selection held when it began. The start point is kept in content space so it holds
         // while the view scrolls; the box lives on the viewport so a rebuild doesn't take it.
         private static bool _marquee;
         private static Vector2 _mqStart;
@@ -1511,8 +1518,9 @@ namespace Sapphire
             _content.GetComponentsInChildren(_mqSrc);
             foreach (var src in _mqSrc)
             {
-                if (src.Row < 0 || src.Row >= _vis.Count || !(_vis[src.Row].Key is LevelEvent)) continue;
-                ((RectTransform)src.transform).GetWorldCorners(_corners);
+                if (src.Row < 0 || src.Row >= _vis.Count) continue;
+                var st = (RectTransform)src.transform;
+                ((st.Find("Box") as RectTransform) ?? st).GetWorldCorners(_corners);   // an icon cell by its icon
                 Vector2 c0 = _content.InverseTransformPoint(_corners[0]), c2 = _content.InverseTransformPoint(_corners[2]);
                 if (r.Overlaps(Rect.MinMaxRect(c0.x, c0.y, c2.x, c2.y)))
                     foreach (var e in _vis[src.Row].Members) _mqHit.Add(e);
