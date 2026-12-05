@@ -1012,6 +1012,7 @@ namespace Sapphire
             ["(no matches)"] = "(일치 항목 없음)",
             ["{0} decorations"] = "장식 {0}개",
             ["Forward"] = "앞으로",
+            ["Up one level"] = "한 단계 위로",
             ["Up one level · drop here to move out of this folder"] = "한 단계 위로 · 여기에 놓으면 이 폴더 밖으로 옮깁니다",
             ["image"] = "이미지",
             ["text"] = "텍스트",

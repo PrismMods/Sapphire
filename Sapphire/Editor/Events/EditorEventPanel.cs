@@ -29,7 +29,6 @@ namespace Sapphire
         private static float _scroll;
         private static int _floor = -1;
         private static readonly HashSet<int> _expandedTypes = new HashSet<int>();   // tree: type nodes
-        private static readonly HashSet<long> _expandedInst = new HashSet<long>();   // type*1000+instance
         // Switching tiles fades the rebuilt list in.
         private static float _listAnim = 1f;
         private static bool _animList;
@@ -50,7 +49,7 @@ namespace Sapphire
            index, so it survives an expand shifting everything below it. */
         private static readonly List<List<ADOFAI.LevelEvent>> _rows = new List<List<ADOFAI.LevelEvent>>();
         private static readonly List<long> _rowKeys = new List<long>();
-        private static readonly List<float> _rowY = new List<float>();
+        private static readonly List<float> _rowY = new List<float>(), _rowH = new List<float>();
         private static long _cursorKey = long.MinValue, _rowAnchorKey = long.MinValue;
         private static bool _revealCursor;
         private static int _shownFrame = -10;
@@ -74,6 +73,19 @@ namespace Sapphire
         /* Detail view: a picked event's fields replace the list (Esc back, Up/Down step through
            the tile's events). Null = the list. */
         private static ADOFAI.LevelEvent _detail;
+
+        /* Finder-style browsing, as in the decoration browser: an icon grid (a type with several
+           events is a stack, opened into its events) or the type list, and an event's settings on
+           a page of their own. A place is a page (Detail) or, in the icon view, a stack (Type,
+           -1 = the tile); ← → walk the places visited. */
+        private static bool _icons = true;
+        private static int _vtype = -1;
+        private struct Place { public int Type; public ADOFAI.LevelEvent Detail; }
+        private static readonly List<Place> _hist = new List<Place> { new Place { Type = -1 } };
+        private static int _histAt;
+        private static readonly FileBrowserKit.Marquee _mq = new FileBrowserKit.Marquee();
+        private static readonly HashSet<ADOFAI.LevelEvent> _mqBase = new HashSet<ADOFAI.LevelEvent>(), _mqHit = new HashSet<ADOFAI.LevelEvent>();
+        private static readonly List<KeyValuePair<RectTransform, int>> _cellHits = new List<KeyValuePair<RectTransform, int>>();   // a row's hit area, this build
         private static int _escFrame = -1;
         private static bool _userHidden;       // × collapsed the panel to the chip (tile stays selected)
         private static GameObject _chipGo;     // reopen chip while collapsed
@@ -140,8 +152,7 @@ namespace Sapphire
         {
             if (evt == null) return;
             _sel.Clear(); _sel.Add(evt); _anchor = evt; _gameSel = evt;
-            _detail = evt;
-            _sig = 0;
+            Go(_vtype, evt);
         }
 
         internal static void Tick()
@@ -180,6 +191,7 @@ namespace Sapphire
             if (!baseWant || _userHidden)
             {
                 K.Show(false);
+                _mq.End();
                 // Don't close the SHARED dropdown here: it may belong to the level-settings panel,
                 // not us. On a File>New level no floor is selected (NewLevel DeselectFloors), so this
                 // path runs every frame and was killing the level-menu dropdown the instant it opened.
@@ -199,7 +211,10 @@ namespace Sapphire
             {
                 _floor = floor; SeedExpansion(); _scroll = 0f; _dirty = true; _animList = true;
                 _sel.Clear(); _anchor = null; _gameSel = null; _detail = null;   // selection is per-tile
+                ResetNav();
+                _mq.End();
             }
+            TickMarquee();   // before the redraw: the cells it tests are this frame's
             if (_sig == 0) _dirty = true;                       // an edit / tab click asked to redraw
             if (--_scanCd <= 0) { _scanCd = 12; _dirty = true; } // ~1/12-frame external-change catch
 
@@ -421,7 +436,7 @@ namespace Sapphire
             long h = 17;
             h = h * 31 + floor;
             foreach (var t in _expandedTypes) h += (t + 1) * 733;   // commutative — set order varies
-            foreach (var k in _expandedInst) h += (k + 1) * 977;
+            h = h * 31 + (_icons ? 1 : 0); h = h * 31 + _vtype; h = h * 31 + _histAt; h = h * 31 + _hist.Count;
             if (_detail != null) h += 7919L * (System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_detail) + 1L);
             foreach (var e in events)
             {
@@ -435,7 +450,6 @@ namespace Sapphire
         private static void SeedExpansion()
         {
             _expandedTypes.Clear();
-            _expandedInst.Clear();
         }
 
         /* A tile opens with nothing selected and the tree collapsed (user call): a click or the
@@ -445,6 +459,13 @@ namespace Sapphire
         {
             _sel.Clear(); _anchor = null; _gameSel = null; _detail = null;
             _cursorKey = _rowAnchorKey = long.MinValue;
+            ResetNav();
+        }
+
+        private static void ResetNav()
+        {
+            _vtype = -1; _detail = null;
+            _hist.Clear(); _hist.Add(new Place { Type = -1 }); _histAt = 0;
         }
 
         internal static ADOFAI.LevelEventInfo InfoOf(ADOFAI.LevelEvent evt)
@@ -505,6 +526,7 @@ namespace Sapphire
                 if (_detail != null || _sel.Count == 0) return;
                 _sel.Clear(); _anchor = null; _sig = 0;
             });
+            MarqueeStart.Attach(vpGo, BeginMarquee);
 
             var cGo = new GameObject("Content", typeof(RectTransform));
             cGo.transform.SetParent(vpGo.transform, false);
@@ -525,7 +547,7 @@ namespace Sapphire
             // Destroy is deferred: the old rows stay children until the frame ends.
             _motionFirstChild = _content.childCount;
             _mRows.Clear(); _mBase.Clear(); _mBottom.Clear(); _motionT = 1f;
-            _rows.Clear(); _rowKeys.Clear(); _rowY.Clear();
+            _rows.Clear(); _rowKeys.Clear(); _rowY.Clear(); _rowH.Clear(); _cellHits.Clear();
 
             // tree view: events grouped by TYPE, instances as child nodes
             var order = new List<int>();
@@ -543,14 +565,20 @@ namespace Sapphire
             _sel.RemoveWhere(e => !_flat.Contains(e));   // deleted/undone events drop out
             if (_gameSel != null && !_flat.Contains(_gameSel)) _gameSel = null;
             if (_detail != null && !_flat.Contains(_detail)) _detail = null;
+            // a stack down to one event is gone (and the list has no stacks to be in)
+            List<ADOFAI.LevelEvent> open;
+            if (_vtype >= 0 && (!_icons || !groups.TryGetValue(_vtype, out open) || open.Count < 2)) _vtype = -1;
 
             float y = -Gap;   // uniform: every row owns Gap above it, including the first
             if (_detail != null) y = DetailView(ed, y);
             else
             {
                 y = TopBar(ed, events, y);
-                foreach (var t in order)
-                    y = TypeSection(ed, t, groups[t], y);
+                y = NavBar(y, true);
+                if (_icons) y = IconView(order, groups, y);
+                else
+                    foreach (var t in order)
+                        y = TypeSection(ed, t, groups[t], y);
             }
             _content.sizeDelta = new Vector2(0f, -y + 6f);
             ClampScroll();
@@ -581,10 +609,12 @@ namespace Sapphire
                 if (!_expandedTypes.Add(type)) _expandedTypes.Remove(type);
                 ArmMotion(typeKey);
             };
+            int headRow = _rows.Count - 1;
             var head = HeaderCell(title, preview, Pad, y, headW, tExp, EditorEventSelector.TypeIcon(type),
-                () => SelectRow(list, typeKey, single ? () => _detail = list[0] : toggleType), toggleType);
+                () => SelectRow(list, typeKey, single ? () => Open(list[0]) : toggleType), single ? null : toggleType);
+            _cellHits.Add(new KeyValuePair<RectTransform, int>(head.rectTransform, headRow));
             // Collapsed folders sit brighter than leaf rows so the two tiers separate at a glance.
-            head.color = RowTint(list, tExp, 0.4f, single ? 0.06f : 0.11f);
+            head.color = RowTint(list, tExp && !single, 0.4f, single ? 0.06f : 0.11f);
             head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(list);   // into the tray / onto a tile
             var group = list;
             var delGroup = EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () =>
@@ -596,36 +626,27 @@ namespace Sapphire
             });
             UI.HoverTip.Attach(delGroup.gameObject, Loc.T(single ? "Delete event" : "Delete all events in this group"));
             y -= RowH + Gap;
-            if (!tExp) return y;
+            if (!tExp || single) return y;
 
-            if (single)
-                return InstanceBody(ed, list[0], y);
-
+            // a type's events; double-click one for its settings page
             for (int i = 0; i < list.Count; i++)
             {
                 var evt = list[i];
                 long key = type * 1000L + i;
-                bool iExp = _expandedInst.Contains(key);
                 string prev = Preview(evt);
                 string label = (i + 1) + "." + TagSuffix(evt);
                 if (_motionKey == key) { _motionHeadY = y; _motionHeadSeen = true; }
                 var one = new List<ADOFAI.LevelEvent> { evt };
-                AddRow(key, one, y);
+                int row = AddRow(key, one, y);
                 var sub = HeaderCell(label, prev, Pad + 12f, y,
-                    pw - Pad * 2f - 12f - DelW - ActGap, iExp, null,
-                    () => SelectRow(one, key, () => _detail = evt), () =>
-                {
-                    if (!_expandedInst.Add(key)) _expandedInst.Remove(key);
-                    ArmMotion(key);
-                });
+                    pw - Pad * 2f - 12f - DelW - ActGap, false, null,
+                    () => SelectRow(one, key, () => Open(evt)), null);
+                _cellHits.Add(new KeyValuePair<RectTransform, int>(sub.rectTransform, row));
                 sub.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(one);
-                sub.color = _sel.Contains(evt) ? SelTint
-                    : iExp ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.25f)
-                           : new Color(1f, 1f, 1f, 0.04f);
+                sub.color = _sel.Contains(evt) ? SelTint : new Color(1f, 1f, 1f, 0.04f);
                 UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () => DeleteEvent(ed, evt)).gameObject,
                     Loc.T("Delete event"));
                 y -= RowH + Gap;
-                if (iExp) y = InstanceBody(ed, evt, y);
             }
             return y;
         }
@@ -707,6 +728,174 @@ namespace Sapphire
                 : new Color(1f, 1f, 1f, offA);
         }
 
+        // ── browsing: places, the path bar, the icon grid, the rectangle ─────
+
+        // Shows a place: an event's page, a type's stack or the tile. A new place goes on the
+        // history, dropping anything ahead of it; a page reached from a page (▲ ▼, a delete)
+        // takes that page's place, so stepping through a tile is one step back.
+        private static void Go(int type, ADOFAI.LevelEvent detail)
+        {
+            var cur = _hist[_histAt];
+            if (cur.Type == type && cur.Detail == detail) { _vtype = type; _detail = detail; _sig = 0; return; }
+            var p = new Place { Type = type, Detail = detail };
+            if (detail != null && cur.Detail != null) _hist[_histAt] = p;
+            else
+            {
+                if (_histAt < _hist.Count - 1) _hist.RemoveRange(_histAt + 1, _hist.Count - _histAt - 1);
+                _hist.Add(p);
+                if (_hist.Count > 50) _hist.RemoveAt(0);
+                _histAt = _hist.Count - 1;
+            }
+            _vtype = type; _detail = detail; _scroll = 0f; _sig = 0;
+        }
+
+        private static void Open(ADOFAI.LevelEvent evt) => Go(_vtype, evt);
+
+        private static void Step(int d)
+        {
+            int i = _histAt + d;
+            if (i < 0 || i >= _hist.Count) return;
+            _histAt = i;
+            var p = _hist[i];
+            _vtype = p.Type;
+            _detail = p.Detail != null && _flat.Contains(p.Detail) ? p.Detail : null;   // a deleted event's page is gone
+            if (_detail != null) { _sel.Clear(); _sel.Add(_detail); _anchor = _detail; _gameSel = _detail; }
+            _scroll = 0f; _sig = 0;
+        }
+
+        private static void Up()
+        {
+            if (_detail != null) CloseDetail();
+            else if (_vtype >= 0) Go(-1, null);
+        }
+
+        // "#12 / Move Camera / 2": the tile, the type, and which of its events a page shows.
+        private static string PathText()
+        {
+            string s = "#" + _floor;
+            var d = _detail;
+            int t = d != null ? (int)d.eventType : _vtype;
+            if (t < 0) return s;
+            int n = 0, idx = 0;
+            ADOFAI.LevelEvent first = null;
+            foreach (var e in _flat)
+            {
+                if ((int)e.eventType != t) continue;
+                if (first == null) first = e;
+                if (ReferenceEquals(e, d)) idx = n;
+                n++;
+            }
+            if (first == null) return s;
+            s += FileBrowserKit.PathSep + EventTitle(first);
+            return d != null && n > 1 ? s + FileBrowserKit.PathSep + (idx + 1) : s;
+        }
+
+        // ← → ↑ and the path; on the browser (not a page) the view switch at its end.
+        private static float NavBar(float y, bool viewSwitch)
+        {
+            float w = _size.x - Pad * 2f, vw = viewSwitch ? 84f : 0f;
+            FileBrowserKit.PathBar(_content, Pad, y, w - (viewSwitch ? vw + Gap : 0f), _histAt > 0, _histAt < _hist.Count - 1,
+                _detail != null || _vtype >= 0, () => Step(-1), () => Step(1), Up, PathText(), null,
+                Loc.T("Up one level") + (_detail != null ? " (Esc)" : ""));
+            if (viewSwitch)
+                EventRows.Cell(_content, Loc.T(_icons ? "View: Icons" : "View: List"), Pad + w - vw, y, vw, RowH,
+                    () => { _icons = !_icons; Go(-1, null); }, true);
+            return y - RowH - Gap;
+        }
+
+        // The tile's types as icons (a type with several events is a stack), or an open stack's events.
+        private static float IconView(List<int> order, Dictionary<int, List<ADOFAI.LevelEvent>> groups, float y)
+        {
+            var grid = FileBrowserKit.Layout(_size.x - Pad * 2f);
+            int k = 0;
+            if (_vtype >= 0)
+            {
+                var list = groups[_vtype];
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var evt = list[i];
+                    EventCell(grid, k++, y, _vtype * 1000L + i, new List<ADOFAI.LevelEvent> { evt },
+                        (i + 1) + "." + TagSuffix(evt), Preview(evt), false, () => Open(evt));
+                }
+            }
+            else
+                foreach (var t in order)
+                {
+                    var list = groups[t];
+                    int type = t;
+                    bool single = list.Count == 1;
+                    EventCell(grid, k++, y, -1L - t, list,
+                        single ? EventTitle(list[0]) + TagSuffix(list[0]) : EventTitle(list[0]) + "  ×" + list.Count,
+                        single ? Preview(list[0]) : TagList(list), !single,
+                        single ? (Action)(() => Open(list[0])) : () => Go(type, null));
+                }
+            return FileBrowserKit.Below(grid, k, y) - Gap;
+        }
+
+        // A click selects, a double-click opens (a stack, or an event's page); drags carry the
+        // row (or the selection) to the tray or a tile, as from the list.
+        private static void EventCell(FileBrowserKit.Grid grid, int k, float y0, long key, List<ADOFAI.LevelEvent> events,
+            string name, string tip, bool stack, Action open)
+        {
+            int n = 0;
+            foreach (var e in events) if (_sel.Contains(e)) n++;
+            var pos = FileBrowserKit.CellPos(grid, k, Pad, y0);
+            var c = FileBrowserKit.IconCell(_content, grid, pos, name, n == 0 ? 0 : n == events.Count ? 2 : 1);
+            int type = (int)events[0].eventType;
+            if (stack) FileBrowserKit.CardStack(c.Box, events.Count, (card, i, side) => TypeFace(card, type, false));
+            else TypeFace(c.Box, type, true);
+            int row = AddRow(key, events, pos.y, grid.CellH);
+            _cellHits.Add(new KeyValuePair<RectTransform, int>(c.Box, row));
+            UI.ClickHandler.Attach(c.Go, () => SelectRow(events, key, open));
+            c.Go.AddComponent<EventDragSource>().Events = () => DragSet(events);
+            if (!string.IsNullOrEmpty(tip)) UI.HoverTip.Attach(c.Go, tip);
+        }
+
+        // An event type's picture: its palette icon, on a soft plate unless a card is under it.
+        private static void TypeFace(RectTransform box, int type, bool plate)
+        {
+            Transform host = plate ? FileBrowserKit.Part(box, 0.1f, 0.1f, 0.9f, 0.9f, new Color(1f, 1f, 1f, 0.07f), box.sizeDelta.x * 0.14f) : box;
+            var sp = EditorEventSelector.TypeIcon(type);
+            if (sp == null) return;
+            var go = new GameObject("I", typeof(RectTransform));
+            go.transform.SetParent(host, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = new Vector2(0.22f, 0.22f); r.anchorMax = new Vector2(0.78f, 0.78f);
+            r.offsetMin = r.offsetMax = Vector2.zero;
+            var img = go.AddComponent<Image>();
+            img.sprite = sp; img.preserveAspect = true; img.raycastTarget = false;
+        }
+
+        // A drag from empty space selects every row and icon it touches (a type: all its events);
+        // Shift / Ctrl / Cmd adds to the selection held when it began. Not on a page.
+        private static void BeginMarquee()
+        {
+            if (_detail != null || _content == null) return;
+            _mqBase.Clear();
+            if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
+                || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)) _mqBase.UnionWith(_sel);
+            _mq.Begin(_content, _viewport);
+        }
+
+        private static void TickMarquee()
+        {
+            Rect r;
+            if (!_mq.Tick(_content, _viewport, ref _scroll, ClampScroll, out r)) return;
+            _mqHit.Clear();
+            _mqHit.UnionWith(_mqBase);
+            foreach (var h in _cellHits)
+                if (h.Value < _rows.Count && FileBrowserKit.Marquee.Touches(r, _content, h.Key))
+                    foreach (var e in _rows[h.Value]) _mqHit.Add(e);
+            if (_mqHit.SetEquals(_sel)) return;
+            _sel.Clear();
+            _sel.UnionWith(_mqHit);
+            _anchor = null;
+            _cursorKey = long.MinValue;
+            foreach (var e in _flat) if (_sel.Contains(e)) { _gameSel = e; break; }
+            _sig = 0;
+        }
+
         // ── free selection (ctrl toggle · shift range) ───────────────────────
 
         // A plain click selects just this row; Ctrl/Shift extend. Expanding is the glyph's job.
@@ -732,8 +921,8 @@ namespace Sapphire
             _sig = 0;
         }
 
-        private static void AddRow(long key, List<ADOFAI.LevelEvent> events, float y)
-        { _rows.Add(events); _rowKeys.Add(key); _rowY.Add(y); }
+        private static int AddRow(long key, List<ADOFAI.LevelEvent> events, float y, float h = RowH)
+        { _rows.Add(events); _rowKeys.Add(key); _rowY.Add(y); _rowH.Add(h); return _rows.Count - 1; }
 
         // ── Up / Down ──────────────────────────────────────────────────────────
 
@@ -785,7 +974,7 @@ namespace Sapphire
             if (i < 0) return;
             float top = -_rowY[i], viewH = _viewport.rect.height;
             if (top - Gap < _scroll) _scroll = top - Gap;
-            else if (top + RowH + Gap > _scroll + viewH) _scroll = top + RowH + Gap - viewH;
+            else if (top + _rowH[i] + Gap > _scroll + viewH) _scroll = top + _rowH[i] + Gap - viewH;
             ClampScroll();
         }
 
@@ -822,13 +1011,19 @@ namespace Sapphire
             return true;
         }
 
+        // Up from a page: to the stack its event is in (icon view), else the tile.
         private static void CloseDetail()
         {
             var d = _detail;
-            _detail = null;
+            int t = -1;
+            if (d != null && _icons)
+            {
+                int n = 0;
+                foreach (var e in _flat) if (e.eventType == d.eventType) n++;
+                if (n > 1) t = (int)d.eventType;
+            }
+            Go(t, null);
             if (d != null) { _cursorKey = _rowAnchorKey = KeyOf(d); _revealCursor = true; }
-            _scroll = 0f;
-            _sig = 0;
         }
 
         // The list row that holds this event: its group header when alone, else its instance row.
@@ -848,15 +1043,14 @@ namespace Sapphire
         {
             var evt = _detail;
             float pw = _size.x, w = pw - Pad * 2f;
-            const float backW = 64f, stepW = 26f;
+            const float stepW = 26f;
             int at = _flat.IndexOf(evt);
-            UI.HoverTip.Attach(EventRows.Cell(_content, "‹ " + Loc.T("Back"), Pad, y, backW, RowH, CloseDetail, true).gameObject,
-                Loc.T("Back to the event list") + " (Esc)");
-            EventRows.Cell(_content, "▲", Pad + backW + Gap, y, stepW, RowH,
+            y = NavBar(y, false);
+            EventRows.Cell(_content, "▲", Pad, y, stepW, RowH,
                 () => { if (at > 0) Focus(_flat[at - 1]); }, at > 0);
-            EventRows.Cell(_content, "▼", Pad + backW + Gap + stepW + Gap, y, stepW, RowH,
+            EventRows.Cell(_content, "▼", Pad + stepW + Gap, y, stepW, RowH,
                 () => { if (at < _flat.Count - 1) Focus(_flat[at + 1]); }, at < _flat.Count - 1);
-            float tx = Pad + backW + stepW * 2f + Gap * 3f;
+            float tx = Pad + stepW * 2f + Gap * 2f;
             EventRows.Label(_content, (at + 1) + " / " + _flat.Count, tx, y, pw - Pad - DelW - ActGap - tx, RowH, Theme.TextMuted);
             UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () =>
             {
@@ -867,8 +1061,8 @@ namespace Sapphire
             }).gameObject, Loc.T("Delete event"));
             y -= RowH + Gap;
 
-            var head = HeaderCell(EventTitle(evt) + TagSuffix(evt), Preview(evt), Pad, y, w, true,
-                EditorEventSelector.TypeIcon((int)evt.eventType), () => { }, CloseDetail);
+            var head = HeaderCell(EventTitle(evt) + TagSuffix(evt), Preview(evt), Pad, y, w, false,
+                EditorEventSelector.TypeIcon((int)evt.eventType), () => { }, null);
             head.color = SelTint;
             head.gameObject.AddComponent<EventDragSource>().Events = () => new List<ADOFAI.LevelEvent> { evt };
             y -= RowH + Gap;
@@ -1054,9 +1248,27 @@ namespace Sapphire
             float w, bool expanded, Sprite icon, Action onSelect, Action onToggle)
         {
             var bg = EventRows.Cell(_content, title, x, y, w, RowH, onSelect, false, TextAnchor.MiddleLeft);
-            float dw = icon != null ? DiscIconW : DiscW;
+            bool disclose = onToggle != null;   // nothing to open in place: the icon alone, no button
+            float dw = disclose ? (icon != null ? DiscIconW : DiscW) : (icon != null ? IconSz + 6f : 0f);
             var lbl = bg.transform.Find("L") as RectTransform;
             if (lbl != null) lbl.offsetMin = new Vector2(dw + 8f, lbl.offsetMin.y);
+            if (!disclose)
+            {
+                if (icon != null)
+                {
+                    var iGo = new GameObject("I", typeof(RectTransform));
+                    iGo.transform.SetParent(bg.transform, false);
+                    var ir = (RectTransform)iGo.transform;
+                    ir.anchorMin = ir.anchorMax = new Vector2(0f, 0.5f);
+                    ir.pivot = new Vector2(0f, 0.5f);
+                    ir.anchoredPosition = new Vector2(6f, 0f);
+                    ir.sizeDelta = new Vector2(IconSz, IconSz);
+                    var img = iGo.AddComponent<Image>();
+                    img.sprite = icon; img.preserveAspect = true; img.raycastTarget = false;
+                }
+                AddPreview(bg, lbl, title, preview, dw, w);
+                return bg;
+            }
             // A visible button, not a glyph-sized hit zone. Its own handler takes the click before
             // the row's, so it expands without selecting.
             var dGo = new GameObject("D", typeof(RectTransform));
@@ -1089,8 +1301,14 @@ namespace Sapphire
                 img.preserveAspect = true;
                 img.raycastTarget = false;
             }
-            // Right-aligned in the room after the title, so a long tag list ends in … instead of
-            // running under the title; no preview where that room is too small to read.
+            AddPreview(bg, lbl, title, preview, dw, w);
+            return bg;
+        }
+
+        // Right-aligned in the room after the title, so a long tag list ends in … instead of
+        // running under the title; no preview where that room is too small to read.
+        private static void AddPreview(RoundedRectGraphic bg, RectTransform lbl, string title, string preview, float dw, float w)
+        {
             var tt = lbl != null ? lbl.GetComponent<TMP_Text>() : null;
             if (!string.IsNullOrEmpty(preview) && tt != null)
             {
@@ -1107,7 +1325,6 @@ namespace Sapphire
                 follow.Title = tt; follow.Preview = pr; follow.Start0 = dw + 8f + 12f; follow.RowW = w;
                 follow.Place(tt.GetPreferredValues(title).x);
             }
-            return bg;
         }
 
         /* Keeps a header's tag preview clear of its title. The width measured while building can
@@ -1152,7 +1369,6 @@ namespace Sapphire
                 }
             }
             catch (Exception ex) { SapphireLog.Log("EventPanel: delete failed: " + ex.Message); }
-            _expandedInst.Clear(); // instance indices shifted; keep the type nodes open
             _sel.Remove(evt);
             _sig = 0;
         }
@@ -1187,7 +1403,6 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("EventPanel: batch delete failed: " + ex.Message); }
             foreach (var e in list) _sel.Remove(e);
             _anchor = null;
-            _expandedInst.Clear();
             _sig = 0;
         }
 

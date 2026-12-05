@@ -52,8 +52,14 @@ Other QoL tools:
   twirl on the first tile. With Quartz's *Adjust Position Track when flipping / rotating* on, Quartz
   keeps turning PositionTrack and Sapphire turns the rest; with Quartz's *Use a custom rotation
   angle* on, the 90° rotations are left to Quartz.
-- **Event panel** — clicking an event opens its settings in a view of their own: `Esc` (or `‹ Back`)
-  returns to the list, `↑` / `↓` step through the tile's events while no text field has the keyboard.
+- **Event panel** — a file browser for the tile's events, like the decoration browser. The icon
+  view (the default) shows each event type as an icon, and a type with several events as a stack
+  (`Move Camera  ×3`) that a double-click opens into its events; `View: List` switches to the type
+  list, where a type's row opens and closes in place. A click selects (`Shift` / `Cmd`/`Ctrl` for
+  ranges and more), a drag from empty space draws a selection rectangle, and a double-click on an
+  event opens its settings on a page of their own. The path bar on top reads `#12 / Move Camera /
+  2`: `←` / `→` step through the places visited and `↑` (or `Esc` on a page) goes up one level.
+  `↑` / `↓` step through the tile's events while no text field has the keyboard.
   `Alt+Backspace` deletes every event on the selected tile(s) and keeps the tiles. It is the
   **Event settings** tab on the right rail, grouped with the VFX window: one of the two shows at a
   time, and its tab reopens it after `×`.
@@ -557,8 +563,8 @@ right sidebar works the same way; it just starts with no tabs on it.
   ride its top edge, so the panels grow into the space as it leaves and shrink as it comes back.
   Entering quick chart mode, the angle pads then rise from below the bottom edge into place once
   the strip is fully gone; leaving it, they drop away first and the strip comes back after.
-  In the event panel, expanding a row slides the rows below it down and uncovers the settings
-  as they move; collapsing slides them back up, and switching tiles fades the list in.
+  In the event panel's list, opening a type's row slides the rows below it down and uncovers its
+  events as they move; closing slides them back up, and switching tiles fades the list in.
 - **Hover tips** — icon-only buttons name themselves after a short hover: the angle pad's
   buttons and repeat stepper, the event panel's expand / delete buttons, the event dock's icons,
   the palette's category rail and every window's close button.
