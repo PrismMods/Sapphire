@@ -500,7 +500,7 @@ right sidebar works the same way; it just starts with no tabs on it.
   as before. *Copy* and *Cut* are the game's own. *Delete (safe)* first saves the tiles, with
   their events and attached decorations, to `SafeDeletes.json` in the mod folder (the last 20
   deletes, kept across sessions); right-click a single tile → *Restore deleted tiles…* lists
-  them and puts the one you pick back after that tile. *Add twirls* puts a twirl on every
+  them and puts the one you pick back after that tile, then drops its saved copy. *Add twirls* puts a twirl on every
   selected tile that has none. *Repeat…* asks how many copies, whether events come along, and
   an optional turn per copy (copy k turns k × the angle, as in Magic Shape; midspins stay put;
   angle-based levels only); the copies go right after the selection and become the selection.

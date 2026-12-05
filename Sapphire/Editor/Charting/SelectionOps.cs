@@ -246,7 +246,13 @@ namespace Sapphire
             var keep = SaveClip(ed, out var content);
             try { using (new SaveStateScope(ed)) ok = PasteAfter(ed, at, data, true); }
             finally { RestoreClip(ed, keep, content); }
-            if (ok) try { ed.MultiSelectFloors(ed.floors[at + 1], ed.floors[at + data.Count], true); } catch { }
+            if (!ok) return;
+            try { ed.MultiSelectFloors(ed.floors[at + 1], ed.floors[at + data.Count], true); } catch { }
+            // Restored tiles live in the level (and its undo history) now; the saved copy goes.
+            var all = Stash();
+            all.Remove(entry);
+            try { File.WriteAllText(StashPath, GDMiniJSON.Json.Serialize(all)); }
+            catch (Exception ex) { SapphireLog.Log("SelectionOps: stash write failed: " + ex); }
         }
 
         private static List<object> Enc(List<LevelEvent> evs)
