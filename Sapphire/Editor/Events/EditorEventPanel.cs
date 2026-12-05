@@ -922,7 +922,7 @@ namespace Sapphire
             else TypeFace(c.Box, type, true);
             int row = AddRow(key, events, pos.y, grid.CellH);
             _cellHits.Add(new KeyValuePair<RectTransform, int>(c.Box, row));
-            UI.ClickHandler.Attach(c.Go, () => SelectRow(events, key, open, stack));
+            UI.ClickHandler.Attach(c.Go, () => SelectRow(events, key, open));
             c.Go.AddComponent<EventDragSource>().Events = () => DragSet(events);
             DropBefore(c.Go, events[0], name);
             WhatItChanges(c.Go, events, name);
@@ -976,16 +976,15 @@ namespace Sapphire
         // ── free selection (ctrl toggle · shift range) ───────────────────────
 
         /* A plain click opens (user call): an event's page, a stack, a type's row in the list.
-           Ctrl/Shift and the rectangle select instead. An event opened is the selection, and so is
-           every event of a stack opened (user call); a list type row opened selects none of its
-           events, so they don't all light up under it. */
-        private static void SelectRow(List<ADOFAI.LevelEvent> rowEvents, long key, Action open, bool all = false)
+           Ctrl/Shift and the rectangle select instead, a stack or type row all of its events. An
+           event opened is the selection; a group opened selects none of its events (user call). */
+        private static void SelectRow(List<ADOFAI.LevelEvent> rowEvents, long key, Action open)
         {
             _cursorKey = key;
             if (SelectClick(rowEvents)) return;
             _rowAnchorKey = key;
             _sel.Clear();
-            if (rowEvents.Count == 1 || all) _sel.UnionWith(rowEvents);
+            if (rowEvents.Count == 1) _sel.Add(rowEvents[0]);
             _anchor = rowEvents[rowEvents.Count - 1];
             _gameSel = rowEvents[0];   // hand the game's hotkeys the row's first event
             open();
@@ -1071,11 +1070,13 @@ namespace Sapphire
             }
             else
             {
-                int b = _flat.IndexOf(last);
-                if (b < 0) return true;
+                // the range takes in the whole row: a stack's first event to its last
+                int lo = _flat.IndexOf(rowEvents[0]), hi = _flat.IndexOf(last);
+                if (lo < 0 || hi < 0) return true;
                 int a = _anchor != null ? _flat.IndexOf(_anchor) : -1;
-                if (a < 0) a = b;
-                for (int i = Mathf.Min(a, b); i <= Mathf.Max(a, b); i++) _sel.Add(_flat[i]);
+                if (a >= 0) { lo = Mathf.Min(lo, a); hi = Mathf.Max(hi, a); }
+                for (int i = lo; i <= hi; i++) _sel.Add(_flat[i]);
+                _sel.UnionWith(rowEvents);
                 _anchor = last;
             }
             _sig = 0;

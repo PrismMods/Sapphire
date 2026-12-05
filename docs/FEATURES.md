@@ -57,8 +57,8 @@ Other QoL tools:
   (`Move Camera  ×3`) that a click opens into its events; `View: List` switches to the type
   list, where a click opens and closes a type's row in place. Twirls come last. A click on an event
   opens its settings on a page of their own; `Shift` / `Cmd`/`Ctrl`-click and a drag from empty
-  space (a selection rectangle) select instead. Opening a stack selects every event in it;
-  opening a type's row in the list selects none of its events.
+  space (a selection rectangle) select instead; selecting a stack or a type's row that way selects
+  every event in it. Opening a stack or a type's row selects none of its events.
   Hovering an event shows what it changes (each setting it has on, with its value); hovering a
   group lists its events that way, a few settings each. The path bar on top reads `#12 / Move Camera /
   2`: `←` / `→` step through the places visited and `↑` (or `Esc` on a page) goes up one level.
