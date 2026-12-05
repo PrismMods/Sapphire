@@ -23,6 +23,7 @@ namespace Sapphire.UI
         private Func<IEnumerable<string>> _source;
         private Action<string> _commit;
         private List<string> _pool;   // per focus: the source can scan every event in the level
+        private bool _listEmpty;
 
         private static GameObject _popupGo;
         private static TMP_InputField _snapField;
@@ -36,11 +37,14 @@ namespace Sapphire.UI
         private static int _cycIdx;
 
         // source yields raw tag values ("a b" = two tags); commit is the field's own end-edit write.
-        internal static void Bind(TMP_InputField field, Func<IEnumerable<string>> source, Action<string> commit)
+        // listEmpty false: no list until a word is typed, for a field whose list would cover
+        // controls a click aims at (the decoration search sits over the icon view's ← → ↑).
+        internal static void Bind(TMP_InputField field, Func<IEnumerable<string>> source, Action<string> commit,
+            bool listEmpty = true)
         {
             if (field == null || source == null) return;
             var tc = field.gameObject.AddComponent<TagComplete>();
-            tc._field = field; tc._source = source; tc._commit = commit;
+            tc._field = field; tc._source = source; tc._commit = commit; tc._listEmpty = listEmpty;
             field.onSelect.AddListener(_ => { tc._pool = null; tc.Refresh(); });
             field.onValueChanged.AddListener(_ => tc.Refresh());
         }
@@ -87,7 +91,7 @@ namespace Sapphire.UI
             string word = text.Substring(s, caret - s);
             Close();
             // An empty field lists what's there; otherwise only a word being typed asks.
-            if (word.Length == 0 && text.Trim().Length > 0) return;
+            if (word.Length == 0 && (text.Trim().Length > 0 || !_listEmpty)) return;
             var hits = TagQuery.Suggest(Pool(), word, MaxRows);
             if (hits.Count == 0) return;
             _snapField = _field; _snapCommit = _commit; _snapText = text; _snapStart = s; _snapEnd = e;

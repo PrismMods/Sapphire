@@ -475,7 +475,7 @@ namespace Sapphire
                 var all = DecoList(scnEditor.instance);
                 if (all != null) foreach (var d in all) l.Add(DecoFolders.Strip(UI.TagComplete.Str(d, "tag")));
                 return l;
-            }, commitSearch);
+            }, commitSearch, false);   // a list on focus alone lay over ← and turned a back click into a "beat" search
             if (sf != null)
             {
                 var ph = UIBuilder.Tmp(new GameObject("PH", typeof(RectTransform)), Loc.T("Search decorations"),
