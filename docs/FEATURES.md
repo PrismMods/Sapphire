@@ -76,7 +76,8 @@ Other QoL tools:
   The range's first tile stays put; applying again rewrites those events instead of stacking.
 - **Flip direction** (pseudo tool mode, a grace note: click the selected tile, or select several for a dialog) — splits the tile's beat into a quick chord, the way
   charters drop one into a straight line: Keys hits the pseudo tool's tap angle apart (30° by default; 15 /
-  22.5 / … from the pseudo menu), the last new tile sweeping the rest, so at 2 keys `180` becomes `30 150`.
+  22.5 / … from the pseudo menu, or the dialog's own angle field), the last new tile sweeping the rest, so at
+  2 keys `180` becomes `30 150`.
   Each short sweep is a hairpin, so an even run turns the path around: the rest of the chart turns with it
   and every later tile keeps its timing. Needs an even Keys count and Keys × angle under 180°. When the
   grace would open on the other side from the menu's ▲/▼, a Twirl is toggled on the tile, which puts it on

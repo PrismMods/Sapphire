@@ -2757,13 +2757,26 @@ namespace Sapphire
                     tileCount), padX, y, 16f, Theme.Text, TextAnchor.UpperLeft);
                 head.fontStyle = FontStyles.Bold;
                 y -= 40f;
-                if (_pseudoKind == PkFlip)
+                bool flip = _pseudoKind == PkFlip;
+                // The spacing is the toolbar's Angle box: edit it here too, both stay in step.
+                var angF = MakeLabeledField(card, Loc.T("Pseudo angle"), y, _pseudoAngleText, w, padX);
+                y -= 42f;
+                if (flip)
                     MakeButton(card, ChordInsert.GraceLabel(), BtnKind.Positive, new Vector2(-padX, y),
                         () => OnSelection((ed, seqs) => ChordInsert.Grace(ed, seqs, _pseudoUp)));
                 else
                     MakeButton(card, ChordInsert.StackLabel(), BtnKind.Positive, new Vector2(-padX, y),
                         () => OnSelection((ed, seqs) => ChordInsert.Stack(ed, seqs, _pseudoUp)));
-                y -= 34f;
+                var actGo = card.GetChild(card.childCount - 1).gameObject;
+                var actLbl = actGo.GetComponentInChildren<TextMeshProUGUI>();
+                angF.onValueChanged.AddListener(t =>
+                {
+                    SetPseudoAngleText(t);
+                    if (_fPseudoTap != null) _fPseudoTap.SetTextWithoutNotify(_pseudoAngleText);
+                    if (actLbl != null) actLbl.text = flip ? ChordInsert.GraceLabel() : ChordInsert.StackLabel();
+                    FitToText(actGo, 34f);
+                });
+                y -= 42f;
                 MakeButton(card, Loc.T("Cancel"), BtnKind.Neutral, new Vector2(-padX, y), CloseDialog);
                 y -= 34f + 18f;
                 card.sizeDelta = new Vector2(w, -y);
@@ -2825,7 +2838,7 @@ namespace Sapphire
                 RetunePseudos(edd, _pseudoTapAngle);
                 CloseDialog();
             });
-            y -= 34f;
+            y -= 42f;
 
             float bx = -padX;
             bx -= MakeButton(card, Loc.T("Apply"), BtnKind.Positive, new Vector2(bx, y), () =>
