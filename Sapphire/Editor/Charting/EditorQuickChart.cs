@@ -46,7 +46,7 @@ namespace Sapphire
             scnEditor ed = null;
             bool on = false;
             bool mode = s != null && s.FeatQuickChart;
-            if (mode && !_modeWasOn) _spawnPending = true;
+            if (mode && !_modeWasOn) { _spawnPending = true; _rising = true; _rise = 0f; }
             _modeWasOn = mode;
             try
             {
@@ -72,10 +72,7 @@ namespace Sapphire
             ClampPads();
             TickSteppers();
             TickPreview(ed);
-            /* Turning the mode on opens a pad; closing every pad afterwards is allowed (Shift+G
-               brings one back). Spawned WITHOUT focus — an auto-appearing field that steals the
-               keyboard would eat the editor's own tile keys the moment quick chart turns on. */
-            if (_spawnPending) { _spawnPending = false; if (_pads.Count == 0) SpawnPad(null, "", focus: false); }
+            if (_rising) TickRise();
 
             if (!Input.anyKeyDown) return; // hotkeys below are all GetKeyDown
             // Prompt-local keys (handled BEFORE the typing gate, since a prompt field is focused).
@@ -121,6 +118,34 @@ namespace Sapphire
             else if (Keybinds.Down(Bind.QcHold)) OpenHoldPrompt(ed);
             else if (Keybinds.Down(Bind.QcHoldHits)) OpenHoldHitsPrompt(ed);
             else if (Keybinds.Down(Bind.QcAnglePad)) SpawnPad(null, "");
+        }
+
+        private static bool _rising;
+        private static float _rise;
+
+        /* Entering the mode: the pads wait below the bottom edge until the timeline strip has slid
+           away, then come up into place. The whole root moves, so each pad's own position (and
+           the clamp on it) is untouched, and the auto-opened pad is placed against the bottom
+           chrome as it will be, not as it was mid-slide. */
+        private static void TickRise()
+        {
+            if (_root == null) return;
+            bool stripGone = EditorEvents.BottomStripTop <= 0.5f;
+            float k = 0f;
+            if (stripGone)
+            {
+                /* Turning the mode on opens a pad; closing every pad afterwards is allowed (Shift+G
+                   brings one back). Spawned WITHOUT focus — an auto-appearing field that steals the
+                   keyboard would eat the editor's own tile keys the moment quick chart turns on. */
+                if (_spawnPending) { _spawnPending = false; if (_pads.Count == 0) SpawnPad(null, "", focus: false); }
+                UI.UiAnim.Advance(_root.gameObject, true, ref _rise, out k);
+            }
+            // Far enough down that the highest pad starts fully below the screen.
+            float sh = ScaledScreen().y, top = 0f;
+            foreach (var p in _pads)
+                if (p.Root != null) top = Mathf.Max(top, sh + ((RectTransform)p.Root.transform).anchoredPosition.y);
+            _root.anchoredPosition = new Vector2(0f, -(top + 8f) * (1f - k));
+            if (_rise >= 1f) { _rising = false; _root.anchoredPosition = Vector2.zero; }
         }
 
         private static bool Typing(scnEditor ed) => FieldNav.Typing;
