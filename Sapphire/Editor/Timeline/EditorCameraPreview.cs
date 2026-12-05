@@ -75,6 +75,7 @@ namespace Sapphire
             if (!_active) return;
             _active = false;
             Current = null;
+            _songPending = false; _songCheckAt = -1f;
             try { if (_song != null) _song.Stop(); } catch { }
             bool play = false;
             try { var ed = scnEditor.instance; play = ed != null && ed.playMode; } catch { }
@@ -178,37 +179,42 @@ namespace Sapphire
             _song.volume = ld.volume * 0.01f;
             if (cond != null && cond.song != null) _song.outputAudioMixerGroup = cond.song.outputAudioMixerGroup;
             double fileT = t * _pitch + AudioAnalysis.SongShift(ld);
-            string diag = "CameraPreview: song '" + clip.name + "' len=" + clip.length.ToString("F1")
-                + " state=" + clip.loadState + " type=" + clip.loadType + " decoded=" + (clip == AudioAnalysis.PlayableClip())
-                + " fileT=" + fileT.ToString("F2") + " vol=" + _song.volume.ToString("F2")
-                + " group=" + (_song.outputAudioMixerGroup != null ? _song.outputAudioMixerGroup.name : "none")
-                + " listenerPaused=" + AudioListener.pause + " listenerVol=" + AudioListener.volume.ToString("F2");
-            if (fileT >= clip.length) { SapphireLog.Log(diag + " -> past the end, silent"); return; }
-            if (fileT >= 0.0) { _song.time = (float)fileT; _song.Play(); }
-            else { _song.time = 0f; _song.PlayScheduled(AudioSettings.dspTime - fileT / _pitch); }   // before the song starts
-            SapphireLog.Log(diag);
+            if (fileT >= clip.length) return;
+            _songFile0 = Time.unscaledTime - (float)(fileT / _pitch);   // the real time file time 0 falls on
             _songCheckAt = Time.unscaledTime + 0.5f;
+            if (fileT >= 0.0) { _song.time = (float)fileT; _song.Play(); }
+            else _songPending = true;   // the song starts after the preview does: TickSong starts it
         }
 
-        // One look at the source half a second in: is it actually moving through the clip?
-        private static float _songCheckAt = -1f;
-        private static void CheckSong()
+        /* PlayScheduled started the song at once here (logged: 0.47 s into the file half a second
+           after a start scheduled 0.32 s out), putting the audio ahead of the camera. A song that
+           begins after the preview does starts on the preview's own clock instead, any frame of
+           lateness skipped into the file. */
+        private static bool _songPending;
+        private static float _songFile0, _songCheckAt = -1f;
+
+        private static void TickSong()
         {
-            if (_songCheckAt < 0f || Time.unscaledTime < _songCheckAt) return;
-            _songCheckAt = -1f;
-            try
+            if (_song == null || _song.clip == null) return;
+            float now = Time.unscaledTime;
+            if (_songPending && now >= _songFile0)
             {
-                SapphireLog.Log("CameraPreview: song after 0.5s playing=" + (_song != null && _song.isPlaying)
-                    + " time=" + (_song != null ? _song.time.ToString("F2") : "-")
-                    + " samples=" + (_song != null ? _song.timeSamples : -1)
-                    + " listenerPaused=" + AudioListener.pause);
+                _songPending = false;
+                _song.time = Mathf.Min((now - _songFile0) * _pitch, _song.clip.length - 0.01f);
+                _song.Play();
             }
-            catch (Exception ex) { SapphireLog.Log("CameraPreview: song check failed: " + ex.Message); }
+            // ponytail: one sync sample per preview in SapphireLog; drop it once the timing is confirmed by ear.
+            if (_songCheckAt >= 0f && now >= _songCheckAt)
+            {
+                _songCheckAt = -1f;
+                SapphireLog.Log("CameraPreview: song at +0.5s time=" + _song.time.ToString("F2")
+                    + " expected=" + ((now - _songFile0) * _pitch).ToString("F2") + " playing=" + _song.isPlaying);
+            }
         }
 
         private static void Advance(List<scrFloor> floors)
         {
-            CheckSong();
+            TickSong();
             float now = Time.unscaledTime;
             if (now >= _t0)
             {
