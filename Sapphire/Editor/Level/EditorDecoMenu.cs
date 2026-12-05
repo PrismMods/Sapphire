@@ -168,7 +168,7 @@ namespace Sapphire
                 _sel.Clear(); _anchor = null; _cursor = null; _selFolder = 0;
                 ApplySelection(ed, true);
             });
-            vpGo.AddComponent<DecoMarquee>();
+            MarqueeStart.Attach(vpGo, BeginMarquee);
 
             var cGo = new GameObject("Content", typeof(RectTransform));
             cGo.transform.SetParent(vpGo.transform, false);
@@ -534,8 +534,8 @@ namespace Sapphire
             RoundedRectGraphic moveBg = null;
             moveBg = EventRows.Cell(_content, Loc.T("Move to") + "  ▾", Pad + bw + Gap, y, bw, RowH,
                 () => OpenMoveTo(ed, (RectTransform)moveBg.transform), true);
-            Dim(moveBg, live);
-            Dim(EventRows.Cell(_content, Loc.T("Rename"), Pad + (bw + Gap) * 2f, y, bw, RowH,
+            FileBrowserKit.Dim(moveBg, live);
+            FileBrowserKit.Dim(EventRows.Cell(_content, Loc.T("Rename"), Pad + (bw + Gap) * 2f, y, bw, RowH,
                 () => { if (_selFolder != 0) { _renaming = _selFolder; _sig = 0; } }, true), folderSel);
             y -= RowH + Gap * 2f;
 
@@ -549,13 +549,6 @@ namespace Sapphire
 
         private static Color Accent(float a) => new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, a);
 
-        private static void Dim(RoundedRectGraphic bg, bool live)
-        {
-            if (live || bg == null) return;
-            bg.color = new Color(1f, 1f, 1f, 0.03f);
-            var t = bg.GetComponentInChildren<TMP_Text>();
-            if (t != null) t.color = new Color(t.color.r, t.color.g, t.color.b, 0.35f);
-        }
 
         // ── what each folder holds, this build ──
 
@@ -760,7 +753,7 @@ namespace Sapphire
             DecoDropTarget.Attach(hbg.gameObject, f.Id, hbg);
             Badges(hbg.rectTransform, arr, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), 16f);
             EventRows.Label(_content, expanded ? "▾" : "▸", x + 8f, y, 14f, RowH, Theme.Text);
-            FolderIcon(Box(hbg.transform, new Vector2(0f, 0.5f), new Vector2(33f, 0f), 18f), null);
+            FolderIcon(FileBrowserKit.Box(hbg.transform, new Vector2(0f, 0.5f), new Vector2(33f, 0f), 18f), null);
             if (_renaming == f.Id) RenameField(ed, f.Id, f.Name, _content, x + 46f, y, rw - 50f);
             else EventRows.Label(_content, f.Name + "   (" + deep.Count + ")", x + 46f, y, rw - 50f, RowH, Theme.Text);
             // the arrow's own hit area, over the row's left end
@@ -840,7 +833,6 @@ namespace Sapphire
             public string Glyph;            // a Sapphire group's own icon on its folder, in place of a preview
         }
 
-        private const float IconGap = 4f, IconLblH = 26f, IconTarget = 64f;
 
         private static float RenderIcons(scnEditor ed, List<LevelEvent> decos, float w, float y)
         {
@@ -888,18 +880,15 @@ namespace Sapphire
                 EventRows.Label(_content, _search.Length > 0 ? Loc.T("(no matches)") : Loc.T("(empty folder)"), Pad, y, w, RowH, Theme.TextMuted);
                 return y - RowH - Gap;
             }
-            int cols = Mathf.Max(1, Mathf.FloorToInt((w + IconGap) / (IconTarget + IconGap)));
-            _cols = cols;
-            float cw = (w - IconGap * (cols - 1)) / cols, icon = Mathf.Min(cw - 8f, 72f);
-            float cellH = 4f + icon + 3f + IconLblH + 2f;
+            var grid = FileBrowserKit.Layout(w);
+            _cols = grid.Cols;
             for (int k = 0; k < items.Count; k++)
             {
                 int vi = _vis.Count;
                 _vis.Add(new VisRow { Key = items[k].Key, Members = items[k].Members });
-                IconCell(ed, items[k], vi, Pad + (k % cols) * (cw + IconGap), y - (k / cols) * (cellH + IconGap), cw, cellH, icon);
+                IconCell(ed, items[k], vi, grid, FileBrowserKit.CellPos(grid, k, Pad, y));
             }
-            int rows = (items.Count + cols - 1) / cols;
-            return y - rows * (cellH + IconGap) - Gap;
+            return FileBrowserKit.Below(grid, items.Count, y) - Gap;
         }
 
         private static LevelEvent First(List<LevelEvent> decos, List<int> idx) => idx.Count > 0 ? decos[idx[0]] : null;
@@ -920,90 +909,39 @@ namespace Sapphire
             return tag.Length > 0 ? tag : DecoType(evt) + " #" + i;
         }
 
-        private static void IconCell(scnEditor ed, IconItem it, int vi, float x, float yTop, float cw, float cellH, float icon)
+        private static void IconCell(scnEditor ed, IconItem it, int vi, FileBrowserKit.Grid grid, Vector2 pos)
         {
             int n = CountSel(it.Members);
             bool picked = it.UserId != 0 && _selFolder == it.UserId;
-            var go = new GameObject(it.Folder ? "FolderCell" : "DecoCell", typeof(RectTransform));
-            go.transform.SetParent(_content, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, yTop);
-            r.sizeDelta = new Vector2(cw, cellH);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = picked || (n > 0 && n == it.Members.Length) ? Accent(0.35f) : n > 0 ? Accent(0.15f) : new Color(1f, 1f, 1f, 0f);
-            bg.raycastTarget = false;   // only the icon and name are hit, as in Finder: the padding is empty space a rectangle can start in
-            UI.ClickHandler.Attach(go, () => ClickRow(ed, vi));
-            DecoDragSource.Attach(go, vi);
-            if (it.Drop >= 0) DecoDropTarget.Attach(go, it.Drop, bg);
+            bool renaming = it.UserId != 0 && _renaming == it.UserId;
+            var c = FileBrowserKit.IconCell(_content, grid, pos, renaming ? null : it.Name,
+                picked || (n > 0 && n == it.Members.Length) ? 2 : n > 0 ? 1 : 0);
+            c.Go.name = it.Folder ? "FolderCell" : "DecoCell";
+            UI.ClickHandler.Attach(c.Go, () => ClickRow(ed, vi));
+            DecoDragSource.Attach(c.Go, vi);
+            if (it.Drop >= 0) DecoDropTarget.Attach(c.Go, it.Drop, c.Bg);
 
-            var box = Box(go.transform, new Vector2(0.5f, 1f), new Vector2(0f, -4f - icon / 2f), icon);
-            box.gameObject.AddComponent<RoundedRectGraphic>().color = new Color(1f, 1f, 1f, 0f);   // the hit area
+            var box = c.Box;
             if (it.Stack) StackIcon(box, it.Members);
             else if (it.Folder) FolderIcon(box, it.Face, it.Glyph);
             else
             {
-                DecoPreview.Thumb(box, it.Face, Vector2.zero, icon);
+                DecoPreview.Thumb(box, it.Face, Vector2.zero, grid.Icon);
                 if (!it.Face.visible) box.gameObject.AddComponent<CanvasGroup>().alpha = 0.4f;   // hidden: faded, as Finder fades hidden files
-                UI.HoverTip.Attach(go, KeyHelp);
+                UI.HoverTip.Attach(c.Go, KeyHelp);
             }
             Badges(box, it.Members, new Vector2(1f, 1f), new Vector2(2f, 2f), 18f);
-
-            float lblTop = 4f + icon + 3f;
-            if (it.UserId != 0 && _renaming == it.UserId) { RenameField(ed, it.UserId, it.Name, r, 1f, -lblTop, cw - 2f); return; }
-            var lgo = new GameObject("Name", typeof(RectTransform));
-            lgo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lgo.transform;
-            lr.anchorMin = new Vector2(0f, 1f); lr.anchorMax = new Vector2(1f, 1f);
-            lr.pivot = new Vector2(0.5f, 1f);
-            lr.offsetMin = new Vector2(2f, -lblTop - IconLblH); lr.offsetMax = new Vector2(-2f, -lblTop);
-            var t = lgo.AddComponent<TextMeshProUGUI>();
-            t.font = UI.Theme.TmpFont;
-            t.fontSize = 10f;
-            t.color = Theme.Text;
-            t.richText = false;
-            t.alignment = TextAlignmentOptions.Top;
-            t.enableWordWrapping = true;              // a long name takes two lines, then "…"
-            t.overflowMode = TextOverflowModes.Ellipsis;
-            t.text = it.Name;
+            if (renaming) RenameField(ed, it.UserId, it.Name, (RectTransform)c.Go.transform, 1f, -FileBrowserKit.NameTop(grid), grid.Cw - 2f);
         }
 
-        // A square of side s centred at pos from the parent's anchor point.
-        private static RectTransform Box(Transform parent, Vector2 anchor, Vector2 pos, float s)
-        {
-            var go = new GameObject("Box", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = anchor;
-            r.pivot = new Vector2(0.5f, 0.5f);
-            r.anchoredPosition = pos;
-            r.sizeDelta = new Vector2(s, s);
-            return r;
-        }
 
         // A macOS-style folder: darker back with its tab, lighter front, and on the front a small
         // preview of what's inside, like an app's icon on its folder.
         private static readonly Color FolderBack = new Color(0.36f, 0.64f, 0.90f, 1f), FolderFront = new Color(0.49f, 0.78f, 0.98f, 1f);
-        private static readonly Color CardEdge = new Color(0.9f, 0.9f, 0.93f, 1f);
-        // card k of a stack (0 = the front one): turn in degrees, and offset as a fraction of the icon
-        private static readonly float[] CardTurn = { 0f, -7f, 6f }, CardDx = { 0f, -0.07f, 0.07f }, CardDy = { 0f, 0.04f, 0.06f };
 
-        // A tag group as a macOS stack: up to three of its decorations as cards piled up, each a
-        // little offset and turned, the first on top. One decoration is just its card.
-        private static void StackIcon(RectTransform box, LevelEvent[] members)
-        {
-            float s = box.sizeDelta.x, c = s * 0.74f;
-            for (int k = Mathf.Min(3, members.Length) - 1; k >= 0; k--)
-            {
-                var card = Box(box, new Vector2(0.5f, 0.5f), new Vector2(CardDx[k] * s, CardDy[k] * s), c);
-                card.localRotation = Quaternion.Euler(0f, 0f, CardTurn[k]);
-                // a white outline on the panel's own dark, which still hides the cards behind
-                var face = Part(card, 0f, 0f, 1f, 1f, Theme.Panel, c * 0.06f).GetComponent<RoundedRectGraphic>();
-                face.BorderWidth = Mathf.Max(1f, c * 0.03f); face.BorderColor = CardEdge;
-                DecoPreview.Thumb(card, members[k], new Vector2(0f, -c * 0.05f), c * 0.9f);
-            }
-        }
+        // A tag group as a macOS stack of its first decorations' thumbnails.
+        private static void StackIcon(RectTransform box, LevelEvent[] members) =>
+            FileBrowserKit.CardStack(box, members.Length, (card, k, c) => DecoPreview.Thumb(card, members[k], new Vector2(0f, -c * 0.05f), c * 0.9f));
 
         private static readonly Color FolderGlyph = new Color(0.23f, 0.49f, 0.75f, 1f);
 
@@ -1014,27 +952,15 @@ namespace Sapphire
         private static void FolderIcon(RectTransform box, LevelEvent face, string glyph = null)
         {
             float s = box.sizeDelta.x;
-            Part(box, 0.06f, 0.14f, 0.44f, 0.32f, FolderBack, s * 0.05f);   // tab
-            Part(box, 0.06f, 0.20f, 0.94f, 0.86f, FolderBack, s * 0.06f);   // back
-            var front = Part(box, 0.06f, 0.30f, 0.94f, 0.86f, FolderFront, s * 0.06f);
+            FileBrowserKit.Part(box, 0.06f, 0.14f, 0.44f, 0.32f, FolderBack, s * 0.05f);   // tab
+            FileBrowserKit.Part(box, 0.06f, 0.20f, 0.94f, 0.86f, FolderBack, s * 0.06f);   // back
+            var front = FileBrowserKit.Part(box, 0.06f, 0.30f, 0.94f, 0.86f, FolderFront, s * 0.06f);
             float fh = s * 0.56f;
             if (glyph != null) { PanelKit.Icon(front.gameObject, glyph, FolderGlyph, fh * 0.62f); return; }
             if (face == null || s < 32f) return;
             DecoPreview.Thumb(front, face, new Vector2(0f, -fh * 0.15f), fh * 0.7f);
         }
 
-        // A rounded rect over [x0,x1] × [y0,y1] of the box, as fractions from its top-left.
-        private static RectTransform Part(RectTransform box, float x0, float y0, float x1, float y1, Color c, float radius)
-        {
-            var go = new GameObject("Part", typeof(RectTransform));
-            go.transform.SetParent(box, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(x0, 1f - y1); r.anchorMax = new Vector2(x1, 1f - y0);
-            r.offsetMin = r.offsetMax = Vector2.zero;
-            var g = go.AddComponent<RoundedRectGraphic>();
-            g.Radius = radius; g.color = c; g.raycastTarget = false;
-            return r;
-        }
 
         // ── where the icon view is: back / forward / up, and the path as one editable field ──
 
@@ -1050,26 +976,19 @@ namespace Sapphire
         private static float PathBar(scnEditor ed, float w, float y)
         {
             const float bw = 26f;
-            var back = EventRows.Cell(_content, "←", Pad, y, bw, RowH, () => Step(ed, -1), true);
-            Dim(back, _histAt > 0);
-            UI.HoverTip.Attach(back.gameObject, Loc.T("Back"));
-            var fwd = EventRows.Cell(_content, "→", Pad + bw + Gap, y, bw, RowH, () => Step(ed, 1), true);
-            Dim(fwd, _histAt < _hist.Count - 1);
-            UI.HoverTip.Attach(fwd.gameObject, Loc.T("Forward"));
-            var up = EventRows.Cell(_content, "↑", Pad + (bw + Gap) * 2f, y, bw, RowH, () => Up(ed), true);
-            Dim(up, _cwd != 0 || _vdir != null);
-            UI.HoverTip.Attach(up.gameObject, Loc.T("Up one level · drop here to move out of this folder"));
-            var cur = DecoFolders.Get(ed, _cwd);
-            if (cur != null) DecoDropTarget.Attach(up.gameObject, cur.Parent, up);
-
-            float x = Pad + (bw + Gap) * 3f;
             string full = PathText(ed);
-            var f = EventRows.InputRow(_content, x, y, Pad + w - x, _pathErr ?? full, v => PathEdited(v));
+            var p = FileBrowserKit.PathBar(_content, Pad, y, w, _histAt > 0, _histAt < _hist.Count - 1, _cwd != 0 || _vdir != null,
+                () => Step(ed, -1), () => Step(ed, 1), () => Up(ed), _pathErr ?? full, v => PathEdited(v),
+                Loc.T("Up one level · drop here to move out of this folder"));
+            var cur = DecoFolders.Get(ed, _cwd);
+            if (cur != null) DecoDropTarget.Attach(p.Up.gameObject, cur.Parent, p.Up);
+            float x = Pad + (bw + Gap) * 3f;
+            var f = p.Field;
             if (f == null) return y - RowH - Gap * 2f;
             f.onSubmit.AddListener(v => PathSubmit(ed, v));
             // too long for the field: its front gives way to "…" (InputRow pads the text 7 px a side);
             // clicking in edits the whole path, and hovering shows it
-            string shown = _pathErr == null ? FitFront(f.textComponent, full, Pad + w - x - 14f) : full;
+            string shown = _pathErr == null ? FileBrowserKit.FitFront(f.textComponent, full, Pad + w - x - 14f) : full;
             if (shown != full)
             {
                 f.text = shown;
@@ -1083,23 +1002,6 @@ namespace Sapphire
                 try { EventSystem.current.SetSelectedGameObject(f.gameObject); f.ActivateInputField(); } catch { }
             }
             return y - RowH - Gap * 2f;
-        }
-
-        // The path as it fits: whole, else "… / " and as many trailing steps as fit, else the last
-        // step's tail.
-        private static string FitFront(TMP_Text t, string full, float room)
-        {
-            if (t == null || t.GetPreferredValues(full).x <= room) return full;
-            var segs = full.Split(new[] { PathSep }, StringSplitOptions.None);
-            for (int k = 1; k < segs.Length; k++)
-            {
-                string s = "…" + PathSep + string.Join(PathSep, segs, k, segs.Length - k);
-                if (t.GetPreferredValues(s).x <= room) return s;
-            }
-            string last = segs[segs.Length - 1];
-            for (int i = 1; i < last.Length; i++)
-                if (t.GetPreferredValues("…" + last.Substring(i)).x <= room) return "…" + last.Substring(i);
-            return "…";
         }
 
         private static string PathText(scnEditor ed)
@@ -1558,9 +1460,8 @@ namespace Sapphire
         // A drag that starts on empty space selects everything it touches (a folder or group: all
         // it holds, as a Shift range does); Shift / Ctrl / Cmd adds to the selection held when it began. The start point is kept in content space so it holds
         // while the view scrolls; the box lives on the viewport so a rebuild doesn't take it.
-        private static bool _marquee;
-        private static Vector2 _mqStart;
-        private static RectTransform _mqBox;
+        private static readonly FileBrowserKit.Marquee _mq = new FileBrowserKit.Marquee();
+        private static bool _marquee => _mq.Active;
         private static readonly HashSet<LevelEvent> _mqBase = new HashSet<LevelEvent>();
         private static readonly HashSet<LevelEvent> _mqHit = new HashSet<LevelEvent>();
         private static readonly List<DecoDragSource> _mqSrc = new List<DecoDragSource>();
@@ -1569,7 +1470,6 @@ namespace Sapphire
         internal static void BeginMarquee()
         {
             if (scnEditor.instance == null || _content == null || _viewport == null || _dragging) return;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_content, Input.mousePosition, null, out _mqStart)) return;
             bool add = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
                     || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
                     || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand);
@@ -1577,41 +1477,13 @@ namespace Sapphire
             if (add) _mqBase.UnionWith(_sel);
             _selFolder = 0;
             _cursor = null;
-            _marquee = true;
-            var go = new GameObject("Marquee", typeof(RectTransform));
-            go.transform.SetParent(_viewport, false);
-            go.transform.SetAsLastSibling();
-            _mqBox = (RectTransform)go.transform;
-            _mqBox.anchorMin = _mqBox.anchorMax = _viewport.pivot;
-            _mqBox.pivot = Vector2.zero;
-            var g = go.AddComponent<RoundedRectGraphic>();
-            g.Radius = 2f; g.color = Accent(0.18f); g.BorderWidth = 1f; g.BorderColor = Theme.Accent;
-            g.raycastTarget = false;
+            _mq.Begin(_content, _viewport);
         }
 
         private static void TickMarquee(scnEditor ed)
         {
-            if (!_marquee) return;
-            if (!Input.GetMouseButton(0) || _mqBox == null || _content == null) { EndMarquee(); return; }
-            // past the top or bottom edge the view scrolls, faster the further out
-            Vector2 vp;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(_viewport, Input.mousePosition, null, out vp);
-            var vr = _viewport.rect;
-            float d = vp.y > vr.yMax ? vp.y - vr.yMax : vp.y < vr.yMin ? vp.y - vr.yMin : 0f;
-            if (d != 0f)
-            {
-                _scroll -= Mathf.Clamp(d, -60f, 60f) * 12f * Time.unscaledDeltaTime;
-                ClampScroll();
-            }
-            Vector2 cur;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(_content, Input.mousePosition, null, out cur);
-            var r = Rect.MinMaxRect(Mathf.Min(_mqStart.x, cur.x), Mathf.Min(_mqStart.y, cur.y),
-                                    Mathf.Max(_mqStart.x, cur.x), Mathf.Max(_mqStart.y, cur.y));
-            Vector2 a = _viewport.InverseTransformPoint(_content.TransformPoint(r.min));
-            Vector2 b = _viewport.InverseTransformPoint(_content.TransformPoint(r.max));
-            _mqBox.anchoredPosition = a;
-            _mqBox.sizeDelta = b - a;
-
+            Rect r;
+            if (!_mq.Tick(_content, _viewport, ref _scroll, ClampScroll, out r)) return;
             _mqHit.Clear();
             _mqHit.UnionWith(_mqBase);
             _content.GetComponentsInChildren(_mqSrc);
@@ -1619,9 +1491,7 @@ namespace Sapphire
             {
                 if (src.Row < 0 || src.Row >= _vis.Count) continue;
                 var st = (RectTransform)src.transform;
-                ((st.Find("Box") as RectTransform) ?? st).GetWorldCorners(_corners);   // an icon cell by its icon
-                Vector2 c0 = _content.InverseTransformPoint(_corners[0]), c2 = _content.InverseTransformPoint(_corners[2]);
-                if (r.Overlaps(Rect.MinMaxRect(c0.x, c0.y, c2.x, c2.y)))
+                if (FileBrowserKit.Marquee.Touches(r, _content, (st.Find("Box") as RectTransform) ?? st))   // an icon cell by its icon
                     foreach (var e in _vis[src.Row].Members) _mqHit.Add(e);
             }
             if (_mqHit.SetEquals(_sel)) return;
@@ -1631,12 +1501,7 @@ namespace Sapphire
             ApplySelection(ed, true);
         }
 
-        private static void EndMarquee()
-        {
-            _marquee = false;
-            if (_mqBox != null) UnityEngine.Object.Destroy(_mqBox.gameObject);
-            _mqBox = null;
-        }
+        private static void EndMarquee() => _mq.End();
 
         // ── scroll / resize / clamp ─────────────────────────────────────────
 
@@ -1709,20 +1574,6 @@ namespace Sapphire
         }
 
         public void OnDrag(PointerEventData e) { }   // a drag only starts on an IDragHandler
-    }
-
-    // On the browser's viewport: a drag over empty space (or a label with no drag of its own)
-    // draws a selection rectangle.
-    internal class DecoMarquee : MonoBehaviour, IBeginDragHandler, IDragHandler
-    {
-        public void OnBeginDrag(PointerEventData e)
-        {
-            if (e.button != PointerEventData.InputButton.Left) return;
-            e.eligibleForClick = false;   // else the release clicks the viewport and deselects all
-            EditorDecoMenu.BeginMarquee();
-        }
-
-        public void OnDrag(PointerEventData e) { }
     }
 
     // Where a drag can land: user folder Folder (0 = top level). G lights up while a drag is over it.

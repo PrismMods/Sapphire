@@ -127,6 +127,7 @@
         <Compile Include="UI\PageStack.cs" />
         <Compile Include="UI\Theme.cs" />
         <Compile Include="UI\DragHandle.cs" />
+        <Compile Include="UI\FileBrowserKit.cs" />
         <Compile Include="UI\ResizeHandle.cs" />
         <Compile Include="Editor\Chrome\EditorHandles.cs" />
         <Compile Include="UI\RoundedRectGraphic.cs" />
