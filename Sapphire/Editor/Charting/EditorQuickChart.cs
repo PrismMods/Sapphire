@@ -942,7 +942,7 @@ namespace Sapphire
         // The group syntax lives in the help topic now — the strip under the field is a reminder,
         // not a manual, and it has to share its row with the repeat field.
         private const string HintText = "t: twirl · m: midspin · math supported";
-        private const float PadW = 280f, PadH = 106f;
+        private const float PadW = 380f, PadH = 106f;   // wide enough for a two-line status beside the store button
 
         /* TOP-RIGHT corner. The toolbar is centred on the top edge and its submenus drop
            straight down from it, so the shelf position this used to sit in was covered by the
@@ -1001,10 +1001,10 @@ namespace Sapphire
             if (!_selfChecked) { _selfChecked = true; SelfCheck(); }
             EnsureCanvas();
             if (_canvasGo != null && !_canvasGo.activeSelf) _canvasGo.SetActive(true);
-            // Height is the sum of the rows: header 28, a 32px field, one 26px row (status, repeat
-            // count, store, Place) on 8px of margin. The row stops short of the bottom-right resize
-            // grip instead of being lifted above it. Rows below the field ride the bottom edge, so
-            // a taller pad grows the field.
+            // Height is the sum of the rows: header 28, a 32px field with Place beside it, one 26px
+            // row (repeat count, store, status) on 8px of margin. The row stops short of the
+            // bottom-right resize grip instead of being lifted above it. Rows below the field ride
+            // the bottom edge, so a taller pad grows the field.
             const float w = PadW, h = PadH, pad = 10f, rowH = 26f, rowY = 8f, gripW = 18f;
 
             var pw = new Pad();
@@ -1072,7 +1072,8 @@ namespace Sapphire
             fieldGo.transform.SetParent(root.transform, false);
             var fr = (RectTransform)fieldGo.transform;
             fr.anchorMin = Vector2.zero; fr.anchorMax = Vector2.one;
-            fr.offsetMin = new Vector2(pad, rowY + rowH + 6f); fr.offsetMax = new Vector2(-pad, -34f);
+            const float placeW = 64f, repsW = 48f;
+            fr.offsetMin = new Vector2(pad, rowY + rowH + 6f); fr.offsetMax = new Vector2(-pad - placeW - 6f, -34f);
             var fbg = fieldGo.AddComponent<RoundedRectGraphic>();
             fbg.Radius = 5f;
             fbg.color = new Color(1f, 1f, 1f, 0.07f);
@@ -1105,8 +1106,9 @@ namespace Sapphire
             var phr = (RectTransform)phGo.transform;
             phr.anchorMin = Vector2.zero; phr.anchorMax = Vector2.one;
             phr.offsetMin = new Vector2(0f, 3f); phr.offsetMax = new Vector2(0f, -3f);
-            var ph = UIBuilder.Tmp(phGo, Loc.T(HintText), 11.5f, TextAnchor.MiddleLeft, Theme.TextMuted);
-            ph.margin = new Vector4(8f, 0f, 2f, 0f);
+            var ph = UIBuilder.Tmp(phGo, Loc.T(HintText), 11.5f, TextAnchor.UpperLeft, Theme.TextMuted);
+            ph.margin = new Vector4(8f, 6f, 2f, 0f);   // top line sits where one typed line would
+            ph.enableWordWrapping = true;
             ph.raycastTarget = false;
             field.placeholder = ph;
             // Letters other than the twirl (t) and midspin (m) marks are never valid here; a pasted newline becomes a space.
@@ -1136,24 +1138,33 @@ namespace Sapphire
                 if (pw.Hint != null) { pw.Hint.color = Theme.TextMuted; pw.Hint.text = ""; }
             });
 
-            /* Bottom row, right to left: Place, store-as-shape icon, repeat count, then the status
-               line ("3 tiles placed", errors) in what is left. Ends gripW short of the right edge
-               so the resize grip keeps its corner. */
+            /* Bottom row, left to right: "Repeat:" and its count, Add to Shape Library, then the
+               status line ("3 tiles placed", errors) in what is left. Ends gripW short of the right
+               edge so the resize grip keeps its corner. */
             var rowGo = new GameObject("Row", typeof(RectTransform));
             rowGo.transform.SetParent(root.transform, false);
             var rowR = (RectTransform)rowGo.transform;
             rowR.anchorMin = Vector2.zero; rowR.anchorMax = new Vector2(1f, 0f);
             rowR.pivot = new Vector2(0.5f, 0f);
             rowR.offsetMin = new Vector2(pad, rowY); rowR.offsetMax = new Vector2(-pad - gripW, rowY + rowH);
-            const float placeW = 64f, repsW = 48f;
-            float repsRight = placeW + 4f + bw + 6f;
-            float statusRight = repsRight + repsW + 2f + 12f + 6f;
+            var rlGo = new GameObject("RepeatLabel", typeof(RectTransform));
+            rlGo.transform.SetParent(rowGo.transform, false);
+            var rlr = (RectTransform)rlGo.transform;
+            var rl = UIBuilder.Tmp(rlGo, Loc.T("Repeat") + ":", 11.5f, TextAnchor.MiddleLeft, Theme.TextMuted);
+            rl.raycastTarget = false;
+            float repsLeft = Mathf.Ceil(rl.preferredWidth) + 5f;
+            rlr.anchorMin = Vector2.zero; rlr.anchorMax = new Vector2(0f, 1f); rlr.pivot = new Vector2(0f, 0.5f);
+            rlr.anchoredPosition = Vector2.zero;
+            rlr.sizeDelta = new Vector2(repsLeft, 0f);
+            float storeLeft = repsLeft + repsW + 8f;
+            float statusLeft = storeLeft + MakeFlatBtn(rowGo, Loc.T("Add to Shape Library"), storeLeft,
+                () => { Deselect(); StoreAsShape(pw); }) + 8f;
 
             var hintGo = new GameObject("Status", typeof(RectTransform));
             hintGo.transform.SetParent(rowGo.transform, false);
             var hir = (RectTransform)hintGo.transform;
             hir.anchorMin = Vector2.zero; hir.anchorMax = Vector2.one;
-            hir.offsetMin = Vector2.zero; hir.offsetMax = new Vector2(-statusRight, 0f);
+            hir.offsetMin = new Vector2(statusLeft, 0f); hir.offsetMax = Vector2.zero;
             pw.Hint = UIBuilder.Tmp(hintGo, "", 10.5f, TextAnchor.MiddleLeft, Theme.TextMuted);
             pw.Hint.enableWordWrapping = true;   // two short lines fit the row
             pw.Hint.raycastTarget = false;
@@ -1167,8 +1178,8 @@ namespace Sapphire
             var repsGo = new GameObject("Reps", typeof(RectTransform));
             repsGo.transform.SetParent(rowGo.transform, false);
             var rpr = (RectTransform)repsGo.transform;
-            rpr.anchorMin = new Vector2(1f, 0f); rpr.anchorMax = new Vector2(1f, 1f); rpr.pivot = new Vector2(1f, 0.5f);
-            rpr.anchoredPosition = new Vector2(-repsRight, 0f);
+            rpr.anchorMin = Vector2.zero; rpr.anchorMax = new Vector2(0f, 1f); rpr.pivot = new Vector2(0f, 0.5f);
+            rpr.anchoredPosition = new Vector2(repsLeft, 0f);
             rpr.sizeDelta = new Vector2(repsW, 0f);
             var rpbg = repsGo.AddComponent<RoundedRectGraphic>();
             rpbg.Radius = 5f;
@@ -1191,21 +1202,14 @@ namespace Sapphire
             pw.RepsRect = rpr;
             pw.Stepper = BuildStepper(repsGo, pw);
             pw.Stepper.SetActive(false);
-            var rlGo = new GameObject("x", typeof(RectTransform));
-            rlGo.transform.SetParent(rowGo.transform, false);
-            var rlr = (RectTransform)rlGo.transform;
-            rlr.anchorMin = new Vector2(1f, 0f); rlr.anchorMax = new Vector2(1f, 1f); rlr.pivot = new Vector2(1f, 0.5f);
-            rlr.anchoredPosition = new Vector2(-repsRight - repsW - 2f, 0f);
-            rlr.sizeDelta = new Vector2(12f, 0f);
-            UIBuilder.Tmp(rlGo, "×", 11.5f, TextAnchor.MiddleRight, Theme.TextMuted).raycastTarget = false;
 
+            // Place: beside the field, level with its first line, so it stays put as the pad grows.
             var placeGo = new GameObject("Place", typeof(RectTransform));
-            placeGo.transform.SetParent(rowGo.transform, false);
+            placeGo.transform.SetParent(root.transform, false);
             var pr = (RectTransform)placeGo.transform;
-            pr.anchorMin = new Vector2(1f, 0f); pr.anchorMax = new Vector2(1f, 1f);
-            pr.pivot = new Vector2(1f, 0.5f);
-            pr.anchoredPosition = Vector2.zero;
-            pr.sizeDelta = new Vector2(placeW, 0f);
+            pr.anchorMin = pr.anchorMax = pr.pivot = new Vector2(1f, 1f);
+            pr.anchoredPosition = new Vector2(-pad, -34f);
+            pr.sizeDelta = new Vector2(placeW, 32f);
             var pbg = placeGo.AddComponent<RoundedRectGraphic>();
             pbg.Radius = 6f;
             pbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.34f);
@@ -1221,10 +1225,6 @@ namespace Sapphire
             placeGo.AddComponent<Hover>().Init(pbg, pbg.color, new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.5f));
             ClickHandler.Attach(placeGo, () => { Deselect(); DoPlace(pw); });
 
-            // Store-as-shape: a boxless icon beside Place, the secondary action; its name is the tip.
-            PanelKit.HeadBtn(rowGo, placeW + 4f, null, "tool_shape", Loc.T("Add to Shape Library"),
-                             () => { Deselect(); StoreAsShape(pw); });
-
             // Enter in the field places too (keeps hands on the keyboard).
             field.onSubmit.AddListener(_ => DoPlace(pw));
             SyncTwirlBtn(pw);
@@ -1232,7 +1232,7 @@ namespace Sapphire
             // Resizable like the MSM/MH popups — grip at the bottom-right; content is anchored
             // (header/field/hint stretch, buttons ride the edges) so it re-fits width automatically.
             // Floors: both bottom buttons + margins across, and every row stacked down.
-            ResizeHandle.AttachAll(rr, true, 250f, h);
+            ResizeHandle.AttachAll(rr, true, 300f, h);
 
             _pads.Add(pw);
             if (focus) try { field.ActivateInputField(); } catch { }
@@ -1554,16 +1554,16 @@ namespace Sapphire
         /* A muted, bottom-anchored text button (the pad's secondary action). Same geometry as
            the accent Place button next to it, minus the accent — grey reads as "not the thing
            you came here to press". */
-        private static void MakeFlatBtn(GameObject parent, string label, float x, float y,
-                                        float w, float h, Action onClick)
+        // Grey secondary button at x from the parent's left, full parent height, sized to its label.
+        // Returns its width.
+        private static float MakeFlatBtn(GameObject parent, string label, float x, Action onClick)
         {
             var go = new GameObject("FlatBtn", typeof(RectTransform));
             go.transform.SetParent(parent.transform, false);
             var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(1f, 0f);
-            r.pivot = new Vector2(1f, 0f);
-            r.anchoredPosition = new Vector2(x, y);
-            r.sizeDelta = new Vector2(w, h);
+            r.anchorMin = Vector2.zero; r.anchorMax = new Vector2(0f, 1f);
+            r.pivot = new Vector2(0f, 0.5f);
+            r.anchoredPosition = new Vector2(x, 0f);
             var bg = go.AddComponent<RoundedRectGraphic>();
             bg.Radius = 6f;
             bg.color = new Color(1f, 1f, 1f, 0.08f);
@@ -1575,9 +1575,13 @@ namespace Sapphire
             var lr = (RectTransform)lGo.transform;
             lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
             lr.offsetMin = lr.offsetMax = Vector2.zero;
-            UIBuilder.Tmp(lGo, label, 11.5f, TextAnchor.MiddleCenter, Theme.TextMuted).raycastTarget = false;
+            var t = UIBuilder.Tmp(lGo, label, 11.5f, TextAnchor.MiddleCenter, Theme.TextMuted);
+            t.raycastTarget = false;
+            float w = Mathf.Ceil(t.preferredWidth) + 20f;
+            r.sizeDelta = new Vector2(w, 0f);
             go.AddComponent<Hover>().Init(bg, bg.color, new Color(1f, 1f, 1f, 0.16f));
             ClickHandler.Attach(go, onClick);
+            return w;
         }
 
         private static void MakeTextBtn(GameObject parent, string label, float x, float yBottom,
