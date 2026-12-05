@@ -62,7 +62,16 @@ Other QoL tools:
   `↑` / `↓` step through the tile's events while no text field has the keyboard. A page starts
   with `3 / 12`: type a number into it to go to that event, or step with `▲` / `▼` beside it.
   The selection bar (`N selected · Edit · Copy · Delete`, Delete in red) always shows, its buttons
-  faded while nothing is selected. A long text field (an editor comment) scrolls with the wheel
+  faded while nothing is selected; Delete asks first only for more than one event.
+  **Folders**: `+ Folder` makes a folder at the level shown, holding the selected events; a
+  double-click opens it, and inside it a row renames it or deletes it (its events stay, one level
+  up). A level shows its folders first, then its events. **Drag to reorder**: drop a row or icon
+  on another to move it in front of that one, on a folder to move it in, on `↑` to move it out of
+  the folder shown, or on empty space to move it to the end. A folder is a run of the tile's
+  events between two editor comments, so it saves with the level and comes along when the tile's
+  events are copied. **Search** (the field under the path) shows the tile's events, from every
+  folder, whose name, type, tags or values contain every word typed; it applies on Enter.
+  A long text field (an editor comment) scrolls with the wheel
   while the pointer is on it, and past its top or bottom the wheel scrolls the panel again.
   `Alt+Backspace` deletes every event on the selected tile(s) and keeps the tiles. It is the
   **Event settings** tab on the right rail, grouped with the VFX window: one of the two shows at a
@@ -735,7 +744,7 @@ right sidebar works the same way; it just starts with no tabs on it.
   For the events on one tile, select them in the event panel (Shift / Cmd-click, or drag a
   rectangle) and press `Edit` in its selection bar: one settings page edits them all, as the
   decoration inspector does for several decorations. It shows the settings every selected event
-  has, marked `· mixed` where their values differ, and a change goes to each of them, only the part
+  has, marked `· mixed` in yellow where their values differ, and a change goes to each of them, only the part
   changed (a position's X leaves every Y). One undo takes it back. The page's trash deletes the
   whole selection.
 - **Tag autocomplete** — tag fields (a decoration's tag, `eventTag`, the tags RepeatEvents and

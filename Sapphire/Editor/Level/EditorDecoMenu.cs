@@ -934,9 +934,6 @@ namespace Sapphire
         }
 
 
-        // A macOS-style folder: darker back with its tab, lighter front, and on the front a small
-        // preview of what's inside, like an app's icon on its folder.
-        private static readonly Color FolderBack = new Color(0.36f, 0.64f, 0.90f, 1f), FolderFront = new Color(0.49f, 0.78f, 0.98f, 1f);
 
         // A tag group as a macOS stack of its first decorations' thumbnails.
         private static void StackIcon(RectTransform box, LevelEvent[] members) =>
@@ -948,12 +945,12 @@ namespace Sapphire
         private static string GroupGlyph(string key) =>
             key == MtFolder ? "folder_multitrack" : key == DropFolder ? "folder_beatdrop" : key == HideMidFolder ? "folder_hiddenmid" : null;
 
+        // A macOS-style folder (FileBrowserKit.FolderShape), and on the front a small preview of
+        // what's inside, like an app's icon on its folder.
         private static void FolderIcon(RectTransform box, LevelEvent face, string glyph = null)
         {
             float s = box.sizeDelta.x;
-            FileBrowserKit.Part(box, 0.06f, 0.14f, 0.44f, 0.32f, FolderBack, s * 0.05f);   // tab
-            FileBrowserKit.Part(box, 0.06f, 0.20f, 0.94f, 0.86f, FolderBack, s * 0.06f);   // back
-            var front = FileBrowserKit.Part(box, 0.06f, 0.30f, 0.94f, 0.86f, FolderFront, s * 0.06f);
+            var front = FileBrowserKit.FolderShape(box);
             float fh = s * 0.56f;
             if (glyph != null) { PanelKit.Icon(front.gameObject, glyph, FolderGlyph, fh * 0.62f); return; }
             if (face == null || s < 32f) return;

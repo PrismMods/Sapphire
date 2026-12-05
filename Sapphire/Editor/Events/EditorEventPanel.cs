@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Sapphire.UI;
 
@@ -79,11 +80,16 @@ namespace Sapphire
         /* Finder-style browsing, as in the decoration browser: an icon grid (a type with several
            events is a stack, opened into its events) or the type list, and an event's settings on
            a page of their own. A place is a page (Detail) or, in the icon view, a stack (Type,
-           -1 = the tile); ← → walk the places visited. */
+           -1 = none), in a folder of the tile's (EventFolders; -1 = the tile itself); ← → walk the
+           places visited. A level shows its folders first, then its own events by type. */
         private static bool _icons = true;
-        private static int _vtype = -1;
-        private struct Place { public int Type; public ADOFAI.LevelEvent Detail; }
-        private static readonly List<Place> _hist = new List<Place> { new Place { Type = -1 } };
+        private static int _vtype = -1, _vfolder = -1;
+        private struct Place { public int Type, Folder; public ADOFAI.LevelEvent Detail; }
+        private static readonly List<Place> _hist = new List<Place> { new Place { Type = -1, Folder = -1 } };
+        private static EventFolders.Layout _layout = new EventFolders.Layout();
+        private static List<ADOFAI.LevelEvent> _tile = new List<ADOFAI.LevelEvent>();   // the tile's events, folder markers too, in level order
+        // Non-empty: the browser shows the tile's events that match, from every folder (Matches).
+        private static string _search = "";
         private static int _histAt;
         private static readonly FileBrowserKit.Marquee _mq = new FileBrowserKit.Marquee();
         private static readonly HashSet<ADOFAI.LevelEvent> _mqBase = new HashSet<ADOFAI.LevelEvent>(), _mqHit = new HashSet<ADOFAI.LevelEvent>();
@@ -438,12 +444,14 @@ namespace Sapphire
             long h = 17;
             h = h * 31 + floor;
             foreach (var t in _expandedTypes) h += (t + 1) * 733;   // commutative — set order varies
-            h = h * 31 + (_icons ? 1 : 0); h = h * 31 + _vtype; h = h * 31 + _histAt; h = h * 31 + _hist.Count;
+            h = h * 31 + (_icons ? 1 : 0); h = h * 31 + _vtype; h = h * 31 + _vfolder; h = h * 31 + _search.GetHashCode(); h = h * 31 + _histAt; h = h * 31 + _hist.Count;
             if (_detail != null) h += 7919L * (System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_detail) + 1L);
             foreach (var e in events)
             {
                 h = h * 31 + (int)e.eventType;
                 h = h * 31 + TargetTag(e).GetHashCode();
+                if (e.eventType == ADOFAI.LevelEventType.EditorComment && EventFolders.IsMarker(e))
+                    h = h * 31 + (e["comment"] as string ?? "").GetHashCode();
                 if (_sel.Contains(e)) h += 4099;   // commutative — selection tints the rows
             }
             return h;
@@ -466,8 +474,8 @@ namespace Sapphire
 
         private static void ResetNav()
         {
-            _vtype = -1; _detail = null;
-            _hist.Clear(); _hist.Add(new Place { Type = -1 }); _histAt = 0;
+            _vtype = -1; _vfolder = -1; _detail = null;
+            _hist.Clear(); _hist.Add(new Place { Type = -1, Folder = -1 }); _histAt = 0;
         }
 
         internal static ADOFAI.LevelEventInfo InfoOf(ADOFAI.LevelEvent evt)
@@ -529,6 +537,12 @@ namespace Sapphire
                 _sel.Clear(); _anchor = null; _sig = 0;
             });
             MarqueeStart.Attach(vpGo, BeginMarquee);
+            EventDropTarget.Attach(vpGo, Loc.T("to the end"), evs => _detail == null && _vtype < 0, evs =>
+            {
+                var f = _layout.Get(_vfolder);
+                if (f != null && f.Close != null) MoveEvents(evs, f.Close, null);
+                else MoveEvents(evs, null, Last());
+            });
 
             var cGo = new GameObject("Content", typeof(RectTransform));
             cGo.transform.SetParent(vpGo.transform, false);
@@ -551,11 +565,22 @@ namespace Sapphire
             _mRows.Clear(); _mBase.Clear(); _mBottom.Clear(); _motionT = 1f;
             _rows.Clear(); _rowKeys.Clear(); _rowY.Clear(); _rowH.Clear(); _cellHits.Clear();
 
-            // tree view: events grouped by TYPE, instances as child nodes
+            _tile = events;
+            _layout = EventFolders.Read(events);
+            if (_detail != null && !events.Contains(_detail)) _detail = null;
+            // a page shows in the folder its event is in (Focus from elsewhere, an undo)
+            int df = _detail != null ? _layout.Of(_detail) : _vfolder;
+            if (_layout.Get(df) == null) df = -1;
+            if (df != _vfolder) { _vfolder = df; var hp = _hist[_histAt]; hp.Folder = df; _hist[_histAt] = hp; }
+            bool searching = _search.Length > 0;
+            var subs = searching ? new List<EventFolders.Folder>() : _layout.Folders.FindAll(f => f.Parent == _vfolder);
+
+            // tree view: this level's events grouped by TYPE, instances as child nodes
             var order = new List<int>();
             var groups = new Dictionary<int, List<ADOFAI.LevelEvent>>();
             foreach (var e in events)
             {
+                if (EventFolders.IsMarker(e) || (searching ? !Matches(e) : _layout.Of(e) != _vfolder)) continue;
                 int t = (int)e.eventType;
                 List<ADOFAI.LevelEvent> l;
                 if (!groups.TryGetValue(t, out l)) { l = new List<ADOFAI.LevelEvent>(); groups[t] = l; order.Add(t); }
@@ -577,10 +602,20 @@ namespace Sapphire
             {
                 y = TopBar(ed, events, y);
                 y = NavBar(y, true);
-                if (_icons) y = IconView(order, groups, y);
+                if (_vtype < 0) y = SearchRow(y);
+                if (_vfolder >= 0 && _vtype < 0 && !searching) y = FolderBar(ed, y);
+                if (_icons) y = IconView(order, groups, subs, y);
                 else
+                {
+                    foreach (var f in subs) y = FolderRow(f, y);
                     foreach (var t in order)
                         y = TypeSection(ed, t, groups[t], y);
+                }
+                if (subs.Count == 0 && order.Count == 0 && (_vfolder >= 0 || searching))
+                {
+                    EventRows.Label(_content, Loc.T(searching ? "(no matches)" : "(empty folder)"), Pad, y, _size.x - Pad * 2f, RowH, Theme.TextMuted);
+                    y -= RowH + Gap;
+                }
             }
             _content.sizeDelta = new Vector2(0f, -y + 6f);
             ClampScroll();
@@ -617,7 +652,8 @@ namespace Sapphire
             _cellHits.Add(new KeyValuePair<RectTransform, int>(head.rectTransform, headRow));
             // Collapsed folders sit brighter than leaf rows so the two tiers separate at a glance.
             head.color = RowTint(list, tExp && !single, 0.4f, single ? 0.06f : 0.11f);
-            head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(list);   // into the tray / onto a tile
+            head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(list);   // into the tray / onto a tile, or elsewhere in the list
+            DropBefore(head.gameObject, list[0], EventTitle(list[0]));
             var group = list;
             var delGroup = EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () =>
             {
@@ -645,6 +681,7 @@ namespace Sapphire
                     () => SelectRow(one, key, () => Open(evt)), null);
                 _cellHits.Add(new KeyValuePair<RectTransform, int>(sub.rectTransform, row));
                 sub.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(one);
+                DropBefore(sub.gameObject, evt, EventTitle(evt) + " " + label);
                 sub.color = _sel.Contains(evt) ? SelTint : new Color(1f, 1f, 1f, 0.04f);
                 UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () => DeleteEvent(ed, evt)).gameObject,
                     Loc.T("Delete event"));
@@ -735,11 +772,13 @@ namespace Sapphire
         // Shows a place: an event's page, a type's stack or the tile. A new place goes on the
         // history, dropping anything ahead of it; a page reached from a page (▲ ▼, a delete)
         // takes that page's place, so stepping through a tile is one step back.
-        private static void Go(int type, ADOFAI.LevelEvent detail)
+        private static void Go(int type, ADOFAI.LevelEvent detail) => GoTo(_vfolder, type, detail);
+
+        private static void GoTo(int folder, int type, ADOFAI.LevelEvent detail)
         {
             var cur = _hist[_histAt];
-            if (cur.Type == type && cur.Detail == detail) { _vtype = type; _detail = detail; _sig = 0; return; }
-            var p = new Place { Type = type, Detail = detail };
+            if (cur.Folder == folder && cur.Type == type && cur.Detail == detail) { _vfolder = folder; _vtype = type; _detail = detail; _sig = 0; return; }
+            var p = new Place { Type = type, Folder = folder, Detail = detail };
             if (detail != null && cur.Detail != null) _hist[_histAt] = p;
             else
             {
@@ -748,7 +787,7 @@ namespace Sapphire
                 if (_hist.Count > 50) _hist.RemoveAt(0);
                 _histAt = _hist.Count - 1;
             }
-            _vtype = type; _detail = detail; _scroll = 0f; _sig = 0;
+            _vfolder = folder; _vtype = type; _detail = detail; _scroll = 0f; _sig = 0;
         }
 
         private static void Open(ADOFAI.LevelEvent evt) => Go(_vtype, evt);
@@ -760,7 +799,8 @@ namespace Sapphire
             _histAt = i;
             var p = _hist[i];
             _vtype = p.Type;
-            _detail = p.Detail != null && _flat.Contains(p.Detail) ? p.Detail : null;   // a deleted event's page is gone
+            _vfolder = _layout.Get(p.Folder) != null ? p.Folder : -1;
+            _detail = p.Detail != null && _tile.Contains(p.Detail) ? p.Detail : null;   // a deleted event's page is gone
             if (_detail != null) { _sel.Clear(); _sel.Add(_detail); _anchor = _detail; _gameSel = _detail; }
             _scroll = 0f; _sig = 0;
         }
@@ -769,12 +809,16 @@ namespace Sapphire
         {
             if (_detail != null) CloseDetail();
             else if (_vtype >= 0) Go(-1, null);
+            else if (_vfolder >= 0) { var f = _layout.Get(_vfolder); GoTo(f != null ? f.Parent : -1, -1, null); }
         }
 
         // "#12 / Move Camera / 2": the tile, the type, and which of its events a page shows.
         private static string PathText()
         {
             string s = "#" + _floor;
+            var names = new List<string>();
+            for (var f = _layout.Get(_vfolder); f != null; f = _layout.Get(f.Parent)) names.Insert(0, f.Name);   // a parent's id is always lower
+            foreach (var n0 in names) s += FileBrowserKit.PathSep + n0;
             var d = _detail;
             if (d != null && _multi.Lead == d && _multi.Rest.Count > 0)
                 return s + FileBrowserKit.PathSep + (_multi.Rest.Count + 1) + " " + Loc.T("selected");
@@ -798,9 +842,13 @@ namespace Sapphire
         private static float NavBar(float y, bool viewSwitch)
         {
             float w = _size.x - Pad * 2f, vw = viewSwitch ? 84f : 0f;
-            FileBrowserKit.PathBar(_content, Pad, y, w - (viewSwitch ? vw + Gap : 0f), _histAt > 0, _histAt < _hist.Count - 1,
-                _detail != null || _vtype >= 0, () => Step(-1), () => Step(1), Up, PathText(), null,
-                Loc.T("Up one level") + (_detail != null ? " (Esc)" : ""));
+            var cur = _detail == null && _vtype < 0 ? _layout.Get(_vfolder) : null;
+            var bar = FileBrowserKit.PathBar(_content, Pad, y, w - (viewSwitch ? vw + Gap : 0f), _histAt > 0, _histAt < _hist.Count - 1,
+                _detail != null || _vtype >= 0 || _vfolder >= 0, () => Step(-1), () => Step(1), Up, PathText(), null,
+                Loc.T("Up one level") + (_detail != null ? " (Esc)" : cur != null ? " · " + Loc.T("drop here to move out of this folder") : ""));
+            if (cur != null && bar.Up != null)
+                EventDropTarget.Attach(bar.Up.gameObject, Loc.T("out of this folder"), evs => !evs.Contains(cur.Open),
+                    evs => MoveEvents(evs, null, cur.Close ?? Last()));
             if (viewSwitch)
                 EventRows.Cell(_content, Loc.T(_icons ? "View: Icons" : "View: List"), Pad + w - vw, y, vw, RowH,
                     () => { _icons = !_icons; Go(-1, null); }, true);
@@ -808,7 +856,8 @@ namespace Sapphire
         }
 
         // The tile's types as icons (a type with several events is a stack), or an open stack's events.
-        private static float IconView(List<int> order, Dictionary<int, List<ADOFAI.LevelEvent>> groups, float y)
+        private static float IconView(List<int> order, Dictionary<int, List<ADOFAI.LevelEvent>> groups,
+            List<EventFolders.Folder> subs, float y)
         {
             var grid = FileBrowserKit.Layout(_size.x - Pad * 2f);
             int k = 0;
@@ -823,6 +872,8 @@ namespace Sapphire
                 }
             }
             else
+            {
+                foreach (var f in subs) FolderCell(grid, k++, y, f);
                 foreach (var t in order)
                 {
                     var list = groups[t];
@@ -833,6 +884,7 @@ namespace Sapphire
                         single ? Preview(list[0]) : TagList(list), !single,
                         single ? (Action)(() => Open(list[0])) : () => Go(type, null));
                 }
+            }
             return FileBrowserKit.Below(grid, k, y) - Gap;
         }
 
@@ -852,6 +904,7 @@ namespace Sapphire
             _cellHits.Add(new KeyValuePair<RectTransform, int>(c.Box, row));
             UI.ClickHandler.Attach(c.Go, () => SelectRow(events, key, open));
             c.Go.AddComponent<EventDragSource>().Events = () => DragSet(events);
+            DropBefore(c.Go, events[0], name);
             if (!string.IsNullOrEmpty(tip)) UI.HoverTip.Attach(c.Go, tip);
         }
 
@@ -1120,7 +1173,8 @@ namespace Sapphire
                     () => { if (selected.Count > 0) CopyEvents(selected); }, true);
                 var del = EventRows.Cell(_content, Loc.T("Delete"), Pad + (third + Gap) * 3f, y, third, RowH, () =>
                 {
-                    if (selected.Count > 0)
+                    if (selected.Count == 1) DeleteEvents(ed, selected);   // one event: no question, as its trash can
+                    else if (selected.Count > 1)
                         ConfirmBox.Ask(Loc.T("Delete selected events?") + "\n" + selected.Count, Loc.T("Delete"), () => DeleteEvents(ed, selected));
                 }, true);
                 // red like the decoration browser's Delete
@@ -1143,18 +1197,176 @@ namespace Sapphire
             foreach (var e in events)
                 if (e.eventType == ADOFAI.LevelEventType.SetFilterAdvanced
                     || e.eventType == ADOFAI.LevelEventType.SetFilter) { filt = e; break; }
-            const float trayW = 56f;
-            float half = (w - trayW - Gap * 2f) * 0.5f;
+            const float trayW = 56f, folderW = 76f;
+            float half = (w - trayW - folderW - Gap * 3f) * 0.5f;
+            int real = all.FindAll(e => !EventFolders.IsMarker(e)).Count;
             EventRows.Cell(_content, Loc.T("Filter manager"), Pad, y, half, RowH,
                 () => EditorFilterPicker.Open(filt, _floor), true);
             UI.HoverTip.Attach(EventRows.Cell(_content, Loc.T("Tray"), Pad + half + Gap, y, trayW, RowH,
                 EditorEventTray.Toggle, true).gameObject, Loc.T("Drag rows into the tray to keep them"));
-            EventRows.Cell(_content, Loc.T("Delete all events") + " (" + all.Count + ")",
-                Pad + half + trayW + Gap * 2f, y, half, RowH,
-                () => ConfirmBox.Ask(Loc.T("Delete all events on this tile?") + "\n#" + _floor + " · " + all.Count,
+            UI.HoverTip.Attach(EventRows.Cell(_content, Loc.T("+ Folder"), Pad + half + trayW + Gap * 2f, y, folderW, RowH,
+                () => NewFolder(ed), true).gameObject, Loc.T("A new folder here, holding the selected events"));
+            EventRows.Cell(_content, Loc.T("Delete all events") + " (" + real + ")",
+                Pad + half + trayW + folderW + Gap * 3f, y, half, RowH,
+                () => ConfirmBox.Ask(Loc.T("Delete all events on this tile?") + "\n#" + _floor + " · " + real,
                     Loc.T("Delete"), () => DeleteEvents(ed, all)), true)
                 .color = new Color(0.80f, 0.22f, 0.26f, 0.4f);
             return y - (RowH + Gap);
+        }
+
+        // ── search ─────────────────────────────────────────────────────────────
+
+        // Every word in the event's name, type, tags or summary; commits on Enter or leaving the field.
+        private static float SearchRow(float y)
+        {
+            Action<string> commit = sv => { sv = (sv ?? "").Trim(); if (sv != _search) { _search = sv; _vtype = -1; _sig = 0; } };
+            var sf = EventRows.InputRow(_content, Pad, y, _size.x - Pad * 2f, _search, commit);
+            UI.TagComplete.Bind(sf, UI.TagComplete.LevelTags, commit, false);
+            var ph = UIBuilder.Tmp(new GameObject("PH", typeof(RectTransform)), Loc.T("Search events"),
+                12f, TextAnchor.MiddleLeft, new Color(0.5f, 0.5f, 0.55f, 1f));
+            var pr = ph.rectTransform;
+            pr.SetParent(sf.transform, false);
+            pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one;
+            pr.offsetMin = new Vector2(7f, 0f); pr.offsetMax = new Vector2(-7f, 0f);
+            ph.raycastTarget = false;
+            ph.enabled = string.IsNullOrEmpty(sf.text);
+            sf.placeholder = ph;
+            return y - RowH - Gap;
+        }
+
+        private static bool Matches(ADOFAI.LevelEvent e)
+        {
+            string hay = (EventTitle(e) + " " + e.eventType + " " + TagSuffix(e) + " " + TargetTag(e) + " " + Preview(e)).ToLowerInvariant();
+            foreach (var w in _search.ToLowerInvariant().Split(' '))
+                if (w.Length > 0 && hay.IndexOf(w, StringComparison.Ordinal) < 0) return false;
+            return true;
+        }
+
+        // ── folders and moving events (EventFolders) ──────────────────────────
+
+        private static ADOFAI.LevelEvent Last() => _tile.Count > 0 ? _tile[_tile.Count - 1] : null;
+
+        // Reorders the level's events: evs go just before `before`, or just after `after`.
+        private static void MoveEvents(List<ADOFAI.LevelEvent> evs, ADOFAI.LevelEvent before, ADOFAI.LevelEvent after)
+        {
+            var ed = scnEditor.instance;
+            if (ed == null || evs == null || evs.Count == 0) return;
+            if ((before != null && evs.Contains(before)) || (after != null && evs.Contains(after))) return;
+            try
+            {
+                using (new SaveStateScope(ed))
+                    if (EventFolders.Move(ed, evs, before, after)) ed.ApplyEventsToFloors();
+            }
+            catch (Exception ex) { SapphireLog.Log("Event move failed: " + ex.Message); }
+            _sig = 0;
+        }
+
+        // A row or icon takes a drop: what's dragged moves in front of it.
+        private static void DropBefore(GameObject go, ADOFAI.LevelEvent first, string name) =>
+            EventDropTarget.Attach(go, string.Format(Loc.T("before {0}"), name), evs => !evs.Contains(first), evs => MoveEvents(evs, first, null));
+
+        private static void NewFolder(scnEditor ed)
+        {
+            var members = _tile.FindAll(e => _sel.Contains(e));
+            var cur = _layout.Get(_vfolder);
+            try
+            {
+                using (new SaveStateScope(ed))
+                {
+                    EventFolders.Create(ed, _floor, EventFolders.UniqueName(_layout, _vfolder, Loc.T("New folder")), members,
+                        cur != null ? cur.Close : null, cur != null && cur.Close != null ? null : Last());
+                    ed.ApplyEventsToFloors();
+                }
+            }
+            catch (Exception ex) { SapphireLog.Log("Event folder failed: " + ex.Message); }
+            _sel.Clear(); _anchor = null; _sig = 0;
+        }
+
+        // Inside a folder: its name (type to rename) and Delete folder, which keeps its events.
+        private static float FolderBar(scnEditor ed, float y)
+        {
+            var f = _layout.Get(_vfolder);
+            if (f == null) return y;
+            float w = _size.x - Pad * 2f, bw = 110f;
+            EventRows.InputRow(_content, Pad, y, w - bw - Gap, f.Name, v =>
+            {
+                if ((v ?? "").Trim() == f.Name) return;
+                try { using (new SaveStateScope(ed)) EventFolders.Rename(f, v); } catch { }
+                _sig = 0;
+            });
+            var del = EventRows.Cell(_content, Loc.T("Delete folder"), Pad + w - bw, y, bw, RowH, () =>
+            {
+                try { using (new SaveStateScope(ed)) { EventFolders.Remove(ed, f); ed.ApplyEventsToFloors(); } } catch { }
+                GoTo(f.Parent, -1, null);
+            }, true);
+            del.color = Theme.DangerHover;
+            var t = del.GetComponentInChildren<TMP_Text>();
+            if (t != null) t.color = Theme.DangerText;
+            UI.HoverTip.Attach(del.gameObject, Loc.T("Its events stay, one level up"));
+            return y - RowH - Gap;
+        }
+
+        private static void FolderClick(int id)
+        {
+            long key = -1000000L - id;
+            _cursorKey = key;
+            bool dbl = key == _lastClickKey && Time.unscaledTime - _lastClickT < DoubleClickS;
+            _lastClickKey = dbl ? long.MinValue : key;
+            _lastClickT = Time.unscaledTime;
+            if (dbl) GoTo(id, -1, null);
+        }
+
+        // Drags carry the folder with all it holds; a drop moves into it.
+        private static void FolderDrag(GameObject go, EventFolders.Folder f)
+        {
+            var span = EventFolders.Span(_tile, f);
+            go.AddComponent<EventDragSource>().Events = () => span;
+            EventDropTarget.Attach(go, string.Format(Loc.T("into {0}"), f.Name), evs => !evs.Contains(f.Open),
+                evs => MoveEvents(evs, f.Close, f.Close == null ? Last() : null));
+        }
+
+        private static void FolderCell(FileBrowserKit.Grid grid, int k, float y0, EventFolders.Folder f)
+        {
+            var pos = FileBrowserKit.CellPos(grid, k, Pad, y0);
+            var c = FileBrowserKit.IconCell(_content, grid, pos, f.Name, 0);
+            var front = FileBrowserKit.FolderShape(c.Box);
+            var nGo = new GameObject("N", typeof(RectTransform));
+            nGo.transform.SetParent(front, false);
+            var nr = (RectTransform)nGo.transform;
+            nr.anchorMin = Vector2.zero; nr.anchorMax = Vector2.one; nr.offsetMin = nr.offsetMax = Vector2.zero;
+            var nt = UIBuilder.Tmp(nGo, f.Count.ToString(), Mathf.Max(10f, grid.Icon * 0.22f), TextAnchor.MiddleCenter,
+                new Color(0.23f, 0.49f, 0.75f, 1f));
+            nt.raycastTarget = false;
+            UI.ClickHandler.Attach(c.Go, () => FolderClick(f.Id));
+            FolderDrag(c.Go, f);
+        }
+
+        private static float FolderRow(EventFolders.Folder f, float y)
+        {
+            float w = _size.x - Pad * 2f;
+            var bg = EventRows.Cell(_content, "", Pad, y, w, RowH, () => FolderClick(f.Id), false, TextAnchor.MiddleLeft);
+            bg.color = new Color(1f, 1f, 1f, 0.11f);
+            FileBrowserKit.FolderShape(FileBrowserKit.Box(bg.transform, new Vector2(0f, 0.5f), new Vector2(15f, 0f), 18f));
+            EventRows.Label(_content, f.Name + "   (" + f.Count + ")", Pad + 30f, y, w - 34f, RowH, Theme.Text);
+            FolderDrag(bg.gameObject, f);
+            return y - RowH - Gap;
+        }
+
+        // The panel's drop target under the pointer that takes evs, for EventDrag.
+        private static readonly List<RaycastResult> _hits = new List<RaycastResult>();
+        internal static EventDropTarget DropTargetUnder(List<ADOFAI.LevelEvent> evs)
+        {
+            var es = EventSystem.current;
+            if (es == null || K.PanelGo == null) return null;
+            _hits.Clear();
+            es.RaycastAll(new PointerEventData(es) { position = Input.mousePosition }, _hits);
+            foreach (var h in _hits)
+            {
+                if (h.gameObject == null || !h.gameObject.transform.IsChildOf(K.PanelGo.transform)) continue;
+                var t = h.gameObject.GetComponentInParent<EventDropTarget>();
+                return t != null && (t.Accepts == null || t.Accepts(evs)) ? t : null;
+            }
+            return null;
         }
 
         /* Copy = detached copies (LevelEvent.Copy, so later edits to the source don't rewrite the

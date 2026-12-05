@@ -161,7 +161,8 @@ namespace Sapphire
             var content = c.Content;
             float panelW = c.PanelW;
             string lbl = LabelOf(evt, pi, key);
-            if (c.Mixed != null && c.Mixed(key)) lbl += " · " + Loc.T("mixed");
+            if (c.Mixed != null && c.Mixed(key))
+                lbl += " <color=#" + ColorUtility.ToHtmlStringRGB(Theme.WarnText) + ">· " + Loc.T("mixed") + "</color>";
 
             bool canDisable = false;
             try { canDisable = pi.canBeDisabled; } catch { }

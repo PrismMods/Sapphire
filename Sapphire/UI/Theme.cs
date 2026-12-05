@@ -30,6 +30,8 @@ namespace Sapphire.UI
            nothing when used as a text colour on the dark plate (error lines were being drawn at
            22% alpha). This is the text-weight red: full alpha, lifted enough to read. */
         public static readonly Color DangerText  = new Color(1f, 0.48f, 0.48f, 1f);
+        // Text-weight yellow for warnings (a setting whose values differ across a bulk edit).
+        public static readonly Color WarnText    = new Color(1f, 0.82f, 0.36f, 1f);
 
         // Accent — re-skinned at runtime via ApplyAccent. ToggleOn always tracks Accent.
         public static Color Accent   { get; private set; } = new Color(0.604f, 0.706f, 1f, 1f);

@@ -366,11 +366,12 @@ namespace Sapphire
        that waited for its source's OnEndDrag would then never finish. */
     internal static class EventDrag
     {
-        private enum Target { None, Tray, Tile }
+        private enum Target { None, Tray, Tile, Panel }
 
         private static List<ADOFAI.LevelEvent> _events;
         private static string _base;
         private static EditorEventTray.Folder _dropFolder;
+        private static EventDropTarget _panelDrop;
         private static GameObject _canvasGo, _cardGo;
         private static RectTransform _canvasRect, _card;
         private static TextMeshProUGUI _label;
@@ -413,6 +414,7 @@ namespace Sapphire
         {
             seq = -1;
             _dropFolder = null;
+            _panelDrop = null;
             if (EditorEventTray.PointerOver())
             {
                 var folder = EditorEventTray.FolderUnderPointer();
@@ -422,10 +424,11 @@ namespace Sapphire
             }
             if (EditorEventPanel.PointerOver())
             {
-                // Onto the event panel means "its tile" — only for tray items; a row dropped on its
-                // own panel is no move at all.
+                // Onto the event panel means "its tile" for tray items; a row dropped on its own
+                // panel moves there (before a row, into a folder, out of one, to the end).
                 if (FromTray && EditorEventPanel.CurrentFloor >= 0) { seq = EditorEventPanel.CurrentFloor; return Target.Tile; }
-                return Target.None;
+                if (!FromTray) _panelDrop = EditorEventPanel.DropTargetUnder(_events);
+                return _panelDrop != null ? Target.Panel : Target.None;
             }
             if (EditorToolbar.PointerOverSapphireUI()) return Target.None;
             scrFloor f = null;
@@ -441,8 +444,10 @@ namespace Sapphire
             int seq;
             var t = Resolve(out seq);
             var into = _dropFolder;
+            var here = _panelDrop;
             Cancel();
-            if (t == Target.Tray) EditorEventTray.Add(evs, into);
+            if (t == Target.Panel) here.Drop?.Invoke(evs);
+            else if (t == Target.Tray) EditorEventTray.Add(evs, into);
             else if (t == Target.Tile) EditorToolbar.PasteEventsOnto(scnEditor.instance, evs, new[] { seq }, Shift);
         }
 
@@ -453,6 +458,7 @@ namespace Sapphire
             string where = t == Target.Tray
                              ? "  →  " + (_dropFolder != null ? EditorEventTray.LabelOf(_dropFolder) : Loc.T("New folder"))
                          : t == Target.Tile ? "  →  #" + seq + (Shift ? "  (" + Loc.T("Replace") + ")" : "")
+                         : t == Target.Panel ? "  →  " + _panelDrop.Label
                          : "";
             string text = _base + where;
             if (_label.text != text) _label.text = text;
@@ -499,6 +505,20 @@ namespace Sapphire
             _label.enableWordWrapping = false;
             _label.raycastTarget = false;
             _cardGo.SetActive(false);
+        }
+    }
+
+    // A place in the event panel a dragged row can land; EventDrag finds it under the pointer.
+    internal class EventDropTarget : MonoBehaviour
+    {
+        public string Label;
+        public Func<List<ADOFAI.LevelEvent>, bool> Accepts;
+        public Action<List<ADOFAI.LevelEvent>> Drop;
+
+        internal static void Attach(GameObject go, string label, Func<List<ADOFAI.LevelEvent>, bool> accepts, Action<List<ADOFAI.LevelEvent>> drop)
+        {
+            var t = go.AddComponent<EventDropTarget>();
+            t.Label = label; t.Accepts = accepts; t.Drop = drop;
         }
     }
 

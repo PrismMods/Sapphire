@@ -117,6 +117,17 @@ namespace Sapphire.UI
             return r;
         }
 
+        internal static readonly Color FolderBack = new Color(0.36f, 0.64f, 0.90f, 1f), FolderFront = new Color(0.49f, 0.78f, 0.98f, 1f);
+
+        // A folder drawn into box (tab, back, front); returns the front, for a picture or glyph on it.
+        internal static RectTransform FolderShape(RectTransform box)
+        {
+            float s = box.sizeDelta.x;
+            Part(box, 0.06f, 0.14f, 0.44f, 0.32f, FolderBack, s * 0.05f);   // tab
+            Part(box, 0.06f, 0.20f, 0.94f, 0.86f, FolderBack, s * 0.06f);   // back
+            return Part(box, 0.06f, 0.30f, 0.94f, 0.86f, FolderFront, s * 0.06f);
+        }
+
         private static readonly Color CardEdge = new Color(0.9f, 0.9f, 0.93f, 1f);
         // card k of a stack (0 = the front one): turn in degrees, and offset as a fraction of the icon
         private static readonly float[] CardTurn = { 0f, -7f, 6f }, CardDx = { 0f, -0.07f, 0.07f }, CardDy = { 0f, 0.04f, 0.06f };
