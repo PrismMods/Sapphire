@@ -215,8 +215,10 @@ twirl costs only the first pass — which is the point when the path already ent
 you want. The spin carries across repetitions, so the rest continue correctly from there.
 
 The bin at the field's top-right **clears** it, and **`?`** in the header opens the pad's help page.
+The pad is one field over one row: status line, repeat count, store icon, Place. The syntax hint
+sits in the empty field.
 
-**Add to Shape Library** — the grey button beside Place saves the pad's expression (repeats
+**Add to Shape Library** — the shape icon beside Place saves the pad's expression (repeats
 included) into the shape
 library's **From Angle Pad** category with a repeat of 1, since a pad expression already
 spells out the whole run (`(…)*n` groups are flattened before saving).

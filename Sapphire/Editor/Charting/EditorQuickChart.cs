@@ -822,7 +822,7 @@ namespace Sapphire
             {
                 foreach (var go in pw.Folded) if (go != null) go.SetActive(true);
                 pw.Folded.Clear();
-                rr.sizeDelta = new Vector2(rr.sizeDelta.x, Mathf.Max(pw.RestoreH, 156f));
+                rr.sizeDelta = new Vector2(rr.sizeDelta.x, Mathf.Max(pw.RestoreH, PadH));
                 pw.Minimized = false;
             }
             if (pw.MinIcon != null) pw.MinIcon.sprite = PanelKit.IconSprite(pw.Minimized ? "win_restore" : "win_min");
@@ -942,6 +942,7 @@ namespace Sapphire
         // The group syntax lives in the help topic now — the strip under the field is a reminder,
         // not a manual, and it has to share its row with the repeat field.
         private const string HintText = "t: twirl · m: midspin · math supported";
+        private const float PadW = 280f, PadH = 106f;
 
         /* TOP-RIGHT corner. The toolbar is centred on the top edge and its submenus drop
            straight down from it, so the shelf position this used to sit in was covered by the
@@ -1000,13 +1001,11 @@ namespace Sapphire
             if (!_selfChecked) { _selfChecked = true; SelfCheck(); }
             EnsureCanvas();
             if (_canvasGo != null && !_canvasGo.activeSelf) _canvasGo.SetActive(true);
-            // Taller than the content strictly needs: the button row is lifted clear of the
-            // bottom-right resize grip (22px hit zone) so Place stays clickable to its own edge.
-            // Height is the sum of the rows, not a guess: header 28, a 32px field, the hint row
-            // 66-86 up from the bottom, then the 30px button row on 26px of bottom margin that
-            // lifts it clear of the resize grip's 22px corner zone. Rows below the field ride the
-            // bottom edge, so a taller pad grows the field.
-            const float w = 300f, h = 156f, pad = 10f;
+            // Height is the sum of the rows: header 28, a 32px field, one 26px row (status, repeat
+            // count, store, Place) on 8px of margin. The row stops short of the bottom-right resize
+            // grip instead of being lifted above it. Rows below the field ride the bottom edge, so
+            // a taller pad grows the field.
+            const float w = PadW, h = PadH, pad = 10f, rowH = 26f, rowY = 8f, gripW = 18f;
 
             var pw = new Pad();
             var root = new GameObject("AnglePad", typeof(RectTransform));
@@ -1073,7 +1072,7 @@ namespace Sapphire
             fieldGo.transform.SetParent(root.transform, false);
             var fr = (RectTransform)fieldGo.transform;
             fr.anchorMin = Vector2.zero; fr.anchorMax = Vector2.one;
-            fr.offsetMin = new Vector2(pad, 90f); fr.offsetMax = new Vector2(-pad, -34f);
+            fr.offsetMin = new Vector2(pad, rowY + rowH + 6f); fr.offsetMax = new Vector2(-pad, -34f);
             var fbg = fieldGo.AddComponent<RoundedRectGraphic>();
             fbg.Radius = 5f;
             fbg.color = new Color(1f, 1f, 1f, 0.07f);
@@ -1100,6 +1099,16 @@ namespace Sapphire
             ftxt.enableWordWrapping = true;
             var field = UIBuilder.BuildInputField(codeGo, ftxt);
             field.lineType = TMP_InputField.LineType.MultiLineSubmit;   // wraps, and Enter still places
+            // The syntax hint lives in the empty field rather than on a row of its own.
+            var phGo = new GameObject("Placeholder", typeof(RectTransform));
+            phGo.transform.SetParent(codeGo.transform, false);
+            var phr = (RectTransform)phGo.transform;
+            phr.anchorMin = Vector2.zero; phr.anchorMax = Vector2.one;
+            phr.offsetMin = new Vector2(0f, 3f); phr.offsetMax = new Vector2(0f, -3f);
+            var ph = UIBuilder.Tmp(phGo, Loc.T(HintText), 11.5f, TextAnchor.MiddleLeft, Theme.TextMuted);
+            ph.margin = new Vector4(8f, 0f, 2f, 0f);
+            ph.raycastTarget = false;
+            field.placeholder = ph;
             // Letters other than the twirl (t) and midspin (m) marks are never valid here; a pasted newline becomes a space.
             field.onValidateInput = (vText, vAt, ch) => ch == '\n' || ch == '\r' ? ' '
                 : char.IsLetter(ch) && "tTmM".IndexOf(ch) < 0 ? '\0' : ch;
@@ -1124,17 +1133,29 @@ namespace Sapphire
             {
                 Deselect();
                 if (pw.Field != null) pw.Field.text = "";
-                if (pw.Hint != null) { pw.Hint.color = Theme.TextMuted; pw.Hint.text = Loc.T(HintText); }
+                if (pw.Hint != null) { pw.Hint.color = Theme.TextMuted; pw.Hint.text = ""; }
             });
 
-            // hint line
-            var hintGo = new GameObject("Hint", typeof(RectTransform));
-            hintGo.transform.SetParent(root.transform, false);
+            /* Bottom row, right to left: Place, store-as-shape icon, repeat count, then the status
+               line ("3 tiles placed", errors) in what is left. Ends gripW short of the right edge
+               so the resize grip keeps its corner. */
+            var rowGo = new GameObject("Row", typeof(RectTransform));
+            rowGo.transform.SetParent(root.transform, false);
+            var rowR = (RectTransform)rowGo.transform;
+            rowR.anchorMin = Vector2.zero; rowR.anchorMax = new Vector2(1f, 0f);
+            rowR.pivot = new Vector2(0.5f, 0f);
+            rowR.offsetMin = new Vector2(pad, rowY); rowR.offsetMax = new Vector2(-pad - gripW, rowY + rowH);
+            const float placeW = 64f, repsW = 48f;
+            float repsRight = placeW + 4f + bw + 6f;
+            float statusRight = repsRight + repsW + 2f + 12f + 6f;
+
+            var hintGo = new GameObject("Status", typeof(RectTransform));
+            hintGo.transform.SetParent(rowGo.transform, false);
             var hir = (RectTransform)hintGo.transform;
-            hir.anchorMin = Vector2.zero; hir.anchorMax = new Vector2(1f, 0f);
-            hir.pivot = new Vector2(0.5f, 0f);
-            hir.offsetMin = new Vector2(pad, 66f); hir.offsetMax = new Vector2(-pad - 68f, 86f);
-            pw.Hint = UIBuilder.Tmp(hintGo, Loc.T(HintText), 10.5f, TextAnchor.MiddleLeft, Theme.TextMuted);
+            hir.anchorMin = Vector2.zero; hir.anchorMax = Vector2.one;
+            hir.offsetMin = Vector2.zero; hir.offsetMax = new Vector2(-statusRight, 0f);
+            pw.Hint = UIBuilder.Tmp(hintGo, "", 10.5f, TextAnchor.MiddleLeft, Theme.TextMuted);
+            pw.Hint.enableWordWrapping = true;   // two short lines fit the row
             pw.Hint.raycastTarget = false;
 
             /* Repeat count. Kept OUT of the expression on purpose: `(30t 150)*4` bakes the
@@ -1144,11 +1165,11 @@ namespace Sapphire
                already enters turning the right way. PseudoBuild carries the spin across
                repetitions, so the remaining passes continue correctly from there. */
             var repsGo = new GameObject("Reps", typeof(RectTransform));
-            repsGo.transform.SetParent(root.transform, false);
+            repsGo.transform.SetParent(rowGo.transform, false);
             var rpr = (RectTransform)repsGo.transform;
-            rpr.anchorMin = rpr.anchorMax = rpr.pivot = new Vector2(1f, 0f);
-            rpr.anchoredPosition = new Vector2(-pad, 66f);
-            rpr.sizeDelta = new Vector2(52f, 20f);
+            rpr.anchorMin = new Vector2(1f, 0f); rpr.anchorMax = new Vector2(1f, 1f); rpr.pivot = new Vector2(1f, 0.5f);
+            rpr.anchoredPosition = new Vector2(-repsRight, 0f);
+            rpr.sizeDelta = new Vector2(repsW, 0f);
             var rpbg = repsGo.AddComponent<RoundedRectGraphic>();
             rpbg.Radius = 5f;
             rpbg.color = new Color(1f, 1f, 1f, 0.07f);
@@ -1171,25 +1192,20 @@ namespace Sapphire
             pw.Stepper = BuildStepper(repsGo, pw);
             pw.Stepper.SetActive(false);
             var rlGo = new GameObject("x", typeof(RectTransform));
-            rlGo.transform.SetParent(root.transform, false);
+            rlGo.transform.SetParent(rowGo.transform, false);
             var rlr = (RectTransform)rlGo.transform;
-            rlr.anchorMin = rlr.anchorMax = rlr.pivot = new Vector2(1f, 0f);
-            rlr.anchoredPosition = new Vector2(-pad - 56f, 66f);
-            rlr.sizeDelta = new Vector2(14f, 20f);
+            rlr.anchorMin = new Vector2(1f, 0f); rlr.anchorMax = new Vector2(1f, 1f); rlr.pivot = new Vector2(1f, 0.5f);
+            rlr.anchoredPosition = new Vector2(-repsRight - repsW - 2f, 0f);
+            rlr.sizeDelta = new Vector2(12f, 0f);
             UIBuilder.Tmp(rlGo, "×", 11.5f, TextAnchor.MiddleRight, Theme.TextMuted).raycastTarget = false;
 
-            /* Button row. Both edges line up with the expression field above (pad / -pad) rather
-               than being inset for the resize grip — the row is lifted above the grip's 22px
-               corner zone instead, so nothing steals a click and the card reads as one column. */
-            const float btnH = 30f, btnY = 26f, btnGap = 8f;
-            float placeW = 96f;
             var placeGo = new GameObject("Place", typeof(RectTransform));
-            placeGo.transform.SetParent(root.transform, false);
+            placeGo.transform.SetParent(rowGo.transform, false);
             var pr = (RectTransform)placeGo.transform;
-            pr.anchorMin = new Vector2(1f, 0f); pr.anchorMax = new Vector2(1f, 0f);
-            pr.pivot = new Vector2(1f, 0f);
-            pr.anchoredPosition = new Vector2(-pad, btnY);
-            pr.sizeDelta = new Vector2(placeW, btnH);
+            pr.anchorMin = new Vector2(1f, 0f); pr.anchorMax = new Vector2(1f, 1f);
+            pr.pivot = new Vector2(1f, 0.5f);
+            pr.anchoredPosition = Vector2.zero;
+            pr.sizeDelta = new Vector2(placeW, 0f);
             var pbg = placeGo.AddComponent<RoundedRectGraphic>();
             pbg.Radius = 6f;
             pbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.34f);
@@ -1201,15 +1217,13 @@ namespace Sapphire
             var plr = (RectTransform)plGo.transform;
             plr.anchorMin = Vector2.zero; plr.anchorMax = Vector2.one;
             plr.offsetMin = Vector2.zero; plr.offsetMax = Vector2.zero;
-            UIBuilder.Tmp(plGo, Loc.T("Place"), 13f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
+            UIBuilder.Tmp(plGo, Loc.T("Place"), 12.5f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
             placeGo.AddComponent<Hover>().Init(pbg, pbg.color, new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.5f));
             ClickHandler.Attach(placeGo, () => { Deselect(); DoPlace(pw); });
 
-            // Store-as-shape: same row as Place but GREY, because it's the secondary action —
-            // Place is what the pad is for, this just files the run away for later.
-            MakeFlatBtn(root, Loc.T("Add to Shape Library"), -pad - placeW - btnGap, btnY,
-                        w - pad * 2f - placeW - btnGap, btnH,
-                        () => { Deselect(); StoreAsShape(pw); });
+            // Store-as-shape: a boxless icon beside Place, the secondary action; its name is the tip.
+            PanelKit.HeadBtn(rowGo, placeW + 4f, null, "tool_shape", Loc.T("Add to Shape Library"),
+                             () => { Deselect(); StoreAsShape(pw); });
 
             // Enter in the field places too (keeps hands on the keyboard).
             field.onSubmit.AddListener(_ => DoPlace(pw));
@@ -1218,7 +1232,7 @@ namespace Sapphire
             // Resizable like the MSM/MH popups — grip at the bottom-right; content is anchored
             // (header/field/hint stretch, buttons ride the edges) so it re-fits width automatically.
             // Floors: both bottom buttons + margins across, and every row stacked down.
-            ResizeHandle.AttachAll(rr, true, 262f, h);
+            ResizeHandle.AttachAll(rr, true, 250f, h);
 
             _pads.Add(pw);
             if (focus) try { field.ActivateInputField(); } catch { }
@@ -1325,7 +1339,7 @@ namespace Sapphire
             pw.FlipFirst = !pw.FlipFirst;
             SyncTwirlBtn(pw);
             _ghostSig = long.MinValue;                  // preview has to re-walk
-            if (pw.Hint != null) { pw.Hint.color = Theme.TextMuted; pw.Hint.text = Loc.T(HintText); }
+            if (pw.Hint != null) { pw.Hint.color = Theme.TextMuted; pw.Hint.text = ""; }
         }
 
         private static void SyncTwirlBtn(Pad pw)
