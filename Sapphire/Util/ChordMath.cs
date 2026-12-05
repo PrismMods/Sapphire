@@ -132,6 +132,89 @@ namespace Sapphire
             return d < 0.01 || d > 179.99;
         }
 
+        // Tile i's plain sweep in its own spin (0 reads as 360); NaN for the start tile, the last
+        // tile, a midspin or the tile right after one.
+        internal static double Sweep(List<float> a, int i, bool ccw)
+        {
+            if (a == null || i < 1 || i >= a.Count || a[i] == Midspin || a[i - 1] == Midspin) return double.NaN;
+            double S = Norm((ccw ? -1 : 1) * (a[i - 1] + 180.0 - a[i]));
+            return S < 1e-6 ? 360.0 : S;
+        }
+
+        /* Pseudo along a path: a tile whose sweep is S turns |r| = |180 − S|, and becomes the pair
+           [g, g + |r|] with the pseudo on the inside of the turn, or [g, g − |r|] `outside`. Either
+           way the pair still turns |r|. g ≤ 0 = matched: the pair sums to 90 (half a beat), which
+           a tile turning 90° or more can't reach. Null when a sweep leaves (0, 360). */
+        internal static double[] Pair(double S, double g, bool outside)
+        {
+            if (!(S >= 0 && S <= 360.0)) return null;
+            double r = Math.Abs(180.0 - S) * (outside ? -1 : 1);
+            if (g <= 0) g = (90.0 - r) / 2.0;
+            double b = g + r;
+            if (!(g > 1e-3 && b > 1e-3 && g < 360.0 - 1e-3 && b < 360.0 - 1e-3)) return null;
+            return new[] { g, b };
+        }
+
+        // Tile i's turn, anticlockwise positive. The level's last tile has no exit, so it carries on
+        // the turn of the tile before it. NaN for the start tile, a midspin or the tile after one.
+        internal static double Turn(List<float> a, int i)
+        {
+            if (a == null || i < 1 || i > a.Count || a[i - 1] == Midspin) return double.NaN;
+            if (i < a.Count) return a[i] == Midspin ? double.NaN : Delta(a[i] - a[i - 1]);
+            return i >= 2 && a[i - 2] != Midspin ? Delta(a[i - 1] - a[i - 2]) : 0.0;
+        }
+
+        // The pair for tile i (see Pair), from its turn.
+        internal static double[] PairAt(List<float> a, int i, double g, bool outside)
+        {
+            double t = Turn(a, i);
+            return double.IsNaN(t) ? null : Pair(180.0 - t, g, outside);
+        }
+
+        /* The Along path dialog's starting angle: the half-beat pseudo of the first tile (lowest
+           index) that has one, so its pairs last half a beat. NaN when none has (every tile turns
+           90° or more). */
+        internal static double HalfBeatAngle(List<float> a, List<int> tiles, bool outside)
+        {
+            var order = new List<int>(tiles);
+            order.Sort();
+            foreach (int i in order)
+            {
+                double[] p = PairAt(a, i, 0.0, outside);
+                if (p != null) return p[0];
+            }
+            return double.NaN;
+        }
+
+        /* Whether tile i's pseudo needs a Twirl on tile i (then one on the new tile puts the spin
+           back), else Twirls go on the new tile and the tile after it. The pseudo opens to the left
+           of travel (+1) or the right; the inside is the way the tile turns, and a straight tile's
+           inside is its spin's own side. */
+        internal static bool TwirlsTile(List<float> a, int i, bool ccw, bool outside)
+        {
+            int s = ccw ? -1 : 1;
+            double t = Turn(a, i);
+            int side = t > 1e-6 ? 1 : t < -1e-6 ? -1 : s;
+            return (outside ? -side : side) != s;
+        }
+
+        /* Tile i takes the pseudo facing and a new tile i+1 takes its old facing, so every later tile
+           stays where it was; on the level's last tile the new tile just goes after it. The caller
+           toggles the Twirls TwirlsTile names. Null (list untouched) when tile i has no turn or the
+           pair doesn't fit. */
+        internal static double[] AlongPath(List<float> a, int i, bool ccw, double g, bool outside)
+        {
+            double[] p = PairAt(a, i, g, outside);
+            if (p == null) return null;
+            int s = (ccw ? -1 : 1) * (TwirlsTile(a, i, ccw, outside) ? -1 : 1);   // tile i's spin with its Twirl
+            float d = (float)Norm(a[i - 1] + 180.0 - s * p[0]);
+            if (i == a.Count) { a.Add(d); return p; }
+            float old = a[i];
+            a[i] = d;
+            a.Insert(i + 1, old);
+            return p;
+        }
+
         private static double F(List<float> a, int s) { return s >= 1 && s - 1 < a.Count ? a[s - 1] : 0.0; }
         private static bool IsMid(List<float> a, int s) { return s >= 1 && s - 1 < a.Count && a[s - 1] == Midspin; }
         private static double Delta(double d) => ((d % 360.0) + 540.0) % 360.0 - 180.0;

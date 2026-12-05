@@ -98,6 +98,8 @@ namespace Sapphire
         public bool FeatTempoMap = true;      // tempo map: Audio window button, lane overlay, readout
         public bool EditorPadAngleInput = true;   // the game's angle-input field becomes a one-line angle pad
         public bool EditorPadAngleFixedSize;      // that pad keeps one screen size instead of zooming with the level
+        // The game's flip/rotate of a tile selection also turns the selection's position/move offsets.
+        public bool FlipMovesPositionEvents = true;
 
         // ── granular facades over the categories (do not assign; read only) ──
         // Passive tile-angle readout: NOT a tool — stays up whenever the suite is on (its

@@ -28,10 +28,12 @@ namespace Sapphire
 
     internal static class ShapeStore
     {
-        internal const string BuiltInCat = "Built-in";
-        internal const string CirclesCat = "Circles";
-        // Categories that come with the mod: fixed name, can't be deleted, never persisted.
-        internal static bool IsBuiltInCat(string c) => c == BuiltInCat || c == CirclesCat;
+        internal const string CurvesCat = "Curves";
+        internal const string PseudoCurvesCat = "Pseudo curves";
+        internal const string PolygonsCat = "Pseudo polygons";
+        internal const string TripletsCat = "Triplet chords";
+        private static readonly string[] BuiltInCats = { CurvesCat, PseudoCurvesCat, PolygonsCat, TripletsCat };
+        internal static bool IsBuiltInCat(string c) => System.Array.IndexOf(BuiltInCats, c) >= 0;
         // Angle-pad captures land here: the pad's expression is already the WHOLE run (groups are
         // flattened), so repeating it would be wrong.
         internal const string PadCat = "From Angle Pad";
@@ -64,7 +66,7 @@ namespace Sapphire
         private static void Ensure()
         {
             if (_shapes != null) return;
-            _categories = new List<string> { BuiltInCat, CirclesCat };
+            _categories = new List<string>(BuiltInCats);
             _shapes = new List<ShapeEntry>();
             foreach (var def in ShapeLibrary.All)
             {

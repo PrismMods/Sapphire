@@ -354,6 +354,176 @@ namespace Sapphire
             }
         }
 
+        /* The game's flip and rotate of a multi-tile selection (Ctrl+L, Ctrl+Shift+L, Ctrl+,
+           Ctrl+. and Ctrl+/ or the selection menu's buttons, all EditorActions) turn angleData only,
+           so a PositionTrack / MoveTrack / MoveCamera offset on the selection keeps pointing the
+           old way. Turn every "position"/"positionOffset" vector on the selected tiles with them.
+           One undo step: SaveState snapshots when a scope is CONSTRUCTED and saves nothing while
+           changingState > 0, so the prefix opens its scope before the game opens its own and the
+           finalizer closes it. A single selected tile goes through FlipFloor/RotateFloor and is
+           left alone, as before. Multitracks hosted on the selection turn about their host tile
+           (MultitrackModel.Reorient) and are rewritten in the postfix; their own events, which
+           Write regenerates, are skipped here wherever they were rehomed. */
+        internal static class SelectionTurn
+        {
+            // EditorCopyPanel's Mirror buttons: turn the events even with the setting off.
+            internal static bool Force;
+
+            private static readonly string[] PosKeys = { "position", "positionOffset" };
+
+            internal sealed class State
+            {
+                internal SaveStateScope Scope;
+                internal List<MultitrackWriter.Entry> Tracks;
+            }
+
+            internal static State Begin(scnEditor ed, ADOFAI.FloorHelper.TransformOperation op)
+            {
+                try
+                {
+                    var s = MainClass.Settings;
+                    if (ed == null || !(Force || (MainClass.MasterSwitchOn && s != null && s.FlipMovesPositionEvents))) return null;
+                    var floors = ed.selectedFloors;
+                    // The game's own early-outs: nothing turns at seqID 0, nor while the path is locked (rotate).
+                    if (floors == null || floors.Count == 0 || floors[0] == null || floors[0].seqID == 0) return null;
+                    bool rotate = op <= ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270;
+                    if (rotate && ed.lockPathEditing) return null;
+                    // Quartz's custom rotation angle turns the tiles by its own angle, not 90°: leave those turns alone.
+                    bool quarter = op == ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation90
+                                || op == ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270;
+                    if (quarter && QuartzFlag("ShouldCustomAngleRotation")) return null;
+
+                    var sel = new HashSet<int>();
+                    foreach (var f in floors) if (f != null) sel.Add(f.seqID);
+                    bool quartzTrack = QuartzFlag(rotate ? "ShouldAdjustOnRotate" : "ShouldAdjustOnFlip");
+                    var tags = new HashSet<string>();
+                    var tracks = new List<MultitrackWriter.Entry>();
+                    foreach (var en in MultitrackWriter.FindAll(ed))
+                    {
+                        tags.Add(en.Model.Tag);
+                        if (sel.Contains(en.Host)) tracks.Add(en);
+                    }
+                    var hits = new List<KeyValuePair<ADOFAI.LevelEvent, string>>();
+                    foreach (var e in ed.events)
+                        if (e != null && sel.Contains(e.floor) && !tags.Contains(EventTag(e))
+                            && !(quartzTrack && e.eventType == ADOFAI.LevelEventType.PositionTrack))
+                            Collect(e, hits);
+                    if (ed.selectedDecorations != null)
+                        foreach (var d in ed.selectedDecorations) if (d != null) Collect(d, hits);
+                    if (hits.Count == 0 && tracks.Count == 0) return null;
+
+                    var st = new State { Scope = new SaveStateScope(ed), Tracks = tracks };
+                    foreach (var h in hits)
+                    {
+                        try { h.Key[h.Value] = Turn((Vector2)h.Key[h.Value], op); }
+                        catch (Exception ex) { SapphireLog.Log("SelectionTurn: " + h.Key.eventType + "." + h.Value + ": " + ex.Message); }
+                    }
+                    // A horizontal flip = a vertical one (across x) plus a half turn.
+                    bool mirror = op >= ADOFAI.FloorHelper.TransformOperation.VerticalFlip;
+                    double by = op == ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation90 ? -90
+                              : op == ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270 ? 90
+                              : op == ADOFAI.FloorHelper.TransformOperation.VerticalFlip ? 0 : 180;
+                    foreach (var t in tracks) t.Model.Reorient(mirror, by);
+                    return st;
+                }
+                catch (Exception ex) { SapphireLog.Log("SelectionTurn: " + ex.Message); return null; }
+            }
+
+            // After the game's turn: the fake tracks' events are timed from the floors it remade.
+            internal static void Finish(scnEditor ed, State st)
+            {
+                if (st == null || st.Tracks == null) return;
+                foreach (var t in st.Tracks)
+                {
+                    try { MultitrackWriter.Write(ed, t.Host, t.Model); }
+                    catch (Exception ex) { SapphireLog.Log("SelectionTurn: multitrack " + t.Model.Id + ": " + ex.Message); }
+                }
+            }
+
+            internal static void End(State st) => st?.Scope?.Dispose();
+
+            private static string EventTag(ADOFAI.LevelEvent e)
+            {
+                try { return e.HasKey("eventTag") ? e["eventTag"] as string : null; } catch { return null; }
+            }
+
+            private static void Collect(ADOFAI.LevelEvent e, List<KeyValuePair<ADOFAI.LevelEvent, string>> hits)
+            {
+                foreach (var k in PosKeys)
+                    try { if (e.HasKey(k) && e[k] is Vector2) hits.Add(new KeyValuePair<ADOFAI.LevelEvent, string>(e, k)); }
+                    catch { }
+            }
+
+            // Angles count counter-clockwise from +x; a clockwise turn is angle - 90 (FloorHelper.RotateBy90).
+            internal static Vector2 Turn(Vector2 v, ADOFAI.FloorHelper.TransformOperation op)
+            {
+                switch (op)
+                {
+                    case ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation90: return new Vector2(v.y, -v.x);
+                    case ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation180: return new Vector2(-v.x, -v.y);
+                    case ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270: return new Vector2(-v.y, v.x);
+                    case ADOFAI.FloorHelper.TransformOperation.VerticalFlip: return new Vector2(v.x, -v.y);
+                    default: return new Vector2(-v.x, v.y);
+                }
+            }
+
+            /* Quartz's own "Adjust Position Track when flipping / rotating" (off by default) turns
+               PositionTrack offsets in a postfix; with both on the two turns cancel, so PositionTrack
+               is left to Quartz then. Its flags are internal static bools on EditorFeature. */
+            private static bool _quartzLooked;
+            private static Type _quartz;
+
+            private static bool QuartzFlag(string name)
+            {
+                try
+                {
+                    if (!_quartzLooked)
+                    {
+                        _quartzLooked = true;
+                        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                            if ((_quartz = asm.GetType("Quartz.Features.Editor.EditorFeature", false)) != null) break;
+                    }
+                    var p = _quartz?.GetProperty(name, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                    return p != null && (bool)p.GetValue(null, null);
+                }
+                catch { return false; }
+            }
+        }
+
+        [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.FlipSelection))]
+        private static class FlipSelectionTurnPatch
+        {
+            private static void Prefix(scnEditor __instance, bool horizontal, out SelectionTurn.State __state)
+                => __state = SelectionTurn.Begin(__instance, horizontal
+                    ? ADOFAI.FloorHelper.TransformOperation.HorizontalFlip
+                    : ADOFAI.FloorHelper.TransformOperation.VerticalFlip);
+
+            private static void Postfix(scnEditor __instance, SelectionTurn.State __state) => SelectionTurn.Finish(__instance, __state);
+            private static void Finalizer(SelectionTurn.State __state) => SelectionTurn.End(__state);
+        }
+
+        [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.RotateSelection))]
+        private static class RotateSelectionTurnPatch
+        {
+            private static void Prefix(scnEditor __instance, bool CW, out SelectionTurn.State __state)
+                => __state = SelectionTurn.Begin(__instance, CW
+                    ? ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation90
+                    : ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270);
+
+            private static void Postfix(scnEditor __instance, SelectionTurn.State __state) => SelectionTurn.Finish(__instance, __state);
+            private static void Finalizer(SelectionTurn.State __state) => SelectionTurn.End(__state);
+        }
+
+        [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.RotateSelection180))]
+        private static class RotateSelection180TurnPatch
+        {
+            private static void Prefix(scnEditor __instance, out SelectionTurn.State __state)
+                => __state = SelectionTurn.Begin(__instance, ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation180);
+
+            private static void Postfix(scnEditor __instance, SelectionTurn.State __state) => SelectionTurn.Finish(__instance, __state);
+            private static void Finalizer(SelectionTurn.State __state) => SelectionTurn.End(__state);
+        }
+
         /* SetSpeed is not in EditorConstants.soloTypes, so the game stacks them and two on one
            tile silently compound. Keep one per tile: adding another selects the existing one,
            and a paste keeps the pasted one. */

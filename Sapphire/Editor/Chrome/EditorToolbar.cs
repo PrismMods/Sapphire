@@ -98,12 +98,14 @@ namespace Sapphire
         internal static double PseudoTapAngle => _pseudoTapAngle;   // also the flip / keep spacing
         /* What a click on the selected tile does. Flip (grace: the rest of the chart turns round) and
            Keep (stack: nothing after moves) split the tile's own beat; Insert and Midspin add hits
-           after it. */
-        private const int PkFlip = 0, PkKeep = 1, PkInsert = 2, PkMidspin = 3;
-        private static readonly string[] PseudoKindNames = { "Flip direction", "Keep direction", "Insert", "Midspin" };
+           after it; Along path pairs every tile with a pseudo that keeps the curve (ChordInsert.Along). */
+        private const int PkFlip = 0, PkKeep = 1, PkInsert = 2, PkMidspin = 3, PkAlong = 4;
+        private static readonly string[] PseudoKindNames = { "Flip direction", "Keep direction", "Insert", "Midspin", "Along path" };
         private static int _pseudoKind = PkInsert;
         private static bool PseudoMidspin => _pseudoKind == PkMidspin;
-        private static readonly RoundedRectGraphic[] _pseudoKindBgs = new RoundedRectGraphic[4];
+        private static readonly RoundedRectGraphic[] _pseudoKindBgs = new RoundedRectGraphic[5];
+        private static bool _alongSpeed;                // Along path dialog: SetSpeed to keep timing
+        private static double _alongPicked = double.NaN; // the Angle the Along path dialog last filled in
         /* Which side of the run the pseudo opens to, on screen (a vertical run's left counts as up).
            The tile's own spin decides its natural side; the other side gets Twirls (ChordInsert). */
         private static bool _pseudoUp = true;
@@ -326,6 +328,7 @@ namespace Sapphire
                 if (sig != _lastMultiSig && _dialogGo == null)
                 {
                     _lastMultiSig = sig;
+                    PickAlongAngle(true);
                     OpenPseudoBatchDialog(selCount);
                 }
                 _selPrevFrame = -1;
@@ -1538,7 +1541,7 @@ namespace Sapphire
             {
                 bool up = i == 0;
                 _pseudoSideBgs[i] = MakeMiniBtn("Side" + i, x, y, 0f, bh, (up ? "\u25B2 " : "\u25BC ") + Loc.T(PseudoSideNames[i]),
-                    () => { _pseudoUp = up; SyncPseudoMenuHighlight(); });
+                    () => { _pseudoUp = up; SyncPseudoMenuHighlight(); PickAlongAngle(false); RefreshAlongDialog(); });
                 x += FitToText(_pseudoSideBgs[i].gameObject, 18f) + gap;
             }
 
@@ -1588,6 +1591,35 @@ namespace Sapphire
             bool ok = toks.Length == 1 ? ExprEval.TryParseDouble(toks[0], out v)
                 : toks.Length > 1 && double.TryParse(toks[0], NumberStyles.Float, CultureInfo.InvariantCulture, out v);
             if (ok && v > 0.0) _pseudoTapAngle = v;
+            RefreshAlongDialog();
+        }
+
+        /* Along path on 2+ tiles starts the Angle box at the first tile's half-beat angle
+           (ChordMath.HalfBeatAngle); ▲/▼ picks again unless the user typed their own angle since
+           (`fresh` = a new selection). */
+        private static void PickAlongAngle(bool fresh)
+        {
+            if (_pseudoKind != PkAlong || (!fresh && !(Math.Abs(_pseudoTapAngle - _alongPicked) < 1e-6))) return;
+            double g = double.NaN;
+            try
+            {
+                var ed = scnEditor.instance;
+                var seqs = new System.Collections.Generic.List<int>();
+                foreach (var f in ed.selectedFloors) if (f != null) seqs.Add(f.seqID);
+                g = ChordMath.HalfBeatAngle(ed.levelData.angleData, seqs, !_pseudoUp);
+            }
+            catch { }
+            if (double.IsNaN(g)) return;
+            _pseudoAngleText = g.ToString("0.#####", CultureInfo.InvariantCulture);
+            _pseudoCustomAngles = false;
+            _pseudoTapAngle = _alongPicked = g;
+            if (_fPseudoTap != null) _fPseudoTap.SetTextWithoutNotify(_pseudoAngleText);
+        }
+
+        // The Along path dialog shows the side and angle, so the menu's switches redraw it.
+        private static void RefreshAlongDialog()
+        {
+            if (_pseudoKind == PkAlong && _dialogGo != null && _dialogGo.name == "PseudoBatchDialog") RebuildPseudoBatchDialog();
         }
 
         // A click on the selected tile, by mode.
@@ -1598,6 +1630,7 @@ namespace Sapphire
             {
                 case PkFlip: ChordInsert.Grace(ed, one, _pseudoUp); break;
                 case PkKeep: ChordInsert.Stack(ed, one, _pseudoUp); break;
+                case PkAlong: ChordInsert.Along(ed, one, _pseudoUp, _pseudoTapAngle, false); break;
                 default: ConvertToPseudo(ed, tile, _pseudoN, PseudoMidspin); break;
             }
         }
@@ -2664,6 +2697,33 @@ namespace Sapphire
 
             _pseudoBatchTileCount = tileCount;
             float y = -20f;
+            if (_pseudoKind == PkAlong)
+            {
+                var sel = new System.Collections.Generic.List<int>();
+                try { foreach (var f in scnEditor.instance.selectedFloors) if (f != null) sel.Add(f.seqID); } catch { }
+                var head = MakeLabel(card, string.Format(Loc.T("Pseudo along path on {0} tiles"), tileCount), padX, y, 16f, Theme.Text, TextAnchor.UpperLeft);
+                head.fontStyle = FontStyles.Bold;
+                y -= 34f;
+                MakeLabel(card, Loc.T("Pseudo angle") + " " + _pseudoTapAngle.ToString("0.###", CultureInfo.InvariantCulture) + "° · "
+                    + (_pseudoUp ? "\u25B2 " + Loc.T("Inside") : "\u25BC " + Loc.T("Outside")), padX, y, 13f, Theme.Text, TextAnchor.UpperLeft)
+                    .rectTransform.sizeDelta = new Vector2(w - padX * 2f, 18f);
+                y -= 24f;
+                string preview = "";
+                try { preview = ChordInsert.AlongPreview(scnEditor.instance, sel, _pseudoTapAngle, _pseudoUp); } catch { }
+                MakeLabel(card, preview, padX, y, 11f, Theme.TextMuted, TextAnchor.UpperLeft)
+                    .rectTransform.sizeDelta = new Vector2(w - padX * 2f, 32f);
+                y -= 38f;
+                MakeCheckbox(card, Loc.T("SetSpeed: keep each tile's timing"), padX, y, w, () => _alongSpeed, v => _alongSpeed = v);
+                y -= 34f;
+                float ax = -padX;
+                ax -= MakeButton(card, Loc.T("Apply"), BtnKind.Positive, new Vector2(ax, y),
+                    () => OnSelection((ed, seqs) => ChordInsert.Along(ed, seqs, _pseudoUp, _pseudoTapAngle, _alongSpeed))) + 10f;
+                MakeButton(card, Loc.T("Cancel"), BtnKind.Neutral, new Vector2(ax, y), CloseDialog);
+                y -= 34f + 18f;
+                card.sizeDelta = new Vector2(w, -y);
+                AttachFloatingChrome(card);
+                return;
+            }
             if (_pseudoKind == PkFlip || _pseudoKind == PkKeep)
             {
                 // Flip and keep work tile by tile: no interval or style, one button per action.

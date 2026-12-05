@@ -37,7 +37,7 @@ namespace Sapphire
     {
         public readonly double Base;
         public readonly KeyVariant[] Variants;
-        public string Category = ShapeStore.BuiltInCat;
+        public string Category;
         public string Label;   // a figure's name instead of its angle sum
         public ShapeDef(double baseAngle, params KeyVariant[] variants) { Base = baseAngle; Variants = variants; }
 
@@ -99,21 +99,43 @@ namespace Sapphire
         // hardcoded per variant (these shapes don't share one rule). Add a row = add a shape.
         internal static readonly ShapeDef[] All =
         {
-            new ShapeDef(90,  new KeyVariant(2, new double[] { 33.75, 56.25 }, new bool[] { true, true }, 8)),
-            new ShapeDef(120, new KeyVariant(2, new double[] { 30, 90 }, new bool[] { true, true })),
-            new ShapeDef(240, new KeyVariant(2, new double[] { 30, 210 }, new bool[] { false, false }),
-                              new KeyVariant(3, new double[] { 30, 30, 180 }, new bool[] { true, true, false })),
-            new ShapeDef(270, new KeyVariant(2, new double[] { 30, 240 }, new bool[] { false, false })),
-            // Straight pseudo-and-twirl ladder, and the 10-tile phrase TAKIO builds it into.
-            new ShapeDef(720, new KeyVariant(4, new double[] { 330, 210, 30, 150 }, new bool[] { false, true, false, true }, 2),
-                              new KeyVariant(10, new double[] { 30, 150, 330, 210, 30, 150, 330, 210, 30, 330 },
-                                             new bool[] { false, false, false, true, false, true, false, true, false, true }, 1))
-                { Label = "Twirl ladder" },
-            // Pseudo circles, from 이하늘's charts (tuforums creator 2085).
-            new ShapeDef(345, new KeyVariant(2, new double[] { 30, 315 }, new bool[] { false, false }))
-                { Category = ShapeStore.CirclesCat },
-            new ShapeDef(348.75, new KeyVariant(2, new double[] { 30, 318.75 }, new bool[] { false, false }, 32))
-                { Category = ShapeStore.CirclesCat },
+            // 이하늘's charting guide (YouTube NcRde5kmTQ4); n = one half turn, as built there.
+            // Curved path: n tiles per half turn at 180 − 180/n.
+            Curve("8 per half turn · 157.5°", 157.5, 8), Curve("12 per half turn · 165°", 165, 12),
+            Curve("16 per half turn · 168.75°", 168.75, 16), Curve("32 per half turn · 174.375°", 174.375, 32),
+            // Pseudo along a curve turning r per tile: pairs [a, a + r], every tile twirled.
+            // a = (90 − r)/2 makes each pair half a beat (the first three).
+            PseudoCurve("22.5° pseudo · 4 per half turn", 22.5, 67.5, 4),
+            PseudoCurve("30° pseudo · 6 per half turn", 30, 60, 6),
+            PseudoCurve("33.75° pseudo · 8 per half turn", 33.75, 56.25, 8),
+            PseudoCurve("30° pseudo · 3 per half turn", 30, 90, 3),
+            PseudoCurve("30° pseudo · 16 per half turn", 30, 41.25, 16),
+            // Untwirled [30, x] pairs: each turns 360 − sum, so n of them close a figure. The circles
+            // are from 이하늘's charts (tuforums creator 2085); 348.75 traces the same path as the
+            // 16-per-half-turn pseudo curve, but each pair lasts ~2 beats instead of 0.4.
+            Polygon("Triangle · 240°", 210, 3), Polygon("Square · 270°", 240, 4),
+            Polygon("Circle of 24 · 345°", 315, 24), Polygon("Circle of 32 · 348.75°", 318.75, 32),
+            // Triplet 3-chords: a group sums to 240 (4/3 beat). Twirls on the group's 1st and 2nd
+            // tile bend it 60 − 2a. The 15+15 bend (15 15 210) is left out: the builder flips
+            // spin AFTER a twirled tile, which matches the game only when every tile after the
+            // first twirl is twirled or 180.
+            Triplet("Triplet ring", 30, 30, false), Triplet("Triplet line", 30, 30, true),
+            Triplet("Triplet curve 15+45", 15, 45, true),
         };
+
+        private static ShapeDef Curve(string label, double angle, int n) =>
+            new ShapeDef(angle, new KeyVariant(1, new[] { angle }, new[] { false }, n)) { Label = label, Category = ShapeStore.CurvesCat };
+
+        private static ShapeDef PseudoCurve(string label, double a, double b, int n) =>
+            new ShapeDef(a + b, new KeyVariant(2, new[] { a, b }, new[] { true, true }, n))
+            { Label = label, Category = ShapeStore.PseudoCurvesCat };
+
+        private static ShapeDef Polygon(string label, double b, int n) =>
+            new ShapeDef(30 + b, new KeyVariant(2, new[] { 30, b }, new[] { false, false }, n))
+            { Label = label, Category = ShapeStore.PolygonsCat };
+
+        private static ShapeDef Triplet(string label, double a, double b, bool twirled) =>
+            new ShapeDef(240, new KeyVariant(3, new[] { a, b, 240 - a - b }, new[] { twirled, twirled, false }, 6))
+            { Label = label, Category = ShapeStore.TripletsCat };
     }
 }

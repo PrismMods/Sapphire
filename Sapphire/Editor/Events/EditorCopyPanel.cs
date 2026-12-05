@@ -8,10 +8,10 @@ namespace Sapphire
 {
     /* Multi-select overlay (top-right), shown while >1 tiles are selected and no editor tool owns
        the click. Two sections:
-       • MIRROR — flip the selection horizontally/vertically. Unlike the game's flip (angleData
-         only) this also mirrors "position"/"positionOffset" (boxed Vector2) on the selection's
-         events + attached decorations. "Preserve beats" adds a twirl on the section's first tile
-         so the mirror doesn't desync the ball's spin (first cut — parity rule TBD).
+       • MIRROR — the game's flip with the selection's position offsets turned too, even when the
+         "Flip moves tile-position events too" setting is off (Patches.SelectionTurn does the turn).
+         "Preserve beats" adds a twirl on the section's first tile so the mirror doesn't desync
+         the ball's spin (first cut — parity rule TBD).
        • COPY — a tree of the event/decoration TYPES present in the selection, grouped by
          LevelEventCategory (Gameplay/Track/Decorations/VFX/…). Copy = MultiCopyFloors then filter
          the clipboard FloorData's levelEventData + attachedDecorations to the checked types (fresh
@@ -280,8 +280,6 @@ namespace Sapphire
                 Loc.T("Delete"), DoDelete);
         }
 
-        private static readonly string[] PosKeys = { "position", "positionOffset" };
-
         private static void MirrorSelection(bool horizontal)
         {
             scnEditor ed = null;
@@ -293,31 +291,14 @@ namespace Sapphire
             {
                 using (new SaveStateScope(ed))
                 {
-                    ed.FlipSelection(horizontal);
-                    try { foreach (var e in ed.events) if (e != null && sel.Contains(e.floor)) MirrorPositions(e, horizontal); } catch { }
-                    try { foreach (var d in ed.selectedDecorations) if (d != null) MirrorPositions(d, horizontal); } catch { }
+                    Patches.SelectionTurn.Force = true;
+                    try { ed.FlipSelection(horizontal); }
+                    finally { Patches.SelectionTurn.Force = false; }
                     if (_preserveBeats) PreserveBeats(ed, sel);
                     try { ed.RemakePath(true, true); } catch { }
                 }
             }
             catch (Exception ex) { SapphireLog.Log("CopyPanel: mirror failed: " + ex.Message); }
-        }
-
-        private static void MirrorPositions(ADOFAI.LevelEvent e, bool horizontal)
-        {
-            foreach (var k in PosKeys)
-            {
-                try
-                {
-                    if (!e.HasKey(k)) continue;
-                    if (e[k] is Vector2 v)
-                    {
-                        if (horizontal) v.x = -v.x; else v.y = -v.y;
-                        e[k] = v;
-                    }
-                }
-                catch { }
-            }
         }
 
         // FIRST CUT: mirroring flips the ball's spin handedness through the section; a twirl on the

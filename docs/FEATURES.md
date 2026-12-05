@@ -26,7 +26,7 @@ An Adobe-style toolbar replaces the event palette. Digit keys
 |---|---|
 | **Circular path** | Build arcs / circles / stars as midspin sequences. |
 | **Free angle** | Free-rotate a tile by dragging (hold **Left-Alt** or arm the tool; an Alt-click *on* a tile picks it instead); right-click stays free for the tile menu. |
-| **Pseudo (동타)** | Turn a tile into a beat-neutral pseudo (single-click or multi-select batch), with midspin/twirl constructions and retune. One-row menu: mode (Flip direction / Keep direction / Insert / Midspin), side (▲ Upwards / ▼ Downwards), Keys, Angle (one number or a per-tap list, ▾ presets). The other side adds a Twirl on the tile and, unless the mode flips direction, one back on the tile after the pseudo, so later tiles keep their spin and timing; a tile that turns keeps its own side. A Twirl that lands on a SetSpeed of ×1.5 or more (either way) gets a warning. |
+| **Pseudo (동타)** | Turn a tile into a beat-neutral pseudo (single-click or multi-select batch), with midspin/twirl constructions and retune. One-row menu: mode (Flip direction / Keep direction / Insert / Midspin / Along path), side (▲ Upwards / ▼ Downwards), Keys, Angle (one number or a per-tap list, ▾ presets). The other side adds a Twirl on the tile and, unless the mode flips direction, one back on the tile after the pseudo, so later tiles keep their spin and timing; a tile that turns keeps its own side. A Twirl that lands on a SetSpeed of ×1.5 or more (either way) gets a warning. |
 | **Camera path** | On-screen FreeCamera path overlay: click-inspect keyframes; ▶ preview and play-all (with beat gaps) move the editor's real camera through the moves with the game's own camera code, with the song playing alongside (**Audio**, on by default), then put it back. |
 | **Zip** | Replace a tile with a zip: 360° total split evenly across N keys (min 4) |
 | **VFX preview** | VFX only mode — hides all UI (including the game's) to preview visuals; persists into play mode, ESC to exit. |
@@ -39,6 +39,19 @@ Other QoL tools:
 
 - **Selective copy + mirror** panel (multi-select, top-right, beside any panels docked on the right) — copy multiple tiles, mirror geometry.
   Its `Delete` button removes the checked event types from every selected tile in one undo step.
+- **Flip and rotate turn the events too** (Features → **Flip moves tile-position events too**, on by
+  default) — the game's own flip and rotate of a multi-tile selection (`Ctrl+L`, `Ctrl+Shift+L`,
+  `Ctrl+,`, `Ctrl+.`, `Ctrl+/` and the selection menu's buttons) also turn the `position` /
+  `positionOffset` of the selected tiles' events (PositionTrack, MoveTrack, MoveCamera,
+  MoveDecorations…), in the same undo step. A single selected tile is left as the game flips it.
+  Multitracks hosted on a selected tile flip or turn with it about their host: their position, fake
+  tiles, planets' spin and the track's own events follow, and their timing stays as it was (a mirror
+  spins the other way round, as a mirror image does). *Edit as track* still opens the track the way it
+  was built, tile 0 entered moving right.
+  The copy panel's **Mirror** buttons always do this, setting or not, and **Preserve beats** adds a
+  twirl on the first tile. With Quartz's *Adjust Position Track when flipping / rotating* on, Quartz
+  keeps turning PositionTrack and Sapphire turns the rest; with Quartz's *Use a custom rotation
+  angle* on, the 90° rotations are left to Quartz.
 - **Event panel** — clicking an event opens its settings in a view of their own: `Esc` (or `‹ Back`)
   returns to the list, `↑` / `↓` step through the tile's events while no text field has the keyboard.
   `Alt+Backspace` deletes every event on the selected tile(s) and keeps the tiles. It is the
@@ -74,6 +87,21 @@ Other QoL tools:
   count is the number of presses; 8 keys at 0.1° gives `179.9 359.8 … M 315`). An odd run of hairpins
   closes on a midspin, and a last tile keeps the old facing and sweeps what is left, so nothing after the
   tile moves or shifts in time. 2 keys at 30° gives the `30 M 150` midspin grace.
+- **Along path** (pseudo tool mode: click the selected tile, or select a run for a dialog) — puts a
+  pseudo on every tile of a curve so the run still follows the curve. Each tile becomes a pair that
+  turns as much as the tile did: on a tile that turns `r`, ▲ puts the pseudo on the inside of the turn
+  (`a`, `a + r`) and ▼ on the outside (`a`, `a − r`); a straight tile's inside is its spin's own side.
+  Twirls go on the new tile and the tile after it, or on the tile and the new tile when the pseudo
+  opens against the spin. `a` is the Angle box. When the dialog opens for a selection, it fills the
+  Angle box with the first tile's half-beat angle, so that tile's pair sums to 90°: `(90 − r)/2`
+  inside, `(90 + r)/2` outside (8 tiles per half turn gives 33.75 + 56.25, 6 gives 30 + 60, 4 gives
+  22.5 + 67.5). A first tile that turns 90° or more has none, so the next one that does is used.
+  Type over it for any other angle; switching ▲/▼ fills it again until you do. On an uneven curve the
+  other pairs follow their own turn, and the preview says the pairs vary. The preview also says which
+  tiles it will skip and why (the outside needs an angle wider than the turn). The level's last tile works too: it carries on the turn of the
+  tile before it, and its pseudo is added after it. *SetSpeed: keep each tile's timing* adds a Multiplier of pair ÷ old sweep
+  so each pair lasts as long as the tile it replaced, folds it into a SetSpeed already on the tile, and
+  puts the speed back on the tile after the run. One undo step for the whole run.
 - **VFX window** — a tab on the right rail (drag it off or onto the left rail like any rail panel)
   with ready-made camera, screen and tile effects distilled from charts that build them by hand: zoom kick, kick sway, zoom breathe, elastic tilt
   settle, wind-up release, freeze-frame tile lock, flash zoom-out drop, impact, section drop, filter
@@ -285,8 +313,27 @@ A dockable, resizeable palette of reusable **shapes** — each a base angle subd
 key-count variants, inserted as a repeating pseudo. Docked in a side panel, or narrower than
 480, it stacks the category list above the shape instead of beside it, and the angle fields wrap.
 
-- **Categories** — a collapsible rail: **Built-in** (90° / 120° / 240° / 270°, plus **Twirl ladder**: TAKIO's `330 210t 30 150t` and its 10-tile phrase) and **Circles** (345° / 348.75°:
-  2-key pseudo circles of 24 and 32 units) plus your own categories. `+ Category` / `+ Shape`; rename inline; `×` deletes (with a confirmation popup).
+- **Categories** — a collapsible rail of four built-in categories plus your own. `+ Category` /
+  `+ Shape`; rename inline; `×` deletes (with a confirmation popup). Each shape's repeat count makes
+  one half turn or closes the figure, and most come from 이하늘's charting guide.
+  - **Curves** — curved paths of 8, 12, 16 or 32 tiles per half turn (157.5° / 165° / 168.75° /
+    174.375°).
+  - **Pseudo curves** — a curve where every tile became a twirled pair `a`, `a + r` (what the pseudo
+    tool's *Along path* makes on any curve). The 22.5°, 30° and 33.75° pseudos at 4, 6 and 8 per
+    half turn each last half a beat, so they play as 8th-note chords; 30° at 3 per half turn turns
+    sharply, and 30° at 16 per half turn is the wide one.
+  - **Pseudo polygons** — untwirled `30` + `x` pairs, each turning 360° − sum, that close a figure:
+    triangle (240°), square (270°) and 이하늘's circles of 24 (345°) and 32 (348.75°) pairs. The
+    32-pair circle traces the same path as the 16-per-half-turn pseudo curve, but each pair lasts
+    about 2 beats instead of 0.4.
+  - **Triplet chords** — 3-tile groups that sum to 240° (4/3 beat, half-note triplets).
+    **Triplet ring** has no twirls and six groups close a hexagon. **Triplet line** twirls the
+    first two tiles of each group and runs straight. **Triplet curve 15+45** turns 30° per group.
+    The guide's 15+15 bend (`15 15t 210`, then a twirl on each group's first tile) needs the
+    **angle pad**: `15 15t 210 (15t 15t 210)*5`.
+
+  Shapes you saved in the old **Built-in** or **Circles** category keep that category as one of
+  your own.
 - **Variants** — each shape offers key-count variants (e.g. 2-key, 3-key). Per variant:
   - **Editable angles** — each tile's charter is a field; editing one rebalances the others so
     the run still sums to the base angle. `t` marks twirled tiles.

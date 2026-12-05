@@ -25,7 +25,7 @@ namespace Sapphire
         {
             float pw = K.Built ? ((RectTransform)K.PanelGo.transform).rect.width : PanelW;
             if (_stacked) return Mathf.Max(160f, pw - Pad * 2f);
-            return Mathf.Clamp(pw * 0.28f, 120f, 240f);
+            return Mathf.Clamp(pw * 0.34f, 120f, 280f);
         }
 
         private const float StackBelowW = 480f;
@@ -35,7 +35,8 @@ namespace Sapphire
         private static Vector2 _lastSize;
 
         private static Vector2 _size = new Vector2(PanelW, 520f);
-        private static RectTransform _viewport, _content, _railHost;
+        private static RectTransform _viewport, _content, _railHost, _railList;
+        private static float _railScroll;   // two columns: the list scrolls on its own, clipped to the panel
         // per (shapeId ":" keyCount) session overrides; absent = the variant's stored values.
         private static readonly Dictionary<string, double[]> _relOverride = new Dictionary<string, double[]>();
         private static readonly Dictionary<string, int> _nOverride = new Dictionary<string, int>();
@@ -78,7 +79,7 @@ namespace Sapphire
         {
             HideConfirm();
             K.Dispose();
-            _viewport = null; _content = null; _railHost = null;
+            _viewport = null; _content = null; _railHost = null; _railList = null; _railScroll = 0f;
             _fName = _fCat = _fExpr = null; _formHint = null; _insertHint = null;
             _relOverride.Clear(); _nOverride.Clear(); _rotate.Clear();
             _open = false; _selfChecked = false; _scroll = 0f; _formOpen = false;
@@ -99,6 +100,12 @@ namespace Sapphire
             _railHost = (RectTransform)railGo.transform;
             _railHost.anchorMin = new Vector2(0f, 0f); _railHost.anchorMax = new Vector2(0f, 1f);
             _railHost.pivot = new Vector2(0f, 1f);
+            railGo.AddComponent<RectMask2D>();
+            var listGo = new GameObject("List", typeof(RectTransform));
+            listGo.transform.SetParent(railGo.transform, false);
+            _railList = (RectTransform)listGo.transform;
+            _railList.anchorMin = new Vector2(0f, 1f); _railList.anchorMax = new Vector2(1f, 1f);
+            _railList.pivot = new Vector2(0.5f, 1f);
 
             var vpGo = new GameObject("View", typeof(RectTransform));
             vpGo.transform.SetParent(K.PanelGo.transform, false);
@@ -196,7 +203,7 @@ namespace Sapphire
         private static void BuildRail()
         {
             if (_railHost == null) return;
-            ClearChildren(_railHost);
+            ClearChildren(_railList);
             const float rowH = 24f, gap = 2f;
             float rw = RailWidth();
             float y = 0f;
@@ -225,8 +232,12 @@ namespace Sapphire
                 {
                     ShapeEntry s = sh;
                     var rgo = RailRow(y, rowH, PanelKit.Tint(s.Id == _selId));
-                    var lbl = RailLabel(rgo, s.BuiltIn ? Loc.T(s.Name) : s.Name, 18f, rw - (s.BuiltIn ? 24f : 44f), Theme.Text, 12f);
+                    string name = s.BuiltIn ? Loc.T(s.Name) : s.Name;
+                    float lw = rw - (s.BuiltIn ? 24f : 44f);
+                    var lbl = RailLabel(rgo, name, 18f, lw, Theme.Text, 12f);
                     lbl.raycastTarget = false;
+                    if (lbl.GetPreferredValues(name).x > lw) UI.HoverTip.Attach(rgo.gameObject, name);   // cut with "…"
+
                     UI.ClickHandler.Attach(rgo.gameObject, () => { _selId = s.Id; _formOpen = false; _scroll = 0f; BuildRail(); BuildPreview(); });
                     if (!s.BuiltIn)
                         SmallBtn(rgo, "×", rw - 22f, 18f, () => ShowConfirm(Loc.T("Delete shape") + " \"" + s.Name + "\"?",
@@ -242,11 +253,22 @@ namespace Sapphire
             float h = -y + rowH;
             bool moved = Mathf.Abs(h - _railH) > 0.5f;
             _railH = h;
+            _railList.sizeDelta = new Vector2(0f, _railH);
             if (_stacked)
             {
                 _railHost.sizeDelta = new Vector2(rw, _railH);
                 if (moved) BuildPreview();   // the detail sits under the list
             }
+            ScrollRail(0f);
+        }
+
+        // Stacked, the list rides the detail's scroll; in two columns it scrolls by itself.
+        private static void ScrollRail(float delta)
+        {
+            if (_railList == null) return;
+            float max = _stacked ? 0f : Mathf.Max(0f, _railH - _railHost.rect.height);
+            _railScroll = Mathf.Clamp(_railScroll + delta, 0f, max);
+            _railList.anchoredPosition = new Vector2(0f, _railScroll);
         }
 
         private static string NextCatName()
@@ -493,7 +515,7 @@ namespace Sapphire
         private static RectTransform RailRow(float y, float h, Color bg)
         {
             var go = new GameObject("Row", typeof(RectTransform));
-            go.transform.SetParent(_railHost, false);
+            go.transform.SetParent(_railList, false);
             var r = (RectTransform)go.transform;
             r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(0.5f, 1f);
             r.anchoredPosition = new Vector2(0f, y); r.sizeDelta = new Vector2(0f, h);
@@ -508,13 +530,16 @@ namespace Sapphire
             var r = (RectTransform)go.transform;
             r.anchorMin = new Vector2(0f, 0f); r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 0.5f);
             r.anchoredPosition = new Vector2(x, 0f); r.sizeDelta = new Vector2(w, 0f);
-            return UIBuilder.Tmp(go, text, size, TextAnchor.MiddleLeft, col);
+            var t = UIBuilder.Tmp(go, text, size, TextAnchor.MiddleLeft, col);
+            t.enableWordWrapping = false;
+            t.overflowMode = TextOverflowModes.Ellipsis;
+            return t;
         }
 
         private static void SmallTextBtn(float y, float x, float w, float h, string label, Action onClick)
         {
             var go = new GameObject("Btn", typeof(RectTransform));
-            go.transform.SetParent(_railHost, false);
+            go.transform.SetParent(_railList, false);
             var r = (RectTransform)go.transform;
             r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
             r.anchoredPosition = new Vector2(x, y); r.sizeDelta = new Vector2(w, h);
@@ -664,6 +689,8 @@ namespace Sapphire
             if (_viewport == null || _content == null) return;
             float wheel = MainClass.WheelY;
             if (Mathf.Abs(wheel) < 0.01f) return;
+            if (!_stacked && _railHost != null && RectTransformUtility.RectangleContainsScreenPoint(_railHost, Input.mousePosition, null))
+            { ScrollRail(wheel * 60f); return; }
             if (!RectTransformUtility.RectangleContainsScreenPoint(_viewport, Input.mousePosition, null)) return;
             _scroll = Mathf.Clamp(_scroll + wheel * 60f, 0f, Mathf.Max(0f, _content.sizeDelta.y - _viewport.rect.height));
             _content.anchoredPosition = new Vector2(0f, _scroll);

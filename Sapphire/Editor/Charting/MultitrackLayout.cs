@@ -140,12 +140,28 @@ namespace Sapphire
             return t;
         }
         // The track as drawn: the floors captured from the game at the last swap out (tile units,
-        // scaled here), else the palette's own layout.
+        // scaled here), else the palette's own layout; then placed in the track's frame (Turn/Mirror).
         internal static FakeTile[] Tiles(MultitrackModel m)
         {
-            if (m.Captured == null || m.Captured.Count == 0) return Build(m.Angles, m.Twirls, m.Size);
-            var t = m.Captured.ToArray();
-            for (int i = 0; i < t.Length; i++) { t[i].X *= m.Size; t[i].Y *= m.Size; }
+            FakeTile[] t;
+            if (m.Captured == null || m.Captured.Count == 0) t = Build(m.Angles, m.Twirls, m.Size);
+            else
+            {
+                t = m.Captured.ToArray();
+                for (int i = 0; i < t.Length; i++) { t[i].X *= m.Size; t[i].Y *= m.Size; }
+            }
+            if (m.Turn == 0 && !m.Mirror) return t;
+            for (int i = 0; i < t.Length; i++)
+            {
+                m.ToWorld(ref t[i].X, ref t[i].Y);
+                t[i].Rotation = m.ToWorld(t[i].Rotation);
+                t[i].Tail = m.ToWorld(t[i].Tail);
+                if (!m.Mirror) continue;
+                // A mirror image spins the other way round: same sweeps and beats, spin and shapes reversed.
+                t[i].Ccw = !t[i].Ccw;
+                t[i].TrackAngle = Norm(-t[i].TrackAngle);
+                t[i].IconAngle = -t[i].IconAngle;
+            }
             return t;
         }
 
@@ -623,6 +639,12 @@ namespace Sapphire
 
         public int Id = 1;
         public double Bpm = 120, StartBeat, Size = 1, OriginX, OriginY = 3;
+        /* The track's frame on the level: its own tiles (as built or swapped, tile 0 entered moving
+           right, which the track editor can't change) mirrored across x when Mirror, then turned Turn
+           degrees anticlockwise. Flipping or rotating the host's tiles changes only this and the origin,
+           so Angles, Twirls, Captured and EventsJson keep their timing and still swap as they are. */
+        public double Turn;
+        public bool Mirror;
         public double HostBpm;   // host tempo the events were written for; a change makes them stale
         public List<double> Angles = new List<double>();
         public HashSet<int> Twirls = new HashSet<int>();
@@ -683,15 +705,49 @@ namespace Sapphire
 
         /* A tile key, as the editor treats it: the key pointing back along the cursor tile's entry
            deletes that tile (the red ⊗ button), any other key inserts after it. */
+        // deg is a direction on the level (the editor's buttons and keys), Angles are in the track's frame.
         internal int Press(int cursor, double deg)
         {
             cursor = Clamp(cursor);
+            deg = ToFrame(deg);
             if (IsBack(MultitrackLayout.Build(Angles, Twirls, Size), cursor, deg))
             {
                 int d = Delete(cursor);
                 return d < 0 ? cursor : d;
             }
             return Insert(cursor, deg);
+        }
+
+        internal double ToWorld(double deg) =>
+            deg == MultitrackLayout.MidspinAngle ? deg : MultitrackLayout.Norm((Mirror ? -deg : deg) + Turn);
+
+        internal double ToFrame(double deg) =>
+            deg == MultitrackLayout.MidspinAngle ? deg : MultitrackLayout.Norm(Mirror ? Turn - deg : deg - Turn);
+
+        internal void ToWorld(ref double x, ref double y)
+        {
+            if (Mirror) y = -y;
+            double c, s; CosSin(Turn, out c, out s);
+            double nx = c * x - s * y;
+            y = s * x + c * y; x = nx;
+        }
+
+        // The host's tiles were flipped or rotated: mirror across x first when asked (a horizontal
+        // flip is that plus a half turn), then turn `turn` degrees anticlockwise about the host tile.
+        internal void Reorient(bool mirror, double turn)
+        {
+            if (mirror) { OriginY = -OriginY; Turn = -Turn; Mirror = !Mirror; }
+            double c, s; CosSin(turn, out c, out s);
+            double x = OriginX, y = OriginY;
+            OriginX = c * x - s * y; OriginY = s * x + c * y;
+            Turn = MultitrackLayout.Norm(Turn + turn);
+        }
+
+        // Rounded so quarter turns stay exact (cos 90° is 6e-17, not 0).
+        private static void CosSin(double deg, out double c, out double s)
+        {
+            double r = deg * Math.PI / 180;
+            c = Math.Round(Math.Cos(r), 12); s = Math.Round(Math.Sin(r), 12);
         }
 
         // Vanilla UpdateDirectionButton's rule: never on tile 0, a midspin, or a 360 tile.
@@ -730,6 +786,8 @@ namespace Sapphire
             sb.Append(" ox=").Append(OriginX.ToString("R", Inv));
             sb.Append(" oy=").Append(OriginY.ToString("R", Inv));
             if (Camera) sb.Append(" cam=1");
+            if (Turn != 0) sb.Append(" rot=").Append(Turn.ToString("R", Inv));
+            if (Mirror) sb.Append(" mir=1");
             var a = new List<string>();
             foreach (var v in Angles) a.Add(v.ToString("R", Inv));
             sb.Append(" a=").Append(string.Join(",", a.ToArray()));
@@ -808,6 +866,8 @@ namespace Sapphire
                     case "ox": m.OriginX = Num(v, 0); break;
                     case "oy": m.OriginY = Num(v, 3); break;
                     case "cam": m.Camera = v == "1"; break;
+                    case "rot": m.Turn = MultitrackLayout.Norm(Num(v, 0)); break;
+                    case "mir": m.Mirror = v == "1"; break;
                     case "a": foreach (var s in v.Split(',')) if (s.Length > 0) m.Angles.Add(Num(s, 0)); break;
                     case "tw": foreach (var s in v.Split(',')) { int i; if (int.TryParse(s, NumberStyles.Integer, Inv, out i)) m.Twirls.Add(i); } break;
                     case "tc": m.TrackColor = v; break;

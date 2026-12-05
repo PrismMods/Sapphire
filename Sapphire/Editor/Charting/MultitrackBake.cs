@@ -195,6 +195,19 @@ namespace Sapphire
             if (On(e, key) && e[key] is Vector2 v) e[key] = v * by;
         }
 
+        // A position from the track's own events, placed in the track's frame on the level (Turn/Mirror).
+        private static void WorldVec(LevelEvent e, string key, MultitrackModel m, float by)
+        {
+            if (On(e, key) && e[key] is Vector2 v) e[key] = W(m, v) * by;
+        }
+
+        private static Vector2 W(MultitrackModel m, Vector2 v)
+        {
+            double x = v.x, y = v.y;
+            m.ToWorld(ref x, ref y);
+            return new Vector2((float)x, (float)y);
+        }
+
         // Tags of decorations made in the swap get the track's prefix, so they never meet the level's.
         private static string Retag(MultitrackModel m, string tags)
         {
@@ -224,20 +237,20 @@ namespace Sapphire
                     // A multitrack tile (or its floor 0, for Global) is a fixed spot relative to the host.
                     var anchor = Off(m, t[rel == CamMovementType.Tile ? K(t, e.floor) : 0]);
                     c["relativeTo"] = CamMovementType.Tile;
-                    c["position"] = anchor + p * size;
+                    c["position"] = anchor + W(m, p) * size;
                     if (c.disabled != null) c.disabled["position"] = false;
                 }
                 else
                 {
                     if (rel == CamMovementType.Player) r.PlayerCamera++;
-                    ScaleVec(c, "position", size);
+                    WorldVec(c, "position", m, size);
                 }
                 if (On(e, "zoom")) c["zoom"] = F(e, "zoom", 100f) * size;
             }
             else if (e.eventType == LevelEventType.MoveDecorations)
             {
                 c["tag"] = Retag(m, S(e, "tag"));
-                ScaleVec(c, "positionOffset", size * MultitrackWriter.OffUnit);
+                WorldVec(c, "positionOffset", m, size * MultitrackWriter.OffUnit);
                 ScaleVec(c, "scale", size);
             }
             return c;
@@ -265,6 +278,7 @@ namespace Sapphire
                 var ease = e["ease"] is Ease ez ? ez : Ease.Linear;
                 double at = HostAt(t, m, e.floor, F(e, "angleOffset")), beats = HostBeats(t, m, e.floor, F(e, "duration"));
                 Func<double, double> curve = f => DG.Tweening.Core.Easing.EaseManager.Evaluate(ease, null, (float)f, 1f, 1.70158f, 0f);
+                po = W(m, po);
                 foreach (int j in Range(e, t))
                     list.Add(new TileMove { Tile = j, Offset = at, Beats = beats, X = po.x * m.Size, Y = po.y * m.Size,
                                             Ease = (int)ease, Linear = ease == Ease.Linear, Curve = curve });
@@ -278,8 +292,8 @@ namespace Sapphire
             foreach (int j in Range(e, t)) tags.Add(m.Tag + "f" + j);
             float size = (float)m.Size;
             var kv = new List<object>();
-            if (On(e, "positionOffset") && e["positionOffset"] is Vector2 po) { kv.Add("positionOffset"); kv.Add(po * size * MultitrackWriter.OffUnit); }
-            if (On(e, "rotationOffset")) { kv.Add("rotationOffset"); kv.Add(F(e, "rotationOffset")); }
+            if (On(e, "positionOffset") && e["positionOffset"] is Vector2 po) { kv.Add("positionOffset"); kv.Add(W(m, po) * size * MultitrackWriter.OffUnit); }
+            if (On(e, "rotationOffset")) { kv.Add("rotationOffset"); kv.Add(m.Mirror ? -F(e, "rotationOffset") : F(e, "rotationOffset")); }
             if (On(e, "scale") && e["scale"] is Vector2 sc) { kv.Add("scale"); kv.Add(sc * size); }
             if (On(e, "opacity")) { kv.Add("opacity"); kv.Add(F(e, "opacity", 100f)); }
             var ease = e["ease"] is Ease ez ? ez : Ease.Linear;
@@ -310,7 +324,7 @@ namespace Sapphire
                 var anchor = Off(m, t[rel == DecPlacementType.Tile ? K(t, floor) : 0]);
                 d["relativeTo"] = MultitrackWriter.Place(m);
                 if (m.Camera) d["lockScale"] = true;
-                if (d["position"] is Vector2 p) d["position"] = (anchor + p * size) * MultitrackWriter.PosUnit;
+                if (d["position"] is Vector2 p) d["position"] = (anchor + W(m, p) * size) * MultitrackWriter.PosUnit;
                 if (d["scale"] is Vector2 s) d["scale"] = s * size;
             }
             return d;

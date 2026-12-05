@@ -404,6 +404,34 @@ static class T {
       Check(rk == 1 && Near(ro, -360) && Near(rd, 2), "berore the level's first tile it stays put, got " + rk + " " + ro);
       Check(MultitrackLayout.FloorAt(secs, 1.4999999999, out ro) == 3, "a hair short of a tile's entry counts as that tile");
     }
+    {
+      // The host's tiles flipped or rotated: the track turns about the host, its timing kept.
+      var frm = new MultitrackModel { OriginX = 2, OriginY = 3 };
+      frm.Angles.AddRange(new double[] { 0, 90 });
+      var unturned = MultitrackLayout.Tiles(frm);
+      frm.Reorient(true, 180);   // horizontal flip
+      var frt = MultitrackLayout.Tiles(frm);
+      Check(Near(frm.OriginX, -2) && Near(frm.OriginY, 3), "H flip mirrors the origin, got " + frm.OriginX + "," + frm.OriginY);
+      Check(Near(frt[1].X, -1) && Near(frt[1].Y, 0) && Near(frt[2].X, -1) && Near(frt[2].Y, 1), "H flip mirrors the tiles, got " + frt[2].X + "," + frt[2].Y);
+      Check(NearDeg(frt[0].Rotation, 180) && NearDeg(frt[1].Tail, 0), "H flip: tile 0 entered moving left, got " + frt[0].Rotation);
+      bool kept = true;
+      for (int i = 0; i < frt.Length; i++) kept &= Near(frt[i].Beat, unturned[i].Beat) && Near(frt[i].Sweep, unturned[i].Sweep) && frt[i].Ccw != unturned[i].Ccw;
+      Check(kept, "a mirror keeps beats and sweeps and spins the other way");
+      Check(NearDeg(frt[1].TrackAngle, -unturned[1].TrackAngle), "a mirrored shape is the other hand");
+      for (double d = 0; d < 360; d += 45) Check(NearDeg(frm.ToWorld(frm.ToFrame(d)), d), "frame round trip " + d);
+      Check(NearDeg(frm.ToFrame(180), 0), "on an H-flipped track, left on the level is right in its frame");
+      var rtrip = MultitrackModel.Parse(frm.Serialize());
+      Check(rtrip.Mirror && NearDeg(rtrip.Turn, 180), "frame round trip in the comment");
+      frm.Reorient(true, 180);
+      Check(!frm.Mirror && NearDeg(frm.Turn, 0) && Near(frm.OriginX, 2), "two H flips put it rtrip");
+      frm.Reorient(false, -90);  // clockwise
+      var cwt = MultitrackLayout.Tiles(frm);
+      Check(Near(frm.OriginX, 3) && Near(frm.OriginY, -2), "CW turns the origin, got " + frm.OriginX + "," + frm.OriginY);
+      Check(Near(cwt[1].X, 0) && Near(cwt[1].Y, -1) && NearDeg(cwt[0].Rotation, 270) && cwt[1].Ccw == unturned[1].Ccw, "CW turns the tiles, spin kept");
+      frm.Reorient(true, 0);     // vertical flip after it
+      var vft = MultitrackLayout.Tiles(frm);
+      Check(Near(vft[1].X, 0) && Near(vft[1].Y, 1) && Near(vft[2].X, 1) && Near(vft[2].Y, 1), "V after CW, got " + vft[2].X + "," + vft[2].Y);
+    }
     Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
     Environment.Exit(fails == 0 ? 0 : 1);
   }

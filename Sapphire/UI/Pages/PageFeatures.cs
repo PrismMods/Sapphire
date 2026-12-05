@@ -43,6 +43,8 @@ namespace Sapphire.UI.Pages
                 v => { s.EditorPadAngleInput = v; notify?.Invoke(); });
             UIBuilder.ToggleCard(grid, Loc.T("Fixed-size angle input"), s.EditorPadAngleFixedSize,
                 v => { s.EditorPadAngleFixedSize = v; notify?.Invoke(); });
+            UIBuilder.ToggleCard(grid, Loc.T("Flip moves tile-position events too"), s.FlipMovesPositionEvents,
+                v => { s.FlipMovesPositionEvents = v; notify?.Invoke(); });
             UIBuilder.ToggleCard(grid, Loc.T("Experimental tools"), s.FeatExperimental,
                 v => { s.FeatExperimental = v; notify?.Invoke(); });
 

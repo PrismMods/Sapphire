@@ -6,7 +6,7 @@ using ADOFAI;
 
 namespace Sapphire
 {
-    /* The pseudo tool's Flip direction (grace) and Keep direction (stack) modes (math in ChordMath),
+    /* The pseudo tool's Flip direction (grace), Keep direction (stack) and Along path modes (math in ChordMath),
        sized by its Keys and tap angle, on the side its Up/Down switch picks. The game's own insert
        adds the floors, so events and decorations shift the way they do for hand-placed tiles; then
        the whole angle list is written back from the computed copy. */
@@ -58,6 +58,98 @@ namespace Sapphire
                 if (mirror) TwirlAround(ed, i, i + plan.Count - before + 1, twirls);
                 return null;
             });
+
+        /* Pseudo along a path (math in ChordMath.AlongPath): each tile becomes a pair that still turns
+           like it, so a curve stays a curve. Up = the pseudo on the inside of the turn, down = the
+           outside. The level's last tile works too: it carries on the turn
+           before it and gets its pseudo after it. `speed` adds SetSpeeds so each pair lasts as long
+           as the tile it replaced, and puts the speed back on the tile after each run. */
+        internal static void Along(scnEditor ed, List<int> seqs, bool up, double g, bool speed)
+        {
+            if (ed == null || seqs == null) return;
+            bool outside = !up;
+            var m = new Dictionary<int, double>();   // tile → pair length / old sweep
+            if (speed)
+                foreach (int i in seqs)
+                {
+                    double[] p = ChordMath.PairAt(ed.levelData.angleData, i, g, outside);
+                    double S = i >= 1 && i < ed.floors.Count ? ChordMath.Sweep(ed.levelData.angleData, i, ed.floors[i].isCCW) : double.NaN;
+                    if (p != null && !double.IsNaN(S)) m[i] = (p[0] + p[1]) / S;   // the last tile has no beat to keep
+                }
+            Each(ed, seqs, (i, twirls) =>
+            {
+                var plan = new List<float>(ed.levelData.angleData);
+                bool onTile = ChordMath.TwirlsTile(plan, i, ed.floors[i].isCCW, outside);
+                if (ChordMath.AlongPath(plan, i, ed.floors[i].isCCW, g, outside) == null) return AlongWhy(plan, i, g, outside) ?? Why(ed, i);
+                if (!Commit(ed, i, plan)) return Loc.T("the game refused the insert");
+                if (onTile) TwirlAround(ed, i, i + 1, twirls); else TwirlAround(ed, i + 1, i + 2, twirls);
+                if (m.TryGetValue(i, out double mi))
+                {
+                    Speed(ed, i, mi / (m.TryGetValue(i - 1, out double mp) ? mp : 1.0), mi);
+                    if (!m.ContainsKey(i + 1) && i + 2 < ed.floors.Count) Speed(ed, i + 2, 1.0 / mi, 1.0);
+                }
+                return null;
+            });
+        }
+
+        // Why tile i's pair doesn't fit (null: it has no turn at all, so Why says why).
+        private static string AlongWhy(List<float> a, int i, double g, bool outside)
+        {
+            double t = Math.Abs(ChordMath.Turn(a, i));
+            if (double.IsNaN(t)) return null;
+            if (outside && g <= t + 1e-3)
+                return string.Format(Loc.T("outside needs a pseudo angle over the tile's turn ({0}°)"), Deg(t));
+            return Loc.T("the pseudo angle doesn't fit the tile's bend");
+        }
+
+        // The batch dialog's preview: the pair, when every selected tile turns alike, and the skips.
+        internal static string AlongPreview(scnEditor ed, List<int> seqs, double g, bool up)
+        {
+            var a = ed.levelData.angleData;
+            double[] first = null;
+            bool same = true;
+            int bad = 0;
+            var why = new List<string>();
+            foreach (int i in seqs)
+            {
+                double[] p = ChordMath.PairAt(a, i, g, !up);
+                if (p == null)
+                {
+                    bad++;
+                    string w = AlongWhy(a, i, g, !up) ?? Why(ed, i);
+                    if (!why.Contains(w)) why.Add(w);
+                }
+                else if (first == null) first = p;
+                else if (Math.Abs(p[0] - first[0]) > 1e-3 || Math.Abs(p[1] - first[1]) > 1e-3) same = false;
+            }
+            string s = first == null ? Loc.T("No selected tile can take this pair")
+                : !same ? Loc.T("Pairs vary: the tiles bend differently")
+                : string.Format(Loc.T("Each tile → {0}° + {1}° ({2} beat)"), Deg(first[0]), Deg(first[1]), Deg((first[0] + first[1]) / 180.0));
+            return bad == 0 ? s : s + "\n" + string.Format(Loc.T("{0} tile(s) will be skipped: {1}"), bad, string.Join("; ", why));
+        }
+
+        /* Scales the speed from `floor` on, one SetSpeed per tile: a Multiplier there takes `rel` on
+           top, a BPM one `abs` (it resets the speed, so only this tile's own factor counts), and a
+           tile without one gets a Multiplier of `rel`. */
+        private static void Speed(scnEditor ed, int floor, double rel, double abs)
+        {
+            var ev = ed.events.Find(e => e != null && e.floor == floor && e.eventType == LevelEventType.SetSpeed);
+            bool bpm = false;
+            if (ev != null) try { bpm = (SpeedType)ev["speedType"] == SpeedType.Bpm; } catch { }
+            double f = bpm ? abs : rel;
+            if (Math.Abs(f - 1.0) < 1e-6) return;
+            string key = bpm ? "beatsPerMinute" : "bpmMultiplier";
+            double cur = 1.0;
+            if (ev == null)
+            {
+                ev = new LevelEvent(floor, LevelEventType.SetSpeed);
+                ev["speedType"] = SpeedType.Multiplier;
+                ed.events.Add(ev);
+            }
+            else try { cur = Convert.ToDouble(ev[key]); } catch { }
+            if (!EditorQuickChart.SetNum(ev, key, cur * f)) SapphireLog.Log("Along: SetSpeed has no " + key);
+            EditorQuickChart.Enable(ev, key);
+        }
 
         /* Why tile i can't be split (the math leaves the list untouched when it refuses). Tile 0 is
            the start tile: never pressed, and the game gives it a fixed entry plus the countdown
@@ -151,8 +243,9 @@ namespace Sapphire
             ed.SelectFloor(ed.floors[x], false);
             for (int k = 1; k <= added; k++)
             {
-                if (plan[x + k] == ChordMath.Midspin) EditorToolbar.AppendMidspin(ed);
-                else if (!EditorToolbar.AppendAbs(ed, plan[x + k])) { SapphireLog.Log("Chord: insert " + k + "/" + added + " refused"); return false; }
+                int at = Math.Min(x + k, plan.Count - 1);   // past the last tile the new angle is its own exit
+                if (plan[at] == ChordMath.Midspin) EditorToolbar.AppendMidspin(ed);
+                else if (!EditorToolbar.AppendAbs(ed, plan[at])) { SapphireLog.Log("Chord: insert " + k + "/" + added + " refused"); return false; }
             }
             angles = ed.levelData.angleData;
             if (angles.Count != plan.Count) { SapphireLog.Log("Chord: " + angles.Count + " angles after insert, planned " + plan.Count); return false; }
