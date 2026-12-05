@@ -55,6 +55,7 @@ namespace Sapphire
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             bool inEditor = ed != null && !ed.playMode && s != null && MainClass.EditorSuiteOn;
+            if (inEditor) TickKeys(ed);
             if (!_open || !inEditor)
             {
                 K.Show(false);
@@ -64,14 +65,12 @@ namespace Sapphire
                 if (!_open && !EditorDecoInspector.IsOpen) DecoPreview.ReleaseAll();
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.Escape))
+            if (Input.GetKeyDown(KeyCode.Escape) && !EditorTileMenu.OwnsEsc)
             {
                 // Esc cancels a drag or a folder rename (the field restores its name) before closing
                 if (_dragging) { EndDrag(); return; }
                 if (_renaming == 0 && _renameEnd != Time.frameCount && !FieldNav.Typing && K.DockSide == 0) { Close(); return; }
             }
-            TickDrag(ed);
-
             bool dirty = _sig == 0 || !K.Built;
             if (--_scanCd <= 0) { _scanCd = 12; dirty = true; }
             if (dirty)
@@ -82,6 +81,9 @@ namespace Sapphire
                 if (sig != _sig) { _sig = sig; rebuild = true; }
                 if (rebuild) BuildContent(ed);
             }
+            // After any rebuild, so the folder lit under a drag is the one on screen.
+            TickDrag(ed);
+            if (Input.GetMouseButtonDown(1) && !_dragging) OpenContext(ed);
 
             K.Show(true);
             ClampIntoView();
@@ -113,7 +115,9 @@ namespace Sapphire
                 h = h * 31 + (decos != null ? decos.Count : 0);
                 h = h * 31 + DecoFolders.Text(ed).GetHashCode();
                 foreach (var t in _decoExpanded) h = h * 31 + t.GetHashCode();
-                if (decos != null) for (int i = 0; i < decos.Count; i++) h = h * 31 + DecoDataStr(decos[i], "tag").GetHashCode();
+                if (decos != null)
+                    for (int i = 0; i < decos.Count; i++)
+                        h = h * 31 + DecoDataStr(decos[i], "tag").GetHashCode() + (decos[i].locked ? 7 : 0) + (decos[i].visible ? 0 : 13);
                 // the game's selection is the browser's, so a scene click shows here too
                 var sel = ed.selectedDecorations;
                 if (sel != null)
@@ -764,6 +768,8 @@ namespace Sapphire
                 if (_sel.Contains(e)) rbg.color = Accent(0.4f);
                 DecoDragSource.Attach(rbg.gameObject, vi);
                 DecoDropTarget.Attach(rbg.gameObject, level, rbg);
+                Badges(rbg.rectTransform, e, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), 16f);
+                UI.HoverTip.Attach(rbg.gameObject, KeyHelp);
                 y -= RowH + Gap;
             }
             return y;
@@ -889,7 +895,13 @@ namespace Sapphire
             var box = Box(go.transform, new Vector2(0.5f, 1f), new Vector2(0f, -4f - icon / 2f), icon);
             if (it.Stack) StackIcon(box, it.Members);
             else if (it.Folder) FolderIcon(box, it.Face, it.Glyph);
-            else DecoPreview.Thumb(box, it.Face, Vector2.zero, icon);
+            else
+            {
+                DecoPreview.Thumb(box, it.Face, Vector2.zero, icon);
+                if (!it.Face.visible) box.gameObject.AddComponent<CanvasGroup>().alpha = 0.4f;   // hidden: faded, as Finder fades hidden files
+                Badges(box, it.Face, new Vector2(1f, 1f), new Vector2(2f, 2f), 18f);
+                UI.HoverTip.Attach(go, KeyHelp);
+            }
 
             float lblTop = 4f + icon + 3f;
             if (it.UserId != 0 && _renaming == it.UserId) { RenameField(ed, it.UserId, it.Name, r, 1f, -lblTop, cw - 2f); return; }
@@ -1223,6 +1235,118 @@ namespace Sapphire
         }
 
         // ── drag & drop into folders ──
+        // ── lock / hide: the game's own per-decoration flags, saved with the level ──
+
+        private static string KeyHelp() => Loc.T("L: lock / unlock · H: hide / show · right-click: menu");
+
+        private static List<LevelEvent> Targets(scnEditor ed)
+        {
+            var l = new List<LevelEvent>();
+            try { foreach (var e in ed.selectedDecorations) if (e != null) l.Add(e); } catch { }
+            return l;
+        }
+
+        // Any unlocked: lock them all, else unlock, as the game's own lock key does. No undo, like
+        // the game's lock and eye buttons.
+        private static void ToggleLock(scnEditor ed)
+        {
+            var l = Targets(ed);
+            if (l.Count == 0) return;
+            bool to = l.Exists(e => !e.locked);
+            foreach (var e in l) ed.LockEvent(e, to);
+            _sig = 0;
+        }
+
+        // Any shown: hide them all, else show.
+        private static void ToggleHide(scnEditor ed)
+        {
+            var l = Targets(ed);
+            if (l.Count == 0) return;
+            bool show = !l.Exists(e => e.visible);
+            // UpdateEventVisibility reads the scene object without a null check: one missing must not stop the rest.
+            foreach (var e in l) { try { ed.ShowEvent(e, show); } catch { } }
+            _sig = 0;
+        }
+
+        /* L / H act on the selected decorations, the browser open or not. Never while typing, with
+           a modifier (Shift+L and Alt+H are Sapphire's), or with a tile selected (H is a tile key). */
+        private static void TickKeys(scnEditor ed)
+        {
+            bool lk = Input.GetKeyDown(KeyCode.L), hk = Input.GetKeyDown(KeyCode.H);
+            if (!lk && !hk) return;
+            if (FieldNav.Typing || UI.ConfirmBox.OwnsKeys) return;
+            if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || Input.GetKey(KeyCode.LeftControl)
+                || Input.GetKey(KeyCode.RightControl) || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)
+                || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)) return;
+            try { if (ed.userIsEditingAnInputField || ed.selectedFloors.Count > 0 || ed.selectedDecorations.Count == 0) return; }
+            catch { return; }
+            if (lk) ToggleLock(ed); else ToggleHide(ed);
+        }
+
+        // Right-click on a decoration, group or folder: it becomes the selection (unless already
+        // in it), then a menu for the selection.
+        private static void OpenContext(scnEditor ed)
+        {
+            var es = EventSystem.current;
+            if (es == null || K.PanelGo == null) return;
+            _hits.Clear();
+            es.RaycastAll(new PointerEventData(es) { position = Input.mousePosition }, _hits);
+            if (_hits.Count == 0 || _hits[0].gameObject == null || !_hits[0].gameObject.transform.IsChildOf(K.PanelGo.transform)) return;
+            var src = _hits[0].gameObject.GetComponentInParent<DecoDragSource>();
+            if (src == null) return;
+            SelectRow(ed, src.Row);
+            var l = Targets(ed);
+            if (l.Count == 0) return;
+            bool lockTo = l.Exists(e => !e.locked), hideTo = l.Exists(e => e.visible);
+            EditorTileMenu.Open(Input.mousePosition, new List<KeyValuePair<string, Action>>
+            {
+                new KeyValuePair<string, Action>(Loc.T(lockTo ? "Lock" : "Unlock"), () => ToggleLock(ed)),
+                new KeyValuePair<string, Action>(Loc.T(hideTo ? "Hide" : "Show"), () => ToggleHide(ed)),
+            }, new[] { "L", "H" });
+        }
+
+        // As in Finder, acting on something unselected (a drag, a right-click) selects just it first.
+        private static void SelectRow(scnEditor ed, int vi)
+        {
+            if (vi < 0 || vi >= _vis.Count) return;
+            var row = _vis[vi];
+            int folder = row.Key is int ? (int)row.Key : 0;
+            bool all = row.Members.Length > 0;
+            foreach (var e in row.Members) if (!_sel.Contains(e)) { all = false; break; }
+            if (folder != 0 ? _selFolder != folder : !all)
+            {
+                _sel.Clear();
+                foreach (var e in row.Members) _sel.Add(e);
+                _anchor = row.Key; _selFolder = folder;
+                ApplySelection(ed, false);
+            }
+        }
+
+        // Lock and hidden-eye badges, right to left from pos at the parent's anchor corner.
+        private static void Badges(RectTransform parent, LevelEvent e, Vector2 anchor, Vector2 pos, float size)
+        {
+            if (e == null) return;
+            float x = pos.x;
+            if (e.locked) { Badge(parent, "lock_closed", anchor, new Vector2(x, pos.y), size); x -= size + 2f; }
+            if (!e.visible) Badge(parent, "tool_vfx", anchor, new Vector2(x, pos.y), size);
+        }
+
+        private static void Badge(RectTransform parent, string icon, Vector2 anchor, Vector2 pos, float size)
+        {
+            var go = new GameObject("Badge", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = anchor;
+            r.pivot = new Vector2(1f, anchor.y);
+            r.anchoredPosition = new Vector2(pos.x, anchor.y >= 1f ? pos.y : 0f);
+            r.sizeDelta = new Vector2(size, size);
+            var bg = go.AddComponent<RoundedRectGraphic>();
+            bg.Radius = size / 2f;
+            bg.color = new Color(0f, 0f, 0f, 0.6f);
+            bg.raycastTarget = false;
+            PanelKit.Icon(go, icon, Theme.Text, size - 4f);
+        }
+
         // DecoDragSource starts it; from then on the mouse is followed here and the drop happens
         // on release, so a rebuild that destroys the dragged row can't lose it.
         private static bool _dragging;
@@ -1238,16 +1362,7 @@ namespace Sapphire
             if (ed == null || vi < 0 || vi >= _vis.Count) return;
             var row = _vis[vi];
             int folder = row.Key is int ? (int)row.Key : 0;
-            bool all = row.Members.Length > 0;
-            foreach (var e in row.Members) if (!_sel.Contains(e)) { all = false; break; }
-            // as in Finder, dragging something unselected selects just it first
-            if (folder != 0 ? _selFolder != folder : !all)
-            {
-                _sel.Clear();
-                foreach (var e in row.Members) _sel.Add(e);
-                _anchor = row.Key; _selFolder = folder;
-                ApplySelection(ed, false);
-            }
+            SelectRow(ed, vi);
             _dragFolder = folder;
             _dragDecos.Clear();
             if (folder == 0) _dragDecos.AddRange(_sel);
@@ -1281,7 +1396,8 @@ namespace Sapphire
         {
             if (!_dragging) return;
             var over = DropUnderMouse();
-            if (over != _over) { Light(_over, false); _over = over; Light(over, true); }
+            if (over != _over) { Light(_over, false); _over = over; }
+            Light(_over, true);
             if (_ghost != null && K.CanvasGo != null)
             {
                 Vector2 lp;
@@ -1306,10 +1422,16 @@ namespace Sapphire
             return _hits.Count > 0 && _hits[0].gameObject != null ? _hits[0].gameObject.GetComponentInParent<DecoDropTarget>() : null;
         }
 
+        // The target under a drag: tinted and ringed, so a folder tile reads as lit past its icon.
         private static void Light(DecoDropTarget t, bool on)
         {
             if (t == null || t.G == null) return;
             t.G.color = on ? Accent(0.55f) : t.Rest;
+            var rr = t.G as RoundedRectGraphic;
+            if (rr == null) return;
+            float bw = on ? 2f : t.RestBorder;
+            if (rr.BorderWidth != bw) rr.BorderWidth = bw;
+            if (on && rr.BorderColor != Theme.Accent) rr.BorderColor = Theme.Accent;
         }
 
         private static void EndDrag()
@@ -1400,11 +1522,14 @@ namespace Sapphire
         public int Folder;
         public Graphic G;
         public Color Rest;
+        public float RestBorder;
 
         internal static void Attach(GameObject go, int folder, Graphic g)
         {
             var t = go.GetComponent<DecoDropTarget>() ?? go.AddComponent<DecoDropTarget>();
             t.Folder = folder; t.G = g; t.Rest = g != null ? g.color : Color.clear;
+            var rr = g as RoundedRectGraphic;
+            t.RestBorder = rr != null ? rr.BorderWidth : 0f;
         }
     }
 }

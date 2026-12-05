@@ -663,6 +663,16 @@ right sidebar works the same way; it just starts with no tabs on it.
     so it stays in its folder when duplicated or copied, and events that target its other tags are
     unaffected. The token is hidden from the browser's tag groups, the inspector's title and tag
     suggestions; deleting it from the tag field takes the decoration out of its folder.
+  - **Lock and hide** — right-click a decoration (either view) for `Lock` / `Unlock` (L) and
+    `Hide` / `Show` (H); the menu acts on the selection, picking the clicked decoration first if it
+    is not selected. L and H work the same while decorations are selected and no tile is, with no
+    modifier held and no text field in use; hovering a decoration names the keys. If any selected
+    decoration is unlocked (or visible), the key locks (or hides) them all, otherwise it undoes
+    that. Locked decorations wear a padlock badge and hidden ones an eye badge (the VFX preview's
+    eye); hidden thumbnails are faded in the icon view. These are the game's own lock and
+    visibility flags, so they save with the level and, like the game's, are not undoable.
+  - **Drop highlight** — while dragging, the folder (or `↑`) under the cursor is tinted and ringed
+    in the accent colour, so it is clear where the drop lands.
 - **Particle and object decorations are fully editable** — gradient colours (mode: single /
   two colours / gradient / two gradients / random, plus colour-stop and alpha-stop editors),
   float-pair and velocity-range fields, and a Play / Stop / Restart particle preview. Object

@@ -18,6 +18,11 @@ namespace Sapphire
         private static GameObject _canvasGo;
         private static RectTransform _canvasRect;
         private static GameObject _menuGo;
+        // The open menu came from Open() (another surface), so the tile menu's own rules leave it be.
+        private static bool _foreign;
+        private static int _escFrame = -10;
+        // Esc that closed a menu must not also close the window under it.
+        internal static bool OwnsEsc => _menuGo != null || _escFrame == Time.frameCount;
 
         internal static void Tick()
         {
@@ -32,21 +37,20 @@ namespace Sapphire
                 want = ed != null && !ed.playMode && s != null && MainClass.EditorSuiteOn && s.EditorTileActions;
             }
             catch { }
+            // Close an open menu on Escape.
+            if (_menuGo != null && Input.GetKeyDown(KeyCode.Escape)) { _escFrame = Time.frameCount; CloseMenu(); return; }
             if (!want)
             {
-                if (_menuGo != null) CloseMenu();
+                if (_menuGo != null && !_foreign) CloseMenu();
                 return;
             }
-
-            // Close an open menu on Escape.
-            if (_menuGo != null && Input.GetKeyDown(KeyCode.Escape)) { CloseMenu(); return; }
 
             /* Right-click is claimed by both placement tools — the event palette stamps its
                event, the inspector pastes its captured set. Only the first ever yielded, so
                quick event placement with the inspector opened a menu over every paste. */
             if (EditorToolbar.EventTool >= 0 || EditorToolbar.InspectorActive)
             {
-                if (_menuGo != null) CloseMenu();
+                if (_menuGo != null && !_foreign) CloseMenu();
                 return;
             }
 
@@ -58,6 +62,9 @@ namespace Sapphire
                 // RectangleContainsScreenPoint matrix transforms, and only a right-click
                 // can act on the answer.
                 if (EditorEvents.TimelineHovered) return;
+                // A Sapphire window over the tiles owns its right-clicks (the decoration browser's
+                // menu); the nearest-tile pick below would find a tile behind it.
+                if (UI.PanelKit.AnyPanelHovered()) return;
 
                 CloseMenu(); // a fresh right-click reopens at the new spot
                 /* Gate on a real tile under the cursor. Can't use IsPointerOverGameObject to
@@ -140,7 +147,16 @@ namespace Sapphire
 
         // ── menu ────────────────────────────────────────────────────────────
 
-        private static void OpenMenu(Vector3 screenPos, bool multi = false, bool picks = false)
+        /* The same menu for any surface: rows of label + action, an optional gray key column
+           (the File menu's look), opened at the cursor. */
+        internal static void Open(Vector3 screenPos, List<KeyValuePair<string, Action>> entries, IList<string> keys = null)
+        {
+            CloseMenu();
+            _foreign = true;
+            Present(screenPos, entries, keys);
+        }
+
+        private static void Present(Vector3 screenPos, List<KeyValuePair<string, Action>> entries, IList<string> keys)
         {
             if (_canvasGo == null) BuildCanvas();
             else if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
@@ -170,6 +186,36 @@ namespace Sapphire
             bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
             bg.raycastTarget = true;
 
+            const float rowH = 30f, padY = 6f;
+            float y = -padY, width = 190f;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                string key = keys != null && i < keys.Count ? keys[i] : null;
+                var t = MakeRow(panelGo.transform, e.Key, key, e.Value, y, rowH, out float keyW);
+                // As wide as the longest label, so its right inset matches the left (row 6 + label 12 a side).
+                width = Mathf.Max(width, Mathf.Ceil(t.GetPreferredValues(e.Key).x + keyW) + 36f);
+                y -= rowH;
+            }
+            panel.sizeDelta = new Vector2(width, -y + padY);
+
+            // Position the panel at the cursor, clamped so it stays on screen.
+            Vector2 local;
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screenPos, null, out local))
+            {
+                var half = _canvasRect.rect.size * 0.5f;
+                float h = -y + padY;
+                local.x = Mathf.Clamp(local.x, -half.x, half.x - width);
+                local.y = Mathf.Clamp(local.y, -half.y + h, half.y);
+                panel.anchoredPosition = local;
+            }
+            // The clamp above trusts the canvas scale of this frame, which a just-built or
+            // re-enabled canvas hasn't settled yet; a long menu then ran off the bottom.
+            panelGo.AddComponent<StayOnScreen>();
+        }
+
+        private static void OpenMenu(Vector3 screenPos, bool multi = false, bool picks = false)
+        {
             /* Two menus. The single-tile one proxies the editor's own verbs; the multi-selection
                one is Sapphire's, and its items are deliberately unwired — each is a distinct
                decision about what "repeat" or "safe delete" should mean across a span of tiles,
@@ -237,30 +283,8 @@ namespace Sapphire
                 entries.Add(Row(Loc.T(label), ed => EditorTrackKit.ToggleHideMidspins(ed, mids)));
             }
 
-            const float rowH = 30f, padY = 6f;
-            float y = -padY, width = 190f;
-            foreach (var e in entries)
-            {
-                var t = MakeRow(panelGo.transform, e.Key, e.Value, y, rowH);
-                // As wide as the longest label, so its right inset matches the left (row 6 + label 12 a side).
-                width = Mathf.Max(width, Mathf.Ceil(t.GetPreferredValues(e.Key).x) + 36f);
-                y -= rowH;
-            }
-            panel.sizeDelta = new Vector2(width, -y + padY);
-
-            // Position the panel at the cursor, clamped so it stays on screen.
-            Vector2 local;
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screenPos, null, out local))
-            {
-                var half = _canvasRect.rect.size * 0.5f;
-                float h = -y + padY;
-                local.x = Mathf.Clamp(local.x, -half.x, half.x - width);
-                local.y = Mathf.Clamp(local.y, -half.y + h, half.y);
-                panel.anchoredPosition = local;
-            }
-            // The clamp above trusts the canvas scale of this frame, which a just-built or
-            // re-enabled canvas hasn't settled yet; a long menu then ran off the bottom.
-            panelGo.AddComponent<StayOnScreen>();
+            _foreign = false;
+            Present(screenPos, entries, null);
         }
 
         // Nudges the menu back inside the screen once the canvas has its real scale.
@@ -303,7 +327,7 @@ namespace Sapphire
             });
         }
 
-        private static TextMeshProUGUI MakeRow(Transform panel, string label, Action onClick, float y, float rowH)
+        private static TextMeshProUGUI MakeRow(Transform panel, string label, string key, Action onClick, float y, float rowH, out float keyW)
         {
             var rowGo = new GameObject("Row", typeof(RectTransform));
             rowGo.transform.SetParent(panel, false);
@@ -327,6 +351,18 @@ namespace Sapphire
             tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
             tr.offsetMin = new Vector2(12f, 0f); tr.offsetMax = new Vector2(-12f, 0f);
             var tmp = UIBuilder.Tmp(txtGo, label, 14f, TextAnchor.MiddleLeft, Theme.Text);
+
+            keyW = 0f;
+            if (!string.IsNullOrEmpty(key))
+            {
+                var kGo = new GameObject("Key", typeof(RectTransform));
+                kGo.transform.SetParent(rowGo.transform, false);
+                var kr = (RectTransform)kGo.transform;
+                kr.anchorMin = Vector2.zero; kr.anchorMax = Vector2.one;
+                kr.offsetMin = new Vector2(12f, 0f); kr.offsetMax = new Vector2(-12f, 0f);
+                var k = UIBuilder.Tmp(kGo, key, 14f, TextAnchor.MiddleRight, new Color(0.56f, 0.56f, 0.6f, 1f));
+                keyW = 24f + k.GetPreferredValues(key).x;
+            }
 
             UI.ClickHandler.Attach(rowGo, () => { CloseMenu(); onClick(); });
             return tmp;
