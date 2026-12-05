@@ -75,7 +75,7 @@ namespace Sapphire
             if (!_active) return;
             _active = false;
             Current = null;
-            _songPending = false; _songCheckAt = -1f;
+            _songPending = false;
             try { if (_song != null) _song.Stop(); } catch { }
             bool play = false;
             try { var ed = scnEditor.instance; play = ed != null && ed.playMode; } catch { }
@@ -181,7 +181,6 @@ namespace Sapphire
             double fileT = t * _pitch + AudioAnalysis.SongShift(ld);
             if (fileT >= clip.length) return;
             _songFile0 = Time.unscaledTime - (float)(fileT / _pitch);   // the real time file time 0 falls on
-            _songCheckAt = Time.unscaledTime + 0.5f;
             if (fileT >= 0.0) { _song.time = (float)fileT; _song.Play(); }
             else _songPending = true;   // the song starts after the preview does: TickSong starts it
         }
@@ -191,7 +190,7 @@ namespace Sapphire
            begins after the preview does starts on the preview's own clock instead, any frame of
            lateness skipped into the file. */
         private static bool _songPending;
-        private static float _songFile0, _songCheckAt = -1f;
+        private static float _songFile0;
 
         private static void TickSong()
         {
@@ -202,13 +201,6 @@ namespace Sapphire
                 _songPending = false;
                 _song.time = Mathf.Min((now - _songFile0) * _pitch, _song.clip.length - 0.01f);
                 _song.Play();
-            }
-            // ponytail: one sync sample per preview in SapphireLog; drop it once the timing is confirmed by ear.
-            if (_songCheckAt >= 0f && now >= _songCheckAt)
-            {
-                _songCheckAt = -1f;
-                SapphireLog.Log("CameraPreview: song at +0.5s time=" + _song.time.ToString("F2")
-                    + " expected=" + ((now - _songFile0) * _pitch).ToString("F2") + " playing=" + _song.isPlaying);
             }
         }
 
