@@ -54,10 +54,12 @@ Other QoL tools:
   angle* on, the 90° rotations are left to Quartz.
 - **Event panel** — a file browser for the tile's events, like the decoration browser. The icon
   view (the default) shows each event type as an icon, and a type with several events as a stack
-  (`Move Camera  ×3`) that a double-click opens into its events; `View: List` switches to the type
-  list, where a type's row opens and closes in place. A click selects (`Shift` / `Cmd`/`Ctrl` for
-  ranges and more), a drag from empty space draws a selection rectangle, and a double-click on an
-  event opens its settings on a page of their own. The path bar on top reads `#12 / Move Camera /
+  (`Move Camera  ×3`) that a click opens into its events; `View: List` switches to the type
+  list, where a click opens and closes a type's row in place. Twirls come last. A click on an event
+  opens its settings on a page of their own; `Shift` / `Cmd`/`Ctrl`-click and a drag from empty
+  space (a selection rectangle) select instead. Opening a group selects none of its events.
+  Hovering an event shows what it changes (each setting it has on, with its value); hovering a
+  group lists its events that way, a few settings each. The path bar on top reads `#12 / Move Camera /
   2`: `←` / `→` step through the places visited and `↑` (or `Esc` on a page) goes up one level.
   `↑` / `↓` step through the tile's events while no text field has the keyboard. A tile with a
   single event opens straight on its settings, and stays there until you go up (`↑` or `Esc`).
@@ -66,7 +68,7 @@ Other QoL tools:
   The selection bar (`N selected · Edit · Copy · Delete`, Delete in red) always shows, its buttons
   faded while nothing is selected; Delete asks first only for more than one event.
   **Folders**: `+ Folder` makes a folder at the level shown, holding the selected events; a
-  double-click opens it, and inside it a row renames it or deletes it (its events stay, one level
+  click opens it, and inside it a row renames it or deletes it (its events stay, one level
   up). A level shows its folders first, then its events. **Drag to reorder**: drop a row or icon
   on another to move it in front of that one, on a folder to move it in, on `↑` to move it out of
   the folder shown, or on empty space to move it to the end. A folder is a run of the tile's

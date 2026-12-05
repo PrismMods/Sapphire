@@ -602,6 +602,9 @@ namespace Sapphire
                 if (!groups.TryGetValue(t, out l)) { l = new List<ADOFAI.LevelEvent>(); groups[t] = l; order.Add(t); }
                 l.Add(e);
             }
+            // twirls last (user call): the rest reads first
+            int twirl = (int)ADOFAI.LevelEventType.Twirl;
+            if (order.Remove(twirl)) order.Add(twirl);
             // Flattened display order backs shift-range selection; group order, then instances.
             _flat.Clear();
             foreach (var t in order) _flat.AddRange(groups[t]);
@@ -670,6 +673,7 @@ namespace Sapphire
             head.color = RowTint(list, tExp && !single, 0.4f, single ? 0.06f : 0.11f);
             head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(list);   // into the tray / onto a tile, or elsewhere in the list
             DropBefore(head.gameObject, list[0], EventTitle(list[0]));
+            WhatItChanges(head.gameObject, list, title);
             var group = list;
             var delGroup = EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () =>
             {
@@ -682,7 +686,7 @@ namespace Sapphire
             y -= RowH + Gap;
             if (!tExp || single) return y;
 
-            // a type's events; double-click one for its settings page
+            // a type's events; a click opens one's settings page
             for (int i = 0; i < list.Count; i++)
             {
                 var evt = list[i];
@@ -698,6 +702,7 @@ namespace Sapphire
                 _cellHits.Add(new KeyValuePair<RectTransform, int>(sub.rectTransform, row));
                 sub.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(one);
                 DropBefore(sub.gameObject, evt, EventTitle(evt) + " " + label);
+                WhatItChanges(sub.gameObject, one, label);
                 sub.color = _sel.Contains(evt) ? SelTint : new Color(1f, 1f, 1f, 0.04f);
                 UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () => DeleteEvent(ed, evt)).gameObject,
                     Loc.T("Delete event"));
@@ -884,7 +889,7 @@ namespace Sapphire
                 {
                     var evt = list[i];
                     EventCell(grid, k++, y, _vtype * 1000L + i, new List<ADOFAI.LevelEvent> { evt },
-                        (i + 1) + "." + TagSuffix(evt), Preview(evt), false, () => Open(evt));
+                        (i + 1) + "." + TagSuffix(evt), false, () => Open(evt));
                 }
             }
             else
@@ -896,18 +901,17 @@ namespace Sapphire
                     int type = t;
                     bool single = list.Count == 1;
                     EventCell(grid, k++, y, -1L - t, list,
-                        single ? EventTitle(list[0]) + TagSuffix(list[0]) : EventTitle(list[0]) + "  ×" + list.Count,
-                        single ? Preview(list[0]) : TagList(list), !single,
+                        single ? EventTitle(list[0]) + TagSuffix(list[0]) : EventTitle(list[0]) + "  ×" + list.Count, !single,
                         single ? (Action)(() => Open(list[0])) : () => Go(type, null));
                 }
             }
             return FileBrowserKit.Below(grid, k, y) - Gap;
         }
 
-        // A click selects, a double-click opens (a stack, or an event's page); drags carry the
+        // A click opens (a stack, or an event's page); drags carry the
         // row (or the selection) to the tray or a tile, as from the list.
         private static void EventCell(FileBrowserKit.Grid grid, int k, float y0, long key, List<ADOFAI.LevelEvent> events,
-            string name, string tip, bool stack, Action open)
+            string name, bool stack, Action open)
         {
             int n = 0;
             foreach (var e in events) if (_sel.Contains(e)) n++;
@@ -921,7 +925,7 @@ namespace Sapphire
             UI.ClickHandler.Attach(c.Go, () => SelectRow(events, key, open));
             c.Go.AddComponent<EventDragSource>().Events = () => DragSet(events);
             DropBefore(c.Go, events[0], name);
-            if (!string.IsNullOrEmpty(tip)) UI.HoverTip.Attach(c.Go, tip);
+            WhatItChanges(c.Go, events, name);
         }
 
         // An event type's picture: its palette icon, on a soft plate unless a card is under it.
@@ -971,26 +975,19 @@ namespace Sapphire
 
         // ── free selection (ctrl toggle · shift range) ───────────────────────
 
-        // A plain click selects just this row; Ctrl/Shift extend. Expanding is the glyph's job.
-        private const float DoubleClickS = 0.35f;
-        private static long _lastClickKey = long.MinValue;
-        private static float _lastClickT;
-
-        // A click selects; a second plain click on the same row opens it. Rows rebuild between
-        // clicks, so Unity's clickCount resets: the pair is tracked by row key.
+        /* A plain click opens (user call): an event's page, a stack, a type's row in the list.
+           Ctrl/Shift and the rectangle select instead. An event opened is the selection; a group
+           opened selects none of its events, so they don't all light up under it. */
         private static void SelectRow(List<ADOFAI.LevelEvent> rowEvents, long key, Action open)
         {
             _cursorKey = key;
-            if (SelectClick(rowEvents)) { _lastClickKey = long.MinValue; return; }
-            bool dbl = key == _lastClickKey && Time.unscaledTime - _lastClickT < DoubleClickS;
-            _lastClickKey = dbl ? long.MinValue : key;
-            _lastClickT = Time.unscaledTime;
+            if (SelectClick(rowEvents)) return;
             _rowAnchorKey = key;
             _sel.Clear();
-            foreach (var e in rowEvents) _sel.Add(e);
+            if (rowEvents.Count == 1) _sel.Add(rowEvents[0]);
             _anchor = rowEvents[rowEvents.Count - 1];
             _gameSel = rowEvents[0];   // hand the game's hotkeys the row's first event
-            if (dbl) open();
+            open();
             _sig = 0;
         }
 
@@ -1278,6 +1275,10 @@ namespace Sapphire
             _sig = 0;
         }
 
+        // Hovering an event (or a group) shows what it changes: its settings, built when shown.
+        private static void WhatItChanges(GameObject go, List<ADOFAI.LevelEvent> evs, string name) =>
+            UI.HoverTip.Attach(go, () => evs.Count == 1 ? EditorEventTray.EventTip(evs[0]) : EditorEventTray.EventsTip(name, evs));
+
         // A row or icon takes a drop: what's dragged moves in front of it.
         private static void DropBefore(GameObject go, ADOFAI.LevelEvent first, string name) =>
             EventDropTarget.Attach(go, string.Format(Loc.T("before {0}"), name), evs => !evs.Contains(first), evs => MoveEvents(evs, first, null));
@@ -1325,12 +1326,8 @@ namespace Sapphire
 
         private static void FolderClick(int id)
         {
-            long key = -1000000L - id;
-            _cursorKey = key;
-            bool dbl = key == _lastClickKey && Time.unscaledTime - _lastClickT < DoubleClickS;
-            _lastClickKey = dbl ? long.MinValue : key;
-            _lastClickT = Time.unscaledTime;
-            if (dbl) GoTo(id, -1, null);
+            _cursorKey = -1000000L - id;
+            GoTo(id, -1, null);
         }
 
         // Drags carry the folder with all it holds; a drop moves into it.

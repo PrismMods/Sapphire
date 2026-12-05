@@ -215,7 +215,7 @@ namespace Sapphire
             ClickHandler.Attach(rowGo, () => { f.Open = !f.Open; _dirty = true; });
             var src = rowGo.AddComponent<EventDragSource>();
             src.FromTray = true; src.Folder = f; src.Events = () => f.Events;
-            HoverTip.Attach(rowGo, () => FolderTip(f));
+            HoverTip.Attach(rowGo, () => EventsTip(LabelOf(f), f.Events, Loc.T("Click to open · drag onto a tile · Shift replaces its events")));
             DelButton(rowGo, () => { _folders.Remove(f); _dirty = true; });
             return bg;
         }
@@ -231,7 +231,7 @@ namespace Sapphire
             ClickHandler.Attach(rowGo, () => { if (!f.Editing.Remove(e)) f.Editing.Add(e); _dirty = true; });
             var src = rowGo.AddComponent<EventDragSource>();
             src.FromTray = true; src.Folder = f; src.Events = () => new List<ADOFAI.LevelEvent> { e };
-            HoverTip.Attach(rowGo, () => EventTip(e));
+            HoverTip.Attach(rowGo, () => EventTip(e, Loc.T("Click to edit · drag onto a tile")));
             DelButton(rowGo, () =>
             {
                 f.Events.Remove(e); f.Editing.Remove(e);
@@ -246,31 +246,35 @@ namespace Sapphire
 
         private static string Muted => ColorUtility.ToHtmlStringRGB(Theme.TextMuted);
 
-        private static string EventTip(ADOFAI.LevelEvent e)
+        // Also the event panel's: one event's settings, line by line. footer: a muted hint under them.
+        internal static string EventTip(ADOFAI.LevelEvent e, string footer = null)
         {
             var sb = new System.Text.StringBuilder("<b>" + EditorEventPanel.EventTitle(e) + EditorEventPanel.TagSuffix(e) + "</b>");
             var d = EventRows.Details(e, Muted);
             for (int i = 0; i < d.Count && i < TipLines; i++) sb.Append('\n').Append(d[i]);
             if (d.Count > TipLines) sb.Append("\n<color=#").Append(Muted).Append(">+").Append(d.Count - TipLines).Append("</color>");
-            return sb.Append("\n<size=85%><color=#").Append(Muted).Append('>')
-                     .Append(Loc.T("Click to edit · drag onto a tile")).Append("</color></size>").ToString();
+            return Footer(sb, footer);
         }
 
-        private static string FolderTip(Folder f)
+        // Several events: each one's first few settings on a line.
+        internal static string EventsTip(string title, IList<ADOFAI.LevelEvent> evs, string footer = null)
         {
-            var sb = new System.Text.StringBuilder("<b>" + LabelOf(f) + "</b>");
-            for (int i = 0; i < f.Events.Count && i < TipEvents; i++)
+            var sb = new System.Text.StringBuilder("<b>" + title + "</b>");
+            for (int i = 0; i < evs.Count && i < TipEvents; i++)
             {
-                var e = f.Events[i];
+                var e = evs[i];
                 var d = EventRows.Details(e, Muted);
                 sb.Append("\n• ").Append(EditorEventPanel.EventTitle(e));
                 for (int k = 0; k < d.Count && k < TipPerEvent; k++) sb.Append(k == 0 ? " — " : " · ").Append(d[k]);
                 if (d.Count > TipPerEvent) sb.Append(" …");
             }
-            if (f.Events.Count > TipEvents) sb.Append("\n<color=#").Append(Muted).Append(">+").Append(f.Events.Count - TipEvents).Append("</color>");
-            return sb.Append("\n<size=85%><color=#").Append(Muted).Append('>')
-                     .Append(Loc.T("Click to open · drag onto a tile · Shift replaces its events")).Append("</color></size>").ToString();
+            if (evs.Count > TipEvents) sb.Append("\n<color=#").Append(Muted).Append(">+").Append(evs.Count - TipEvents).Append("</color>");
+            return Footer(sb, footer);
         }
+
+        private static string Footer(System.Text.StringBuilder sb, string footer) =>
+            footer == null ? sb.ToString()
+            : sb.Append("\n<size=85%><color=#").Append(Muted).Append('>').Append(footer).Append("</color></size>").ToString();
 
         // ── small builders ──────────────────────────────────────────────────────
 
@@ -532,6 +536,7 @@ namespace Sapphire
         public void OnBeginDrag(PointerEventData e)
         {
             if (e.button != PointerEventData.InputButton.Left) return;
+            e.eligibleForClick = false;   // a click opens the row: letting go of a drag on it must not
             EventDrag.Begin(Events != null ? Events() : null, FromTray, Folder);
         }
 
