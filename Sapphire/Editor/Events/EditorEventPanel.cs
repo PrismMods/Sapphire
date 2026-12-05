@@ -227,6 +227,7 @@ namespace Sapphire
                 _mq.End();
             }
             TickMarquee();   // before the redraw: the cells it tests are this frame's
+            if (Input.GetMouseButtonDown(1) && !_mq.Active && !EventDrag.Active) OpenContext(ed);
             if (_sig == 0) _dirty = true;                       // an edit / tab click asked to redraw
             if (--_scanCd <= 0) { _scanCd = 12; _dirty = true; } // ~1/12-frame external-change catch
 
@@ -455,6 +456,7 @@ namespace Sapphire
             {
                 h = h * 31 + (int)e.eventType;
                 h = h * 31 + TargetTag(e).GetHashCode();
+                h = h * 31 + (e.active ? 0 : 1);   // the off badge
                 if (e.eventType == ADOFAI.LevelEventType.EditorComment && EventFolders.IsMarker(e))
                     h = h * 31 + (e["comment"] as string ?? "").GetHashCode();
                 if (_sel.Contains(e)) h += 4099;   // commutative — selection tints the rows
@@ -672,6 +674,7 @@ namespace Sapphire
             _cellHits.Add(new KeyValuePair<RectTransform, int>(head.rectTransform, headRow));
             // Collapsed folders sit brighter than leaf rows so the two tiers separate at a glance.
             head.color = RowTint(list, tExp && !single, 0.4f, single ? 0.06f : 0.11f);
+            RowBadge(head, list);
             head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(list);   // into the tray / onto a tile, or elsewhere in the list
             DropBefore(head.gameObject, list[0], EventTitle(list[0]));
             WhatItChanges(head.gameObject, list, title);
@@ -705,6 +708,7 @@ namespace Sapphire
                 DropBefore(sub.gameObject, evt, EventTitle(evt) + " " + label);
                 WhatItChanges(sub.gameObject, one, label);
                 sub.color = _sel.Contains(evt) ? SelTint : new Color(1f, 1f, 1f, 0.04f);
+                RowBadge(sub, one);
                 UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () => DeleteEvent(ed, evt)).gameObject,
                     Loc.T("Delete event"));
                 y -= RowH + Gap;
@@ -921,6 +925,7 @@ namespace Sapphire
             int type = (int)events[0].eventType;
             if (stack) FileBrowserKit.CardStack(c.Box, events.Count, (card, i, side) => TypeFace(card, type, false));
             else TypeFace(c.Box, type, true);
+            OffBadge(c.Box, events, new Vector2(1f, 1f), new Vector2(2f, 2f), 18f);
             int row = AddRow(key, events, pos.y, grid.CellH);
             _cellHits.Add(new KeyValuePair<RectTransform, int>(c.Box, row));
             UI.ClickHandler.Attach(c.Go, () => SelectRow(events, key, open));
@@ -1403,6 +1408,86 @@ namespace Sapphire
             EventRows.Label(_content, f.Name + "   (" + f.Count + ")", Pad + 30f, y, w - 34f, RowH, Theme.Text);
             FolderDrag(bg.gameObject, f);
             return y - RowH - Gap;
+        }
+
+        /* Right-click on an event, stack or row: it becomes the selection (unless it is in it
+           already, as in the decoration browser), then a menu for what that click would drag. */
+        private static void OpenContext(scnEditor ed)
+        {
+            var es = EventSystem.current;
+            if (es == null || K.PanelGo == null) return;
+            _hits.Clear();
+            es.RaycastAll(new PointerEventData(es) { position = Input.mousePosition }, _hits);
+            if (_hits.Count == 0 || _hits[0].gameObject == null || !_hits[0].gameObject.transform.IsChildOf(K.PanelGo.transform)) return;
+            var src = _hits[0].gameObject.GetComponentInParent<EventDragSource>();
+            var evs = src != null && src.Events != null ? src.Events() : null;
+            if (evs == null || evs.Count == 0) return;
+            if (_detail == null && !evs.TrueForAll(_sel.Contains))
+            {
+                _sel.Clear(); _sel.UnionWith(evs);
+                _anchor = evs[evs.Count - 1]; _gameSel = evs[0]; _sig = 0;
+            }
+            bool off = evs.Exists(e => e.active);   // any on: switch them all off
+            EditorTileMenu.Open(Input.mousePosition, new List<KeyValuePair<string, Action>>
+            {
+                new KeyValuePair<string, Action>(Loc.T(off ? "Disable" : "Enable"), () => SetActive(ed, evs, !off)),
+                new KeyValuePair<string, Action>(Loc.T("Edit settings"), () => Open(evs[0])),
+            });
+        }
+
+        // The game's own switch (scnEditor.EnableEvent: active + floors), as one undo step.
+        private static void SetActive(scnEditor ed, List<ADOFAI.LevelEvent> evs, bool on)
+        {
+            try
+            {
+                using (new SaveStateScope(ed)) foreach (var e in evs) e.active = on;
+                ed.ApplyEventsToFloors();
+            }
+            catch (Exception ex) { SapphireLog.Log("Event panel: enable failed: " + ex.Message); }
+            _sig = 0;
+        }
+
+        /* A switched-off event's badge (a group's when all of it is off), as the decoration
+           browser badges locked and hidden ones: a dark disc with a slashed ring. */
+        private static void OffBadge(RectTransform parent, List<ADOFAI.LevelEvent> evs, Vector2 anchor, Vector2 pos, float size)
+        {
+            if (evs == null || evs.Count == 0 || evs.Exists(e => e.active)) return;
+            var go = new GameObject("Off", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = anchor;
+            r.pivot = new Vector2(1f, anchor.y);
+            r.anchoredPosition = new Vector2(pos.x, anchor.y >= 1f ? pos.y : 0f);
+            r.sizeDelta = new Vector2(size, size);
+            var bg = go.AddComponent<RoundedRectGraphic>();
+            bg.Radius = size / 2f; bg.color = new Color(0f, 0f, 0f, 0.6f); bg.raycastTarget = false;
+            float d = size * 0.62f;
+            var ring = OffPart(go, d, d, 0f);
+            ring.Radius = d / 2f; ring.color = Color.clear;
+            ring.BorderWidth = 1.6f; ring.BorderColor = Theme.Text;
+            OffPart(go, d, 1.6f, 45f).color = Theme.Text;
+        }
+
+        // at a list row's right end, the preview moved clear of it
+        private static void RowBadge(RoundedRectGraphic row, List<ADOFAI.LevelEvent> evs)
+        {
+            if (evs.Exists(e => e.active)) return;
+            OffBadge(row.rectTransform, evs, new Vector2(1f, 0.5f), new Vector2(-4f, 0f), 16f);
+            var p = row.transform.Find("P") as RectTransform;
+            if (p != null) p.offsetMax = new Vector2(-24f, 0f);
+        }
+
+        private static RoundedRectGraphic OffPart(GameObject parent, float w, float h, float angle)
+        {
+            var go = new GameObject("P", typeof(RectTransform));
+            go.transform.SetParent(parent.transform, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0.5f, 0.5f);
+            r.sizeDelta = new Vector2(w, h);
+            r.localRotation = Quaternion.Euler(0f, 0f, angle);
+            var g = go.AddComponent<RoundedRectGraphic>();
+            g.raycastTarget = false;
+            return g;
         }
 
         // The panel's drop target under the pointer that takes evs, for EventDrag.

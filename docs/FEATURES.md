@@ -58,7 +58,11 @@ Other QoL tools:
   list, where a click opens and closes a type's row in place. Twirls come last. A click on an event
   opens its settings on a page of their own; `Shift` / `Cmd`/`Ctrl`-click and a drag from empty
   space (a selection rectangle) select instead; selecting a stack or a type's row that way selects
-  every event in it, and they stay selected when you then open it. Opening a stack or a type's
+  every event in it, and they stay selected when you then open it. Right-clicking an event, a
+  stack or a row selects it (unless it is already in the selection) and offers **Disable** /
+  **Enable** (one undo step for all of them) and **Edit settings**. A switched-off event, and a
+  stack whose events are all off, carries a slashed-ring badge, like the decoration browser's
+  lock and hidden badges. Opening a stack or a type's
   row that isn't selected selects none of its events.
   Hovering an event shows what it changes (each setting it has on, with its value); hovering a
   group lists its events that way, a few settings each. The path bar on top reads `#12 / Move Camera /

@@ -1120,6 +1120,8 @@ namespace Sapphire
             ["Open in JSON editor"] = "JSON 편집기로 열기",
             ["Override"] = "덮어쓰기",
             ["Operation"] = "연산",
+            ["Disable"] = "비활성화",
+            ["Enable"] = "활성화",
             ["Override: every selected event gets this value. Operation: +5, -5, *2 or /2 is worked on each one's own value. Click to switch."] = "덮어쓰기: 선택한 모든 이벤트가 이 값이 됩니다. 연산: +5, -5, *2, /2를 각 이벤트의 원래 값에 계산합니다. 누르면 바뀝니다.",
             ["Apply edits"] = "편집 적용",
             ["Write these settings into every selected event (one undo step) and close this page"] = "이 설정을 선택한 모든 이벤트에 쓰고(실행 취소 한 번) 이 화면을 닫습니다",
