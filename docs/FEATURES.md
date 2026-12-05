@@ -652,7 +652,8 @@ right sidebar works the same way; it just starts with no tabs on it.
   The arrow keys move the selection too (Up / Down in the list; Left / Right by one icon and
   Up / Down by a row in the icon view), Shift extending it, and the view scrolls to follow. They
   work while the browser is open and no tile is selected, since the game's own arrows act on tiles.
-  Double-clicking a folder opens or closes it. The selection is the game's own, so
+  Double-clicking a folder opens or closes it, and so does Enter on the selected one; Enter on a
+  decoration opens its inspector, as a double-click does. The selection is the game's own, so
   decorations picked in the scene show here too, and `Duplicate`, `Delete` and bulk edit act on
   all of it.
   `+ Decoration` picks the type (**image / text / object / particle / component**), `Duplicate`

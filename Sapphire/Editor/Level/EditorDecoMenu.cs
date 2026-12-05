@@ -76,6 +76,7 @@ namespace Sapphire
             // Before the rebuild: cells it replaces linger until frame end with stale row numbers.
             Reveal();
             TickArrows(ed);
+            TickEnter(ed);
             TickMarquee(ed);
             bool dirty = _sig == 0 || !K.Built;
             if (--_scanCd <= 0) { _scanCd = 12; dirty = true; }
@@ -336,20 +337,7 @@ namespace Sapphire
             _lastClickKey = dbl ? null : row.Key;
             _lastClickT = Time.unscaledTime;
             // a double-click opens a folder: icon view goes into it, the list expands it
-            if (dbl && row.Key is int uf)
-            {
-                if (_icons) Nav(ed, uf, null);
-                else if (!_decoExpanded.Remove(UKey(uf))) _decoExpanded.Add(UKey(uf));
-                _sig = 0;
-                return;
-            }
-            if (dbl && row.Key is string folder)
-            {
-                if (_icons) Nav(ed, _cwd, folder);
-                else if (!_decoExpanded.Remove(folder)) _decoExpanded.Add(folder);
-                _sig = 0;
-                return;
-            }
+            if (dbl && !(row.Key is ADOFAI.LevelEvent)) { OpenRow(ed, vi); return; }
             _selFolder = !shift && !add && row.Key is int f ? f : 0;
             _cursor = row.Key;
             int a = -1;
@@ -1281,16 +1269,8 @@ namespace Sapphire
         {
             int dx = !_icons ? 0 : Input.GetKeyDown(KeyCode.RightArrow) ? 1 : Input.GetKeyDown(KeyCode.LeftArrow) ? -1 : 0;
             int dy = Input.GetKeyDown(KeyCode.DownArrow) ? 1 : Input.GetKeyDown(KeyCode.UpArrow) ? -1 : 0;
-            if ((dx == 0 && dy == 0) || _vis.Count == 0 || _dragging || _marquee || _renaming != 0) return;
-            if (FieldNav.Typing || UI.ConfirmBox.OwnsKeys || UI.EditorDropdown.IsOpen || EditorTileMenu.OwnsEsc || EditorEventPanel.OwnsArrows()) return;
-            if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) || Input.GetKey(KeyCode.LeftAlt)
-                || Input.GetKey(KeyCode.RightAlt) || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)) return;
-            try { if (ed.userIsEditingAnInputField || ed.selectedFloors.Count > 0) return; }
-            catch { return; }
-            int at = RowOf(_cursor);
-            if (at < 0) at = RowOf(_anchor);
-            for (int k = 0; at < 0 && k < _vis.Count; k++)
-                if (_vis[k].Members.Length > 0 && CountSel(_vis[k].Members) == _vis[k].Members.Length) at = k;
+            if ((dx == 0 && dy == 0) || !KeysFree(ed)) return;
+            int at = CursorRow();
             int to;
             if (at < 0) to = dx + dy > 0 ? 0 : _vis.Count - 1;   // nothing picked: Down / Right start at the top
             else
@@ -1302,6 +1282,49 @@ namespace Sapphire
             }
             ClickRow(ed, to);
             _reveal = _vis[to].Key;
+        }
+
+        // Enter opens the row the arrows are on, as a double-click does: a folder or group goes in
+        // (icon view) or expands (list), a decoration opens its inspector.
+        private static void TickEnter(scnEditor ed)
+        {
+            if (!Input.GetKeyDown(KeyCode.Return) && !Input.GetKeyDown(KeyCode.KeypadEnter)) return;
+            if (_renameEnd == Time.frameCount || !KeysFree(ed)) return;
+            int at = CursorRow();
+            if (at >= 0) OpenRow(ed, at);
+        }
+
+        // Nothing else takes the key and no tile is selected (the game's own arrows and our Enter
+        // stamp act on tiles).
+        private static bool KeysFree(scnEditor ed)
+        {
+            if (_vis.Count == 0 || _dragging || _marquee || _renaming != 0) return false;
+            if (FieldNav.Typing || UI.ConfirmBox.OwnsKeys || UI.EditorDropdown.IsOpen || EditorTileMenu.OwnsEsc || EditorEventPanel.OwnsArrows()) return false;
+            if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) || Input.GetKey(KeyCode.LeftAlt)
+                || Input.GetKey(KeyCode.RightAlt) || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)) return false;
+            try { return !ed.userIsEditingAnInputField && ed.selectedFloors.Count == 0; }
+            catch { return false; }
+        }
+
+        // The cursor's row, else the anchor's, else the first fully selected row; -1 for none.
+        private static int CursorRow()
+        {
+            int at = RowOf(_cursor);
+            if (at < 0) at = RowOf(_anchor);
+            for (int k = 0; at < 0 && k < _vis.Count; k++)
+                if (_vis[k].Members.Length > 0 && CountSel(_vis[k].Members) == _vis[k].Members.Length) at = k;
+            return at;
+        }
+
+        private static void OpenRow(scnEditor ed, int vi)
+        {
+            var key = _vis[vi].Key;
+            if (key is ADOFAI.LevelEvent e) { SelectOnly(ed, e); return; }
+            string fk = key is int uf ? UKey(uf) : key as string;
+            if (fk == null) return;
+            if (_icons) { if (key is int f) Nav(ed, f, null); else Nav(ed, _cwd, fk); }
+            else if (!_decoExpanded.Remove(fk)) _decoExpanded.Add(fk);
+            _sig = 0;
         }
 
         private static int RowOf(object key)
