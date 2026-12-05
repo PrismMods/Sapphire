@@ -20,7 +20,7 @@ namespace Sapphire
         private static GameObject _menuGo;
         // The open menu came from Open() (another surface), so the tile menu's own rules leave it be.
         private static bool _foreign;
-        private static int _escFrame = -10;
+        private static int _escFrame = -10, _openFrame = -1;
         // Esc that closed a menu must not also close the window under it.
         internal static bool OwnsEsc => _menuGo != null || _escFrame == Time.frameCount;
 
@@ -164,6 +164,7 @@ namespace Sapphire
             else if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
 
             _menuGo = new GameObject("TileMenu", typeof(RectTransform));
+            _openFrame = Time.frameCount;
             _menuGo.transform.SetParent(_canvasGo.transform, false);
             var blocker = (RectTransform)_menuGo.transform;
             blocker.anchorMin = Vector2.zero; blocker.anchorMax = Vector2.one;
@@ -360,6 +361,14 @@ namespace Sapphire
 
             UI.ClickHandler.Attach(rowGo, () => { CloseMenu(); onClick(); });
             return tmp;
+        }
+
+        /* A right-click on another row of a window while its menu is open: the old menu goes (its
+           blocker would take the click) so the window can select the row and open the next one.
+           Not a menu opened this frame, which another window's right-click may have just made. */
+        internal static void CloseStale()
+        {
+            if (_menuGo != null && _openFrame != Time.frameCount) CloseMenu();
         }
 
         private static void CloseMenu()

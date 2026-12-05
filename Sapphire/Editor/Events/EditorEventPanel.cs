@@ -1416,6 +1416,8 @@ namespace Sapphire
         {
             var es = EventSystem.current;
             if (es == null || K.PanelGo == null) return;
+            if (!RectTransformUtility.RectangleContainsScreenPoint((RectTransform)K.PanelGo.transform, Input.mousePosition, null)) return;
+            EditorTileMenu.CloseStale();   // its canvas goes inactive at once, so the raycast passes through
             _hits.Clear();
             es.RaycastAll(new PointerEventData(es) { position = Input.mousePosition }, _hits);
             if (_hits.Count == 0 || _hits[0].gameObject == null || !_hits[0].gameObject.transform.IsChildOf(K.PanelGo.transform)) return;
