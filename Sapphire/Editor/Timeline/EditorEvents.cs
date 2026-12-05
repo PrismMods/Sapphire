@@ -3602,13 +3602,19 @@ namespace Sapphire
                 lt.text = TlModeNames[i];
                 UI.ClickHandler.Attach(rowGo, () =>
                 {
-                    TlMode = mode;
-                    if (!CamMode) { _camSel = null; _camSelDirty = true; _expandedLane = -1; }
                     Object.Destroy(_modeMenuGo); _modeMenuGo = null;
-                    SyncCamButton();
-                    _tlSig = 0; _scanCooldown = 0; _viewDirty = true;
+                    SetMode(mode);
                 });
             }
+        }
+
+        // The filter manager follows FILTER mode: it opens on entering it and closes on leaving.
+        internal static void SetMode(int mode)
+        {
+            TlMode = mode;
+            if (!CamMode) { _camSel = null; _camSelDirty = true; _expandedLane = -1; }
+            SyncCamButton();
+            _tlSig = 0; _scanCooldown = 0; _viewDirty = true;
         }
 
         private static void SyncCamButton()

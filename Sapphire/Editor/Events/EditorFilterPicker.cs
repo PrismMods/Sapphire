@@ -10,7 +10,8 @@ namespace Sapphire
 {
     /* The filter manager: SetFilterAdvanced's ~300-entry dropdown as a searchable, category-split
        list, plus the tile's filter events and their settings, in ONE panel that borrows the left
-       sidebar column (whatever left tab was showing comes back when it closes). It follows the
+       sidebar column while the timeline is in FILTER mode (whatever left tab was showing comes back
+       when it closes or the mode changes; other modes never touch the column). It follows the
        selected tile and needs no other panel: events are added, picked, edited and deleted here.
        Opening it adds nothing; the first filter picked on a tile without a filter event adds one.
 
@@ -22,7 +23,7 @@ namespace Sapphire
         private static readonly PanelKit K = new PanelKit("SapphireFilterManager", 906, PanelKit.PaletteW, focusable: true);
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
-        private static bool _open, _tabReg, _dockInited;
+        private static bool _open, _tabReg, _dockInited, _filterMode;
         private static PanelKit.DockTab _handBack;  // the left tab the manager took the column from
         private static ADOFAI.LevelEvent _target;   // event the list applies to; null until one exists
         private static int _targetCheckCd;          // frames until the next _target liveness check
@@ -109,6 +110,14 @@ namespace Sapphire
             bool inEditor = Available();
             SyncBrowseButton(ed, inEditor ? ChipEvent(ed) : null);
 
+            // Lives with the timeline's FILTER mode; every other mode keeps the left column as it was.
+            if (inEditor && (EditorEvents.TlMode == 3) != _filterMode)
+            {
+                _filterMode = !_filterMode;
+                if (_filterMode && !_open) { _floor = SelectedSeq(ed); Open(FirstFilterEventOnTile(ed), _floor); }
+                else if (!_filterMode && _open) Close();
+            }
+
             if (!_open || !inEditor)
             {
                 if (FilterPreview.On) FilterPreview.Set(false);
@@ -148,6 +157,7 @@ namespace Sapphire
             _gridCells.Clear();
             var back = _handBack;
             _open = false; _handBack = null; _target = null; _sig = long.MinValue;
+            _filterMode = false;   // still in FILTER mode after a rebuild: reopens on the next tick
             PanelKit.HandBack(back);
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
             _canvasGo = null; _canvasRect = null; _browseBtnGo = null;
@@ -156,11 +166,14 @@ namespace Sapphire
         internal static void Open(ADOFAI.LevelEvent evt) => Open(evt, evt != null ? evt.floor : -1);
 
         /* `floor` lets the manager open on a tile with no filter event yet; it lists none and the
-           first pick adds one there. */
+           first pick adds one there. Opened from outside FILTER mode (event panel, palette, chip),
+           it switches the timeline there, since the manager only lives in that mode. */
         internal static void Open(ADOFAI.LevelEvent evt, int floor)
         {
             EnsureFilters();
             EnsureTab();
+            if (EditorEvents.TlMode != 3) EditorEvents.SetMode(3);
+            _filterMode = true;
             _floor = evt != null ? evt.floor : floor;
             _selSeen = SelectedSeq(scnEditor.instance);
             _search = ""; _category = null; _page = 0;
