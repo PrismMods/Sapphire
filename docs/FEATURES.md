@@ -189,8 +189,7 @@ level like the game's own field; **Fixed-size angle input** (Features, off by de
 size on screen instead.
 
 Angle pads **are duplicable** (each keeps its own value as a scratch preset) and draggable.
-Turning the mode on opens a pad in the **top-right corner** (clear of the toolbar's drop-down
-submenus and of the key hints below). Every pad can be closed, including the last; `Shift+G`
+Turning the mode on opens a pad at the **bottom centre** of the screen, just above the timeline. Every pad can be closed, including the last; `Shift+G`
 opens a new one.
 
 **Swirl button — invert the first tile's twirl, first repetition only.** It does *not* edit what

@@ -961,8 +961,17 @@ namespace Sapphire
            fight. With pivot (1,1) an anchoredPosition of (x, y) means the pad's right edge sits
            -x left of the canvas right edge and its top edge -y below the canvas top, so both are
            negative and read directly as insets. */
-        private static Vector2 DefaultPadPos()
-            => new Vector2(-PadMargin, -(EditorMasterSwitch.ChromeBottom + 12f));
+        // Bottom centre, just above the timeline strip and its chip rows. Pads anchor top-right,
+        // hence the negative offsets.
+        private static Vector2 DefaultPadPos(float w, float h)
+        {
+            if (_root == null || _root.rect.width < 100f)
+                return new Vector2(-PadMargin, -(EditorMasterSwitch.ChromeBottom + 12f));
+            float below = 0f;
+            try { below = EditorEvents.BottomChromeTop; } catch { }
+            below = Mathf.Max(below, PadMargin);
+            return new Vector2(-(_root.rect.width - w) * 0.5f, -(_root.rect.height - h - below));
+        }
 
         /* One runnable check for the rule that decides what actually gets built. The subtle part
            is that the flip is scoped to ONE tile of ONE repetition — everything else must come
@@ -1014,10 +1023,10 @@ namespace Sapphire
             rr.anchorMin = rr.anchorMax = new Vector2(1f, 1f);
             rr.pivot = new Vector2(1f, 1f);
             rr.sizeDelta = new Vector2(w, h);
-            Vector2 pos = at ?? DefaultPadPos();
-            // Duplicates cascade DOWN-LEFT, back into the screen: the default spot is the
-            // top-right corner, so any other direction walks them off it.
-            if (at == null) { int k = _spawnSeq++ % 6; pos += new Vector2(-k * 26f, -k * 26f); }
+            Vector2 pos = at ?? DefaultPadPos(w, h);
+            // Duplicates cascade UP-RIGHT, back into the screen: the default spot sits on the
+            // bottom edge, so a downward step would only pile them onto the clamp.
+            if (at == null) { int k = _spawnSeq++ % 6; pos += new Vector2(k * 26f, k * 26f); }
             pos = ClampPad(pos, w, h);
             rr.anchoredPosition = pos;
             var bg = root.AddComponent<RoundedRectGraphic>();
