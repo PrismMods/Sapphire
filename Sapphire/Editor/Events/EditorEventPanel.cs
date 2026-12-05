@@ -562,7 +562,7 @@ namespace Sapphire
         private static void BuildContent(scnEditor ed, List<ADOFAI.LevelEvent> events)
         {
             if (_content == null) return;
-            _ctx.PanelW = _size.x; // rows/dropdowns re-fit the current panel width (viewport = full width)
+            _ctx.PanelW = _bulkCtx.PanelW = _size.x; // rows/dropdowns re-fit the current panel width (viewport = full width)
             for (int i = _content.childCount - 1; i >= 0; i--)
                 UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
             // Destroy is deferred: the old rows stay children until the frame ends.
@@ -619,6 +619,7 @@ namespace Sapphire
             if (_detail != null) y = DetailView(ed, y);
             else
             {
+                _multi.Unstage();   // leaving the bulk page drops what wasn't applied
                 y = TopBar(ed, events, y);
                 y = NavBar(y, true);
                 if (_vtype < 0) y = SearchRow(y);
@@ -1123,6 +1124,9 @@ namespace Sapphire
             var group = _sel.Count > 1 && _sel.Contains(evt) ? _flat.FindAll(_sel.Contains) : null;
             _multi.Set(evt, group);
             _multi.Snapshot();
+            if (group != null) _multi.Stage(); else _multi.Unstage();
+            bool bulk = group != null && _multi.Draft != null;
+            int changes = bulk ? _multi.Changes().Count : 0;
             y = NavBar(y, false);
             // "3 / 12": type a number to go to that event; then ▲ ▼ step
             const float numW = 40f, ofW = 40f;
@@ -1160,12 +1164,50 @@ namespace Sapphire
                 title = (one ? EventTitle(evt) + " · " : "") + group.Count + " " + Loc.T("selected");
                 preview = null;
             }
-            var head = HeaderCell(title, preview, Pad, y, w, false,
+            float hw = bulk ? w - ApplyW - Gap : w;
+            var head = HeaderCell(title, preview, Pad, y, hw, false,
                 EditorEventSelector.TypeIcon((int)evt.eventType), () => { }, null);
             head.color = SelTint;
             head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(new List<ADOFAI.LevelEvent> { evt });
+            if (bulk) ApplyButton(ed, Pad + hw + Gap, y, ApplyW, changes);
             y -= RowH + Gap;
-            return InstanceBody(ed, evt, y);
+            if (!bulk) return InstanceBody(ed, evt, y, _ctx);
+            // the bulk page edits a draft; Apply edits (top or bottom) writes it to all of them
+            y = InstanceBody(ed, _multi.Draft, y, _bulkCtx);
+            ApplyButton(ed, Pad, y, w, changes);
+            return y - (RowH + Gap);
+        }
+
+        private const float ApplyW = 104f;
+
+        private static void ApplyButton(scnEditor ed, float x, float y, float w, int changes)
+        {
+            var b = EventRows.Cell(_content, Loc.T("Apply edits") + (changes > 0 ? " (" + changes + ")" : ""), x, y, w, RowH,
+                () => ApplyBulk(ed), changes > 0);
+            b.color = PanelKit.Tint(changes > 0);
+            UI.HoverTip.Attach(b.gameObject, Loc.T("Write these settings into every selected event (one undo step) and close this page"));
+        }
+
+        // The bulk page's draft into every selected event, a notice of what changed, back up a level.
+        private static void ApplyBulk(scnEditor ed)
+        {
+            if (ed == null || _multi.Draft == null) return;
+            List<string> keys;
+            int n;
+            try { keys = _multi.ApplyDraft(ed, out n); }
+            catch (Exception ex) { SapphireLog.Log("Bulk edit: apply failed: " + ex.Message); return; }
+            if (keys.Count == 0) return;
+            bool path = false;
+            var info = InfoOf(_detail);
+            foreach (var k in keys)
+            {
+                ADOFAI.PropertyInfo pi;
+                try { if (info != null && info.propertiesInfo.TryGetValue(k, out pi) && pi.affectsPath) path = true; } catch { }
+            }
+            try { if (path) ed.RemakePath(true, true); else ed.ApplyEventsToFloors(); } catch { }
+            try { ed.UpdateDecorationObjects(); } catch { }
+            try { ed.ShowNotification(string.Format(Loc.T("Edited {0} settings on {1} events"), keys.Count, n), null, 2f); } catch { }
+            CloseDetail();
         }
 
         /* Tile-wide actions + the batch bar for the current selection. Both always show, so the
@@ -1458,7 +1500,7 @@ namespace Sapphire
             return sb.ToString();
         }
 
-        private static float InstanceBody(scnEditor ed, ADOFAI.LevelEvent evt, float y)
+        private static float InstanceBody(scnEditor ed, ADOFAI.LevelEvent evt, float y, EventRows.Ctx ctx)
         {
             var info = InfoOf(evt);
             if (info == null || EditorEvents.EventData(evt) == null)
@@ -1467,8 +1509,9 @@ namespace Sapphire
                 return y - (RowH + Gap);
             }
 
-            _ctx.Content = _content;
-            y = EventRows.Render(_ctx, ed, info, evt, y);
+            ctx.Content = _content;
+            y = EventRows.Render(ctx, ed, info, evt, y);
+            if (ctx.Scratch) return y - 4f;   // the bulk draft: its JSON / filter windows would edit the copy
 
             // a comment holding JSON gets the JSON editor
             string note = null;
@@ -1501,15 +1544,22 @@ namespace Sapphire
         {
             PanelW = PanelW,
             MarkDirty = () => _sig = 0,
-            AfterCommit = (ed, evt, pi) =>
-            {
-                bool bulk = _multi.Lead == evt && _multi.Rest.Count > 0;
-                _multi.Spread(evt);
-                EventAfterCommit(ed, evt, pi);
-                if (bulk) _sig = 0;   // the mixed marks follow
-            },
+            AfterCommit = EventAfterCommit,
+            LabelBeside = true,
+        };
+
+        // The bulk page's rows: they edit the draft, a copy, so nothing reaches the level (and no
+        // undo step is taken) until Apply edits.
+        private static readonly EventRows.Ctx _bulkCtx = new EventRows.Ctx
+        {
+            PanelW = PanelW,
+            Scratch = true,
+            MarkDirty = () => _sig = 0,
+            AfterCommit = (ed, evt, pi) => _sig = 0,   // the Apply button's count follows
             Mixed = key => _multi.Mixed(key),
             Has = key => _multi.Has(key),
+            AddMode = key => _multi.AddMode(key),
+            ToggleAddMode = key => _multi.ToggleAdd(key),
             LabelBeside = true,
         };
 

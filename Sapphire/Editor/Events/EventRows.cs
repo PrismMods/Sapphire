@@ -31,6 +31,9 @@ namespace Sapphire
             public Func<string, bool> Mixed;  // the setting differs across what's being edited together
             public Func<string, bool> Has;    // null or true: the row is shown
             public bool LabelBeside;          // label left, field right on one row, where the field still fits
+            // A number setting's Override / Add chip (null: none; true: Add), and its click.
+            public Func<string, bool?> AddMode;
+            public Action<string> ToggleAddMode;
         }
 
         // render every visible property of `evt` (from its registry info), return ending y
@@ -70,6 +73,7 @@ namespace Sapphire
             return y;
         }
 
+        private const float ModeW = 64f;
         private const float ListenW = 28f;
 
         // ▶ beside a hitsound picker: one shot at the event's own volume, so a choice is heard
@@ -207,23 +211,41 @@ namespace Sapphire
                fields needs more) keep the label above. */
             // one label column for the page, a row's radio inside it, so every field starts at one x
             float lw = Mathf.Clamp((panelW - Pad * 2f) * 0.4f, 100f, 170f) - (x - Pad);
+            bool? addMode = c.AddMode != null && (val is int || val is long || val is float || val is double || val is Vector2)
+                ? c.AddMode(key) : null;
+            float chipW = addMode != null ? ModeW + Gap : 0f;
             bool beside = c.LabelBeside && !longText && !(val is bool)
                 && !(val is Tuple<float, float>) && !(val is Tuple<Vector2, Vector2>)
                 && !(val is ADOFAI.Editor.Models.SerializedMinMaxGradient)
-                && w - lw - Gap >= (val is Vector2 || val is Tuple<int, TileRelativeTo> ? 140f : 100f);
+                && w - lw - Gap - chipW >= (val is Vector2 || val is Tuple<int, TileRelativeTo> ? 140f : 100f);
             // Enabled + can-disable: clicking the label also toggles (a transparent hit over the
             // label only — clear of the field).
             var lblHit = canDisable ? LabelToggle(content, x, y, beside ? lw : w, beside ? RowH : 16f, toggleDisabled) : null;
             // The label, above the field or beside it; x / w / y move on to where the field goes.
             GameObject Head()
             {
-                if (!beside) { var above = Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f; return above; }
+                if (!beside) { var above = Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f; ModeChip(); return above; }
                 var go = Label(content, lbl, x, y, lw, RowH, lblCol);
                 var t = go.GetComponent<TextMeshProUGUI>();
                 t.enableWordWrapping = true;   // a long name (or the mixed mark) wraps and shrinks to fit
                 t.enableAutoSizing = true; t.fontSizeMin = 8f; t.fontSizeMax = 11.5f;
                 x += lw + Gap; w -= lw + Gap;
+                ModeChip();
                 return go;
+            }
+            // Override / Add, at the end of the field's row
+            void ModeChip()
+            {
+                if (addMode == null) return;
+                bool add = addMode.Value;
+                var chip = Cell(content, Loc.T(add ? "Add" : "Override"), x + w - ModeW, y, ModeW, RowH, () =>
+                {
+                    c.ToggleAddMode?.Invoke(key);
+                    c.MarkDirty?.Invoke();
+                }, true);
+                chip.color = PanelKit.Tint(add);
+                UI.HoverTip.Attach(chip.gameObject, Loc.T("Override: every selected event gets this value. Add: the number is added to each one's own value. Click to switch."));
+                w -= ModeW + Gap;
             }
             string k = key;
             var e2 = evt;
