@@ -68,7 +68,15 @@ namespace Sapphire.UI
 
         public void OnPointerEnter(PointerEventData e) { _hover = this; SetCursor(Shown.CursorKind); }
         public void OnPointerExit(PointerEventData e) { if (_hover == this) { _hover = null; Release(); } }
-        private void Update() { if (Shown == this) SetCursor(CursorKind); }
+        private void Update()
+        {
+            /* Panels build their viewport and rows after the handles, so those sit on top; this
+               corner lies wholly inside the panel, and a full-width viewport (the decoration
+               inspector's) swallowed every press on the grip. The grip corner stays last. */
+            if (Edge == ResizeEdge.BottomRight && transform.GetSiblingIndex() != transform.parent.childCount - 1)
+                transform.SetAsLastSibling();
+            if (Shown == this) SetCursor(CursorKind);
+        }
 
         private static void Release() { if (_cursorSet && Shown == null) SetCursor(0); }
 
