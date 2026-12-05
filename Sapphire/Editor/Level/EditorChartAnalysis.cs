@@ -203,8 +203,11 @@ namespace Sapphire
             c.Disagrees = Mathf.Abs(Mathf.Log(got / want)) > 0.06f;
         }
 
+        // A speed change that leaves the base tempo where it was (a subdivision or a magic shape).
+        internal static bool KeepsBase(float r) => Classify(r) != Kind.TempoChange;
+
         // A ratio modulo octaves: the curve is blind to metre, so x2 and x1 say the same thing.
-        private static float FoldRatio(float r)
+        internal static float FoldRatio(float r)
         {
             if (r <= 0f) return 1f;
             float l = Mathf.Log(r, 2f);

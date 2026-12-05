@@ -93,6 +93,8 @@ namespace Sapphire
         public bool EditorEffectiveBpm = true;
         // Angle from the selected tile's hit to the next beat, beside the tile-angle readout.
         public bool EditorBeatGap = true;
+        public bool EditorPadAngleInput = true;   // the game's angle-input field becomes a one-line angle pad
+        public bool EditorPadAngleFixedSize;      // that pad keeps one screen size instead of zooming with the level
 
         // ── granular facades over the categories (do not assign; read only) ──
         // Passive tile-angle readout: NOT a tool — stays up whenever the suite is on (its

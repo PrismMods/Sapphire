@@ -701,7 +701,7 @@ Parameters for the zip tool.
 Appends a whole run of tiles from a line of RELATIVE angles (the charter convention: 180 = straight, 90 = quarter turn, 0 = U-turn). Quick chart keeps one pad open at all times.
 
 <b>Syntax</b>
-Space-separated angles. Maths works per value — 180-30, 360/8, 2*45. A trailing <b>t</b> twirls that tile: 30t 30t 180. Parenthesised groups repeat with *: (30t 150 180)*4, and groups can nest.
+Space-separated angles. Maths works per value — 180-30, 360/8, 2*45. A trailing <b>t</b> twirls that tile: 30t 30t 180; a trailing <b>m</b> follows it with a midspin: 90m 180. Parenthesised groups repeat with *: (30t 150 180)*4, and groups can nest.
 
 <b>Buttons</b>
 Swirl — invert the very first tile's twirl, for the FIRST repetition only. It does not touch what you typed: a twirl in the expression is part of the SHAPE, so rewriting it would change every repetition and the run would stop being that shape. What this says is narrower — the path already enters turning the right way, so the leading twirl is redundant this once. It lights up while it is on.

@@ -134,11 +134,24 @@ Space-separated **relative** angles (charter convention: `180` = straight, `90` 
 
 - **Math** per token — `180-30`, `360/8`, `2*45`.
 - **Twirl** — a trailing `t` twirls that tile: `30t 30t 180`.
+- **Midspin** — a trailing `m` follows that tile with a midspin: `90m 180` (`90tm` does both).
+  A run with midspins can't be stored as a shape.
 - **Group repeat** — parenthesise and multiply: `(30t 150 180 180 180)*4`. Groups can nest.
 
-`t` is the only letter the field takes; other letters are ignored as you type. A long run wraps
+`t` and `m` are the only letters the field takes; other letters are ignored as you type. A long run wraps
 onto more lines and scrolls, with a scrollbar once it outgrows the field (resize the pad taller
 for more room).
+
+**Angle pad as angle input** (Features, on by default): in the editor's own angle-input mode (the
+round button at the bottom right of a selected tile swaps the letter pads for an angle field), the
+game's field and its create / create-midspin buttons give way to a one-line pad in the same spot.
+It takes the whole syntax above, previews the run as ghost tiles, and `Enter` (or ↵) places it
+after the selected tile and keeps the text. Focus goes back to the tile, as with the game's own field,
+so `Backspace` deletes the tile and the next `Enter` places the run again. The bin
+clears the field and the swirl flips the first tile's twirl, as on a floating pad. A
+red border means the expression doesn't parse. Works with quick chart off. The pad zooms with the
+level like the game's own field; **Fixed-size angle input** (Features, off by default) keeps it one
+size on screen instead.
 
 Angle pads **are duplicable** (each keeps its own value as a scratch preset) and draggable.
 Turning the mode on opens a pad in the **top-right corner** (clear of the toolbar's drop-down
@@ -813,10 +826,14 @@ Everything below writes ordinary game events, one undo per write.
 - **Autoplay-pause key**, live **tile-angle readout** — `Angle 90° at 120 BPM (240 eff BPM)`: the
   tile's bpm after SetSpeed, and the rate it is actually hit at (bpm × 180/angle, so a 90° tile
   reads double). Toggle the bpm part in `Ctrl+E` → Features → **Effective BPM**. It also shows how far
-  the tile's hit sits from the beat: `150° to next beat` after a 30° grace, or `on beat` (beats counted
-  in 180° from tile 1, pauses included). Toggle it with **Angle to next beat**. Common sweeps also show
-  the note they play: 180° ♩, 90° ♪, 45° ♬, 120° ♩³ and 60° ♪³ (triplets), 30° ♬³, 270° ♩. and 135° ♪.
-  (dotted).
+  the tile's sweep starts from the beat (its hit, plus its own pause or hold): `150° to next beat` after
+  a 30° grace, or `on beat`. Beats count in the chart's base tempo from tile 1, pauses and holds
+  included, and the degrees are at the tile's own speed, so the number is the angle that lands the next
+  tile on the beat. Toggle it with **Angle to next beat**. Common sweeps also show the note they play in
+  the base tempo: 180° ♩, 90° ♪, 45° ♬, 120° ♩³ and 60° ♪³ (triplets), 30° ♬³, 270° ♩. and 135° ♪.
+  (dotted), so 90° at double speed reads ♬. The base tempo is detected from the chart: the level BPM
+  (folded into 80-300), moved only by a speed change **Chart analysis** calls a tempo change; a power-of-two
+  or magic-shape change is a subdivision and keeps it.
 - **Edit / Play mode** — one chip above the timeline, left of the difficulty chip; clicking it
   swaps the two (or `Alt+M`). There is no third state, so the chip always reads the mode you are in.
   - **Edit** is the clean charting screen: Sapphire overlays and the key viewer stand down, and

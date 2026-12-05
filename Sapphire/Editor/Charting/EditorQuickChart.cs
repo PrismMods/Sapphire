@@ -19,7 +19,8 @@ namespace Sapphire
          • Shift+G  open an "angle pad": a floating field that appends a whole run of tiles from
                     space-separated angle values (math allowed: 180-30, 360/8). A trailing 't'
                     twirls that tile (30t 30t 180); a parenthesised group repeats with '*'
-                    ((30 30 180)*3). Duplicable, each holding its own value as a temp preset.
+                    ((30 30 180)*3); a trailing 'm' follows the tile with a midspin (90m, the game's
+                    midspin button). Duplicable, each holding its own value as a temp preset.
 
        The defaults dodge the editor's tile-placement keys (which are registered under BOTH
        KeyModifier.None and Shift, matched by exact modifier equality) — see Keybinds for the
@@ -54,10 +55,11 @@ namespace Sapphire
             }
             catch { }
 
+            bool inline = TickInline(ed);
             if (!on)
             {
                 if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
-                ClearGhosts();
+                if (inline) PreviewRun(ed, _inline); else ClearGhosts();
                 return;
             }
             if (_canvasGo != null && !_canvasGo.activeSelf) _canvasGo.SetActive(true);
@@ -92,7 +94,7 @@ namespace Sapphire
             /* Enter places from the pads without one being focused — DoPlace hands focus back to
                the tile, so "nothing focused" is the normal state between runs. A focused field
                never reaches here (Typing above), so its own onSubmit still handles Enter. */
-            if (_pads.Count > 0 && !ConfirmBox.OwnsKeys && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
+            if (_pads.Count > 0 && !inline && !ConfirmBox.OwnsKeys && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
             {
                 if (_pads.Count == 1) DoPlace(_pads[0]);
                 else BeginPick();
@@ -585,15 +587,19 @@ namespace Sapphire
         {
             if (ed == null || steps == null || steps.Count == 0) return 0;
             if (steps.Count > MaxRunTiles) return 0;
-            var unit = new PseudoStep[steps.Count];
-            for (int i = 0; i < steps.Count; i++) unit[i] = new PseudoStep(steps[i].Angle, StepKind.Tap, steps[i].Twirl);
+            var unit = new List<PseudoStep>(steps.Count);
+            foreach (var st in steps)
+            {
+                unit.Add(new PseudoStep(st.Angle, StepKind.Tap, st.Twirl));
+                if (st.Mid) unit.Add(new PseudoStep(0, StepKind.Midspin));   // transparent to the heading
+            }
             return PseudoBuild.Build(ed, unit, new PseudoContext { Fixed = false, RepeatN = 1 });
         }
 
         private struct AngleStep
         {
-            public double Angle; public bool Twirl;
-            public AngleStep(double a, bool t) { Angle = a; Twirl = t; }
+            public double Angle; public bool Twirl, Mid;   // Mid: a midspin right after this tile
+            public AngleStep(double a, bool t, bool m = false) { Angle = a; Twirl = t; Mid = m; }
         }
 
         private const int MaxRunTiles = 1000; // guard against (…)*N blowups
@@ -601,6 +607,7 @@ namespace Sapphire
         // Parse the pad field into a run of tiles. Grammar:
         //   • whitespace-separated tokens, each an ExprEval angle expression (180-30, 360/8, 2*45)
         //   • a trailing 't' marks a Twirl on that tile:            30t 30t 180
+        //   • a trailing 'm' follows the tile with a midspin:       90m 180  (90tm: both)
         //   • a parenthesised group repeats with '*':               (30 30 180)*3   /   (30 30) * 2
         //   groups nest. Returns null on any malformed input so a typo never places a partial run.
         private static List<AngleStep> ParseAngles(string text)
@@ -649,10 +656,17 @@ namespace Sapphire
                     int st = i;
                     while (i < s.Length && !char.IsWhiteSpace(s[i]) && s[i] != '(' && s[i] != ')' && s[i] != ',') i++;
                     string tok = s.Substring(st, i - st);
-                    bool twirl = tok.Length > 0 && (tok[tok.Length - 1] == 't' || tok[tok.Length - 1] == 'T');
-                    if (twirl) tok = tok.Substring(0, tok.Length - 1);
+                    bool twirl = false, mid = false;
+                    while (tok.Length > 0)   // t and m, either order, once each
+                    {
+                        char e = char.ToLowerInvariant(tok[tok.Length - 1]);
+                        if (e == 't' && !twirl) twirl = true;
+                        else if (e == 'm' && !mid) mid = true;
+                        else break;
+                        tok = tok.Substring(0, tok.Length - 1);
+                    }
                     if (!ExprEval.TryEval(tok, out double v)) return null;
-                    res.Add(new AngleStep(v, twirl));
+                    res.Add(new AngleStep(v, twirl, mid));
                 }
             }
         }
@@ -927,7 +941,7 @@ namespace Sapphire
 
         // The group syntax lives in the help topic now — the strip under the field is a reminder,
         // not a manual, and it has to share its row with the repeat field.
-        private const string HintText = "append t for twirl · math supported";
+        private const string HintText = "t: twirl · m: midspin · math supported";
 
         /* TOP-RIGHT corner. The toolbar is centred on the top edge and its submenus drop
            straight down from it, so the shelf position this used to sit in was covered by the
@@ -971,6 +985,12 @@ namespace Sapphire
                         ok &= flipped[r * 3 + i].Twirl == unit[i].Twirl;
             }
             ok &= ExpandRun(null, 2, true) == null && ExpandRun(new List<AngleStep>(), 2, true) == null;
+            // Suffixes: m = midspin after the tile, t = twirl, either order, once each.
+            var sfx = ParseAngles("90m 30tm 45MT 180");
+            ok &= sfx != null && sfx.Count == 4 && sfx[0].Mid && !sfx[0].Twirl && sfx[1].Mid && sfx[1].Twirl
+                  && sfx[2].Mid && sfx[2].Twirl && !sfx[3].Mid && Math.Abs(sfx[1].Angle - 30) < 1e-9;
+            ok &= ParseAngles("90mm") == null;
+            ok &= ExpandRun(ParseAngles("90m"), 2, true)?[1].Mid == true;
             SapphireLog.Log("EditorQuickChart.SelfCheck: " + (ok ? "PASS" : "FAIL"));
             return ok;
         }
@@ -1080,9 +1100,9 @@ namespace Sapphire
             ftxt.enableWordWrapping = true;
             var field = UIBuilder.BuildInputField(codeGo, ftxt);
             field.lineType = TMP_InputField.LineType.MultiLineSubmit;   // wraps, and Enter still places
-            // Letters other than the twirl mark are never valid here; a pasted newline becomes a space.
+            // Letters other than the twirl (t) and midspin (m) marks are never valid here; a pasted newline becomes a space.
             field.onValidateInput = (vText, vAt, ch) => ch == '\n' || ch == '\r' ? ' '
-                : char.IsLetter(ch) && ch != 't' && ch != 'T' ? '\0' : ch;
+                : char.IsLetter(ch) && "tTmM".IndexOf(ch) < 0 ? '\0' : ch;
             var fbar = EventRows.TallBar(fr);
             field.verticalScrollbar = fbar;
             field.enabled = false; field.enabled = true;   // OnEnable hooks the bar up
@@ -1333,7 +1353,7 @@ namespace Sapphire
             reps = Mathf.Clamp(reps, 1, MaxReps);
             var run = new List<AngleStep>(unit.Count * reps);
             for (int r = 0; r < reps; r++) run.AddRange(unit);
-            if (flipFirst) run[0] = new AngleStep(run[0].Angle, !run[0].Twirl);
+            if (flipFirst) run[0] = new AngleStep(run[0].Angle, !run[0].Twirl, run[0].Mid);
             return run;
         }
 
@@ -1356,6 +1376,11 @@ namespace Sapphire
             // saved shape is non-repeating by definition and has to spell the whole run out.
             angles = ExpandRun(angles, RepsOf(pw), pw.FlipFirst);
             if (angles == null) return;
+            if (angles.Exists(a => a.Mid))   // a stored shape is angles + twirls only
+            {
+                if (pw.Hint != null) { pw.Hint.text = Loc.T("midspins can't be stored as a shape"); pw.Hint.color = Theme.DangerText; }
+                return;
+            }
             if (angles.Count > MaxStoredShapeTiles)
             {
                 if (pw.Hint != null) { pw.Hint.text = Loc.T("run too long to store"); pw.Hint.color = Theme.DangerText; }
@@ -1624,12 +1649,17 @@ namespace Sapphire
             var es = EventSystem.current;
             var sel = es != null ? es.currentSelectedGameObject : null;
             if (sel != null)
+            {
+                if (_inline != null && _inline.Field != null && sel == _inline.Field.gameObject && _inline.Root.activeInHierarchy) return _inline;
                 foreach (var p in _pads)
                     if (p != null && p.Field != null && sel == p.Field.gameObject) return p;
+            }
             return _pads.Count > 0 ? _pads[0] : null;
         }
 
-        private static void TickPreview(scnEditor ed)
+        private static void TickPreview(scnEditor ed) => PreviewRun(ed, PreviewPad());
+
+        private static void PreviewRun(scnEditor ed, Pad pw)
         {
             // The Hz tool's own preview is the more specific intent while its panel is up, and
             // two owners fighting for the ghosts every frame would just thrash.
@@ -1637,7 +1667,6 @@ namespace Sapphire
             try { yield = EditorHzTool.IsOpen; } catch { }
             if (yield) { ClearGhosts(); return; }
 
-            var pw = PreviewPad();
             string expr = pw != null && pw.Field != null ? pw.Field.text : null;
             int reps = RepsOf(pw);
             int anchorSeq = GhostPreview.AnchorSeq(ed);
@@ -1653,13 +1682,233 @@ namespace Sapphire
             if (anchorSeq < 0 || steps == null || steps.Count == 0 || steps.Count > MaxGhosts)
             { GhostPreview.Release(GhostOwner); return; }
             var walk = new GhostStep[steps.Count];
-            for (int i = 0; i < steps.Count; i++) walk[i] = new GhostStep(steps[i].Angle, steps[i].Twirl);
+            for (int i = 0; i < steps.Count; i++) walk[i] = new GhostStep(steps[i].Angle, steps[i].Twirl, steps[i].Mid);
             GhostPreview.Show(GhostOwner, ed, anchorSeq, walk);
+        }
+
+        // ── the game's angle input, replaced ───────────────────────────────────
+        /* With "Angle pad as angle input" on, the editor's own angle-input mode (its sunburst button
+           swaps the key pads for a create / create-midspin pair and a number field) shows a one-line
+           pad over that field instead: the whole pad grammar (30t, 90m, (30 30)*2, math), Enter
+           places the run after the selected tile and keeps the text; focus goes to the tile, as
+           with the game's field, so Backspace deletes it and the next Enter places again.
+           The game's widget is only faded (alpha 0, no raycasts) so its mode toggle keeps working,
+           and switching the option off brings it straight back. */
+        private static GameObject _inlineCanvasGo;
+        private static Canvas _inlineCanvas;
+        private static Pad _inline;
+        private static RoundedRectGraphic _inlineFieldBg;
+        private static CanvasGroup _gameArbGroup;
+        private static readonly Vector3[] _arbCorners = new Vector3[4];
+
+        // True while the inline pad is up (the caller previews its run when quick chart is off).
+        private static bool TickInline(scnEditor ed)
+        {
+            var s = MainClass.Settings;
+            GameObject arb = null;
+            TMP_InputField gameField = null;
+            bool want = false;
+            try
+            {
+                if (ed != null) { arb = ed.floorButtonArbitraryContainer; gameField = ed.floorButtonArbitrary; }
+                want = s != null && s.EditorPadAngleInput && MainClass.EditorSuiteOn && ed != null && !ed.playMode
+                       && arb != null && arb.activeInHierarchy && gameField != null && ed.SelectionIsSingle();
+            }
+            catch { want = false; }
+
+            if (arb != null)
+            {
+                if (_gameArbGroup == null || _gameArbGroup.gameObject != arb)
+                    _gameArbGroup = arb.GetComponent<CanvasGroup>() ?? arb.AddComponent<CanvasGroup>();
+                float a = want ? 0f : 1f;
+                if (_gameArbGroup.alpha != a) { _gameArbGroup.alpha = a; _gameArbGroup.blocksRaycasts = !want; }
+                if (want && gameField.isFocused) gameField.DeactivateInputField();
+            }
+            if (!want)
+            {
+                if (_inline != null && _inline.Root.activeSelf)
+                {
+                    if (_inline.Field.isFocused) Deselect();
+                    _inline.Root.SetActive(false);
+                }
+                return false;
+            }
+            if (_inline == null) BuildInline();
+            if (!_inline.Root.activeSelf) _inline.Root.SetActive(true);
+
+            // Over the game's own field, wherever its canvas puts it.
+            try
+            {
+                var fr = (RectTransform)gameField.transform;
+                fr.GetWorldCorners(_arbCorners);
+                var c = fr.GetComponentInParent<Canvas>();
+                var root = c != null ? c.rootCanvas : null;
+                Camera cam = root == null || root.renderMode == RenderMode.ScreenSpaceOverlay ? null
+                           : (root.worldCamera != null ? root.worldCamera : Camera.main);
+                Vector2 mid = (RectTransformUtility.WorldToScreenPoint(cam, _arbCorners[0])
+                               + RectTransformUtility.WorldToScreenPoint(cam, _arbCorners[2])) * 0.5f;
+                ((RectTransform)_inline.Root.transform).anchoredPosition = mid / Mathf.Max(0.01f, _inlineCanvas.scaleFactor);
+            }
+            catch { }
+            // The game's field sits on a world-space canvas, so it zooms with the level; the pad
+            // follows (ortho size = base × userSizeMultiplier × zoomSize) unless the option pins it.
+            float k = 1f;
+            try
+            {
+                var sc = scrCamera.instance;
+                if (!s.EditorPadAngleFixedSize && sc != null) k = 1f / Mathf.Max(0.05f, sc.userSizeMultiplier * sc.zoomSize);
+            }
+            catch { }
+            if (_inline.Root.transform.localScale.x != k) _inline.Root.transform.localScale = new Vector3(k, k, 1f);
+
+            bool bad = _inline.Field.text.Trim().Length > 0 && ParseAngles(_inline.Field.text) == null;
+            var border = bad ? Theme.DangerText : new Color(1f, 1f, 1f, 0.14f);
+            if (_inlineFieldBg.BorderColor != border) { _inlineFieldBg.BorderColor = border; _inlineFieldBg.SetVerticesDirty(); }
+            // Enter with nothing focused places again (the game's own Enter is muted by ArbitraryPatch).
+            if (!_picking && !FieldNav.Typing && !ConfirmBox.OwnsKeys
+                && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
+                DoPlace(_inline);
+            return true;
+        }
+
+        // Enter is the game's create-from-its-field bind; while the pad covers that field, its
+        // stale text must not lay a tile beside the pad's run.
+        [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.CreateArbitraryFloor))]
+        private static class ArbitraryPatch
+        {
+            private static bool Prefix() => _inline == null || !_inline.Root.activeSelf;
+        }
+
+        private static void RestoreGameAngleInput()
+        {
+            if (_gameArbGroup != null) { _gameArbGroup.alpha = 1f; _gameArbGroup.blocksRaycasts = true; }
+            _gameArbGroup = null;
+        }
+
+        private static void BuildInline()
+        {
+            _inlineCanvasGo = new GameObject("SapphireAngleInput", typeof(RectTransform));
+            UnityEngine.Object.DontDestroyOnLoad(_inlineCanvasGo);
+            _inlineCanvas = _inlineCanvasGo.AddComponent<Canvas>();
+            _inlineCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _inlineCanvas.sortingOrder = 880;   // over the level, under every Sapphire window
+            var scaler = _inlineCanvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+            _inlineCanvasGo.AddComponent<GraphicRaycaster>();
+
+            // Right to left: place (⏎), flip the first tile's twirl, clear — the floating pad's verbs.
+            // Three square buttons of one size (sq), so the icons read as a row of keys.
+            const float w = 760f, h = 76f, pad = 6f, sq = h - pad * 2f, gap = 4f;
+            var rootGo = new GameObject("AngleInput", typeof(RectTransform));
+            rootGo.transform.SetParent(_inlineCanvasGo.transform, false);
+            var rr = (RectTransform)rootGo.transform;
+            rr.anchorMin = rr.anchorMax = Vector2.zero;
+            rr.pivot = new Vector2(0.5f, 0.5f);
+            rr.sizeDelta = new Vector2(w, h);
+            var bg = rootGo.AddComponent<RoundedRectGraphic>();
+            bg.Radius = 15f;
+            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.94f);
+            bg.BorderWidth = 1f;
+            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            bg.raycastTarget = true;
+
+            var fieldGo = new GameObject("Field", typeof(RectTransform));
+            fieldGo.transform.SetParent(rootGo.transform, false);
+            var fr = (RectTransform)fieldGo.transform;
+            fr.anchorMin = Vector2.zero; fr.anchorMax = Vector2.one;
+            fr.offsetMin = new Vector2(pad, pad); fr.offsetMax = new Vector2(-pad - sq * 3f - gap * 3f, -pad);
+            _inlineFieldBg = fieldGo.AddComponent<RoundedRectGraphic>();
+            _inlineFieldBg.Radius = 8f;
+            _inlineFieldBg.color = new Color(1f, 1f, 1f, 0.06f);
+            _inlineFieldBg.BorderWidth = 1f;
+            _inlineFieldBg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            _inlineFieldBg.raycastTarget = true;
+            fieldGo.AddComponent<RectMask2D>();
+
+            var phGo = new GameObject("Placeholder", typeof(RectTransform));
+            phGo.transform.SetParent(fieldGo.transform, false);
+            var phr = (RectTransform)phGo.transform;
+            phr.anchorMin = Vector2.zero; phr.anchorMax = Vector2.one;
+            phr.offsetMin = phr.offsetMax = Vector2.zero;
+            var ph = UIBuilder.Tmp(phGo, Loc.T("angles: 90  60t  90m  (30 30)*2"), 25f, TextAnchor.MiddleLeft, Theme.TextMuted);
+            ph.margin = new Vector4(12f, 0f, 4f, 0f);
+            ph.raycastTarget = false;
+
+            var tGo = new GameObject("Text", typeof(RectTransform));
+            tGo.transform.SetParent(fieldGo.transform, false);
+            var tr = (RectTransform)tGo.transform;
+            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
+            tr.offsetMin = tr.offsetMax = Vector2.zero;
+            var txt = UIBuilder.Tmp(tGo, "", 30f, TextAnchor.MiddleLeft, Theme.Text);
+            txt.margin = new Vector4(12f, 0f, 4f, 0f);
+            txt.richText = false;
+            txt.enableWordWrapping = false;
+            var field = UIBuilder.BuildInputField(fieldGo, txt);
+            field.placeholder = ph;
+            field.lineType = TMP_InputField.LineType.SingleLine;
+            field.onValidateInput = (vText, vAt, ch) => char.IsLetter(ch) && "tTmM".IndexOf(ch) < 0 ? '\0' : ch;
+
+            _inline = new Pad { Root = rootGo, Field = field, FieldText = txt };
+            // Enter places and keeps the text; DoPlace hands focus to the tile like the game's own
+            // field, so Backspace deletes the tile and the next Enter (TickInline) places again.
+            field.onSubmit.AddListener(_ => { if (_inline != null) DoPlace(_inline); });
+
+            var goBtn = new GameObject("Place", typeof(RectTransform));
+            goBtn.transform.SetParent(rootGo.transform, false);
+            var gr = (RectTransform)goBtn.transform;
+            gr.anchorMin = gr.anchorMax = gr.pivot = new Vector2(1f, 0.5f);
+            gr.anchoredPosition = new Vector2(-pad, 0f);
+            gr.sizeDelta = new Vector2(sq, sq);
+            var gbg = goBtn.AddComponent<RoundedRectGraphic>();
+            gbg.Radius = 8f;
+            gbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.55f);
+            gbg.raycastTarget = true;
+            PanelKit.Icon(goBtn, "enter", Theme.Text, sq * 0.6f);
+            goBtn.AddComponent<Hover>().Init(gbg, gbg.color, new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.8f));
+            ClickHandler.Attach(goBtn, () => { if (_inline != null) DoPlace(_inline); });
+
+            // Both hand the caret back, so the next keystroke still lands in the field.
+            _inline.TwirlBtn = InlineKey(PanelKit.HeadBtn(rootGo, 0f, null, "swirl", Loc.T("Flip the first tile's twirl"), () =>
+            {
+                if (_inline == null) return;
+                FlipFirstTwirl(_inline);
+                if (!_inline.FlipFirst) PanelKit.HeadBtnRest(_inline.TwirlBtn, InlineKeyRest);
+                _inline.Field.ActivateInputField();
+            }), pad + sq + gap, sq);
+            InlineKey(PanelKit.HeadBtn(rootGo, 0f, null, "trash", Loc.T("Clear"), () =>
+            {
+                if (_inline == null) return;
+                _inline.Field.text = "";
+                _inline.Field.ActivateInputField();
+            }), pad + (sq + gap) * 2f, sq);
+            rootGo.SetActive(false);
+        }
+
+        private static readonly Color InlineKeyRest = new Color(1f, 1f, 1f, 0.06f);
+
+        // A title-bar button reshaped into a square key `side` wide, `right` in from the pad's edge.
+        private static RoundedRectGraphic InlineKey(RoundedRectGraphic wash, float right, float side)
+        {
+            var r = wash.rectTransform;
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(1f, 0.5f);
+            r.anchoredPosition = new Vector2(-right, 0f);
+            r.sizeDelta = new Vector2(side, side);
+            wash.Radius = 8f;
+            PanelKit.HeadBtnRest(wash, InlineKeyRest);
+            var icon = r.Find("Icon") as RectTransform;
+            if (icon != null) icon.sizeDelta = new Vector2(side * 0.6f, side * 0.6f);
+            return wash;
         }
 
         // ── teardown ───────────────────────────────────────────────────────────
         internal static void Dispose()
         {
+            RestoreGameAngleInput();
+            if (_inlineCanvasGo != null) UnityEngine.Object.Destroy(_inlineCanvasGo);
+            _inlineCanvasGo = null; _inline = null; _inlineCanvas = null;
             ClearGhosts(); _ghostSig = long.MinValue;
             _picking = false;
             _pads.Clear();

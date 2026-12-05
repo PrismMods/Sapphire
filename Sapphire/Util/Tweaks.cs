@@ -590,6 +590,19 @@ namespace Sapphire
                 foreach (var f in ed.selectedFloors)
                     if (f != null) sum += (float)(f.angleLength * Mathf.Rad2Deg);
             }
+            double levelBpm = 100.0;
+            try { var ld0 = scnGame.instance != null ? scnGame.instance.levelData : null; if (ld0 != null && ld0.bpm > 1f) levelBpm = ld0.bpm; }
+            catch { }
+            int upTo = -1;
+            foreach (var f in ed.selectedFloors) if (f != null && f.seqID > upTo) upTo = f.seqID;
+            bool based = WalkBase(ed.floors, levelBpm, upTo);
+            // The note each sweep plays in the detected base tempo, not the tile's own BPM.
+            float noteDeg = based ? BaseDeg(fl, levelBpm) : deg, noteSum = noteDeg;
+            if (based && count > 1)
+            {
+                noteSum = 0f;
+                foreach (var f in ed.selectedFloors) if (f != null) noteSum += BaseDeg(f, levelBpm);
+            }
             /* The tile's own pulse (speed × level bpm) and the rate it is actually hit at
                (pulse × 180/angle), both read off the floor itself. The timeline's per-tile table
                is missing while the timeline is off and stale right after an angle edit, and its
@@ -607,26 +620,18 @@ namespace Sapphire
                 }
             }
             catch { }
-            /* How far the tile's hit sits from the beat grid: entryBeat is the game's own count of
-               180° units from tile 1's hit (pauses and holds included), so whole numbers are on beat. */
-            double beat = fl.entryBeat;
-            /* scrLevelMaker.CalculateFloorEntryTimes stops one floor short (i < Count − 1), so the last
-               floor keeps a stale entryBeat and read as on beat whatever led into it. */
-            try
+            /* Where this tile's sweep starts on the base-tempo beat grid: its hit, plus its own pause
+               and hold, which come before the sweep. The game's entryBeat can't serve: it counts
+               180° units at each tile's own speed and leaves holds out. The remainder is quoted in
+               degrees at this tile's speed, i.e. the angle that lands the next tile on the beat. */
+            if (s.EditorBeatGap && based && fl.seqID >= 1)
             {
-                int last = ed.floors.Count - 1;
-                if (fl.seqID == last && last >= 1)
-                {
-                    var p = ed.floors[last - 1];
-                    beat = last == 1 ? 0.0 : p.entryBeat + p.angleLength / System.Math.PI + p.extraBeats;
-                }
-            }
-            catch { }
-            if (s.EditorBeatGap && beat >= 0.0)
-            {
+                int i = fl.seqID;
+                double tileBpm = levelBpm * fl.speed;
+                double beat = _beat[i] + (fl.extraBeats + 2.0 * fl.holdLength) * _base[i] / tileBpm;
                 double frac = beat - System.Math.Floor(beat);
                 eff += frac < 1e-4 || frac > 1.0 - 1e-4 ? "  ·  " + Loc.T("on beat")
-                    : "  ·  " + string.Format(Loc.T("{0}° to next beat"), ((1.0 - frac) * 180.0).ToString("0.##"));
+                    : "  ·  " + string.Format(Loc.T("{0}° to next beat"), ((1.0 - frac) * 180.0 * tileBpm / _base[i]).ToString("0.##"));
             }
             if (_angleText != null && _angleCanvas != null)
             {
@@ -637,16 +642,19 @@ namespace Sapphire
             if (_angleText != null && (!Mathf.Approximately(deg, _lastAngleDeg)
                                        || count != _lastAngleCount
                                        || !Mathf.Approximately(sum, _lastAngleSum)
-                                       || eff != _lastEff))
+                                       || eff != _lastEff
+                                       || !Mathf.Approximately(noteDeg, _lastNoteDeg)
+                                       || !Mathf.Approximately(noteSum, _lastNoteSum)))
             {
                 _lastAngleDeg = deg; _lastAngleCount = count; _lastAngleSum = sum; _lastEff = eff;
+                _lastNoteDeg = noteDeg; _lastNoteSum = noteSum;
                 _angleText.text = count > 1
-                    ? $"Angle {deg:0.##}°{Note(deg)}{eff}  ·  Σ {sum:0.##}°{Note(sum)}  ({count} tiles)"
-                    : $"Angle {deg:0.##}°{Note(deg)}{eff}";
+                    ? $"Angle {deg:0.##}°{Note(noteDeg)}{eff}  ·  Σ {sum:0.##}°{Note(noteSum)}  ({count} tiles)"
+                    : $"Angle {deg:0.##}°{Note(noteDeg)}{eff}";
             }
         }
 
-        /* The note a sweep plays at the tile's own speed (180° = one beat = ♩): dotted values get a
+        /* The note a sweep plays in the base tempo (180° there = one beat = ♩): dotted values get a
            dot, triplets a ³. Glyphs come from SapphireSymbols (Misc Symbols block). */
         private static readonly float[] NoteDeg = { 270f, 180f, 135f, 120f, 90f, 60f, 45f, 30f };
         private static readonly string[] NoteGlyph = { "\u2669.", "\u2669", "\u266A.", "\u2669\u00B3", "\u266A", "\u266A\u00B3", "\u266C", "\u266C\u00B3" };
@@ -658,8 +666,52 @@ namespace Sapphire
             return "";
         }
 
+        /* The base tempo, read off the chart the way Chart Analysis reads it: a speed change that
+           is a power of two or a magic-shape ratio keeps the base (a subdivision, not new music),
+           anything else moves it by that ratio folded into the octave. It starts at the level BPM
+           folded into the band charters write a base in (AudioAnalysis.ToBand, 80-300). _beat[i]
+           counts base beats from tile 1's hit to tile i's, through every sweep, pause and hold at
+           its own speed, so speed sections, pauses and holds all move the grid as they move the song.
+           ponytail: walks every floor up to the selection each frame (cheap next to the editor's
+           own per-frame work); cache on an edit signature if huge levels show it. */
+        private static double[] _base = new double[0], _beat = new double[0];
+
+        private static bool WalkBase(System.Collections.Generic.List<scrFloor> floors, double levelBpm, int upTo)
+        {
+            try
+            {
+                if (floors == null || levelBpm <= 0.0 || upTo < 0 || upTo >= floors.Count) return false;
+                if (_base.Length < floors.Count) { _base = new double[floors.Count + 256]; _beat = new double[floors.Count + 256]; }
+                double basis = 0.0, beat = 0.0;
+                float prev = 0f;
+                for (int i = 0; i <= upTo; i++)
+                {
+                    var f = floors[i];
+                    float sp = f != null && f.speed > 0f ? f.speed : (prev > 0f ? prev : 1f);
+                    if (prev <= 0f) basis = AudioAnalysis.ToBand((float)(levelBpm * sp));
+                    else if (Mathf.Abs(sp - prev) > 1e-6f && !EditorChartAnalysis.KeepsBase(sp / prev))
+                        basis *= EditorChartAnalysis.FoldRatio(sp / prev);
+                    prev = sp;
+                    _base[i] = basis;
+                    _beat[i] = beat;
+                    if (i >= 1 && f != null)
+                        beat += (f.angleLength / System.Math.PI + f.extraBeats + 2.0 * f.holdLength) * basis / (levelBpm * sp);
+                }
+                return basis > 0.0;
+            }
+            catch { return false; }
+        }
+
+        // A tile's sweep as the angle it would be at the base tempo (same duration).
+        private static float BaseDeg(scrFloor f, double levelBpm)
+        {
+            double tileBpm = levelBpm * f.speed;
+            return tileBpm > 0.0 ? (float)(f.angleLength * Mathf.Rad2Deg * _base[f.seqID] / tileBpm) : 0f;
+        }
+
         private static float _lastAngleDeg = float.NaN;
         private static float _lastAngleSum = float.NaN;
+        private static float _lastNoteDeg = float.NaN, _lastNoteSum = float.NaN;
         private static string _lastEff = null;
         private static int _lastAngleCount = -1;
 
