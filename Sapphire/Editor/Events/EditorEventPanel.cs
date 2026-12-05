@@ -90,6 +90,8 @@ namespace Sapphire
         private static List<ADOFAI.LevelEvent> _tile = new List<ADOFAI.LevelEvent>();   // the tile's events, folder markers too, in level order
         // Non-empty: the browser shows the tile's events that match, from every folder (Matches).
         private static string _search = "";
+        // The user went up from the page of a tile's only event: it stays closed on this tile.
+        private static bool _loneLeft;
         private static int _histAt;
         private static readonly FileBrowserKit.Marquee _mq = new FileBrowserKit.Marquee();
         private static readonly HashSet<ADOFAI.LevelEvent> _mqBase = new HashSet<ADOFAI.LevelEvent>(), _mqHit = new HashSet<ADOFAI.LevelEvent>();
@@ -220,6 +222,7 @@ namespace Sapphire
             {
                 _floor = floor; SeedExpansion(); _scroll = 0f; _dirty = true; _animList = true;
                 _sel.Clear(); _anchor = null; _gameSel = null; _detail = null;   // selection is per-tile
+                _loneLeft = false;
                 ResetNav();
                 _mq.End();
             }
@@ -570,6 +573,17 @@ namespace Sapphire
             _tile = events;
             _layout = EventFolders.Read(events);
             if (_detail != null && !events.Contains(_detail)) _detail = null;
+            // a tile with a single event shows its settings straight away, until the user goes up
+            if (_detail == null && !_loneLeft && _search.Length == 0)
+            {
+                var real = events.FindAll(e => !EventFolders.IsMarker(e));
+                if (real.Count == 1)
+                {
+                    _detail = real[0];
+                    _sel.Clear(); _sel.Add(_detail); _anchor = _gameSel = _detail;
+                    var lp = _hist[_histAt]; lp.Detail = _detail; _hist[_histAt] = lp;
+                }
+            }
             // a page shows in the folder its event is in (Focus from elsewhere, an undo)
             int df = _detail != null ? _layout.Of(_detail) : _vfolder;
             if (_layout.Get(df) == null) df = -1;
@@ -1073,6 +1087,7 @@ namespace Sapphire
         // Up from a page: to the stack its event is in (icon view), else the tile.
         private static void CloseDetail()
         {
+            _loneLeft = true;
             var d = _detail;
             int t = -1;
             if (d != null && _icons)

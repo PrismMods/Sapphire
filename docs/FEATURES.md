@@ -59,7 +59,9 @@ Other QoL tools:
   ranges and more), a drag from empty space draws a selection rectangle, and a double-click on an
   event opens its settings on a page of their own. The path bar on top reads `#12 / Move Camera /
   2`: `←` / `→` step through the places visited and `↑` (or `Esc` on a page) goes up one level.
-  `↑` / `↓` step through the tile's events while no text field has the keyboard. A page starts
+  `↑` / `↓` step through the tile's events while no text field has the keyboard. A tile with a
+  single event opens straight on its settings, and stays there until you go up (`↑` or `Esc`).
+  A page starts
   with `3 / 12`: type a number into it to go to that event, or step with `▲` / `▼` beside it.
   The selection bar (`N selected · Edit · Copy · Delete`, Delete in red) always shows, its buttons
   faded while nothing is selected; Delete asks first only for more than one event.
