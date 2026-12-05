@@ -965,12 +965,24 @@ namespace Sapphire
         // hence the negative offsets.
         private static Vector2 DefaultPadPos(float w, float h)
         {
-            if (_root == null || _root.rect.width < 100f)
-                return new Vector2(-PadMargin, -(EditorMasterSwitch.ChromeBottom + 12f));
+            Vector2 c = ScaledScreen();
+            if (c.x < 100f) return new Vector2(-PadMargin, -(EditorMasterSwitch.ChromeBottom + 12f));
             float below = 0f;
             try { below = EditorEvents.BottomChromeTop; } catch { }
             below = Mathf.Max(below, PadMargin);
-            return new Vector2(-(_root.rect.width - w) * 0.5f, -(_root.rect.height - h - below));
+            return new Vector2(-(c.x - w) * 0.5f, -(c.y - h - below));
+        }
+
+        /* The canvas size its scaler settles on (CanvasScaler's MatchWidthOrHeight formula). The
+           first pad spawns the frame the canvas is made, before the scaler has applied, while
+           _root still reports raw screen pixels: centring against that put the pad far left. */
+        private static Vector2 ScaledScreen()
+        {
+            var sc = _canvasGo != null ? _canvasGo.GetComponent<CanvasScaler>() : null;
+            if (sc == null || Screen.width <= 0 || Screen.height <= 0) return _root != null ? _root.rect.size : Vector2.zero;
+            var r = sc.referenceResolution;
+            float s = Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(Screen.width / r.x, 2f), Mathf.Log(Screen.height / r.y, 2f), sc.matchWidthOrHeight));
+            return new Vector2(Screen.width / s, Screen.height / s);
         }
 
         /* One runnable check for the rule that decides what actually gets built. The subtle part
