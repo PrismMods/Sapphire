@@ -922,7 +922,7 @@ namespace Sapphire
             else TypeFace(c.Box, type, true);
             int row = AddRow(key, events, pos.y, grid.CellH);
             _cellHits.Add(new KeyValuePair<RectTransform, int>(c.Box, row));
-            UI.ClickHandler.Attach(c.Go, () => SelectRow(events, key, open));
+            UI.ClickHandler.Attach(c.Go, () => SelectRow(events, key, open, stack));
             c.Go.AddComponent<EventDragSource>().Events = () => DragSet(events);
             DropBefore(c.Go, events[0], name);
             WhatItChanges(c.Go, events, name);
@@ -976,15 +976,16 @@ namespace Sapphire
         // ── free selection (ctrl toggle · shift range) ───────────────────────
 
         /* A plain click opens (user call): an event's page, a stack, a type's row in the list.
-           Ctrl/Shift and the rectangle select instead. An event opened is the selection; a group
-           opened selects none of its events, so they don't all light up under it. */
-        private static void SelectRow(List<ADOFAI.LevelEvent> rowEvents, long key, Action open)
+           Ctrl/Shift and the rectangle select instead. An event opened is the selection, and so is
+           every event of a stack opened (user call); a list type row opened selects none of its
+           events, so they don't all light up under it. */
+        private static void SelectRow(List<ADOFAI.LevelEvent> rowEvents, long key, Action open, bool all = false)
         {
             _cursorKey = key;
             if (SelectClick(rowEvents)) return;
             _rowAnchorKey = key;
             _sel.Clear();
-            if (rowEvents.Count == 1) _sel.Add(rowEvents[0]);
+            if (rowEvents.Count == 1 || all) _sel.UnionWith(rowEvents);
             _anchor = rowEvents[rowEvents.Count - 1];
             _gameSel = rowEvents[0];   // hand the game's hotkeys the row's first event
             open();
@@ -1506,6 +1507,7 @@ namespace Sapphire
             },
             Mixed = key => _multi.Mixed(key),
             Has = key => _multi.Has(key),
+            LabelBeside = true,
         };
 
         internal static void EventAfterCommit(scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi)

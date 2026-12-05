@@ -57,7 +57,8 @@ Other QoL tools:
   (`Move Camera  ×3`) that a click opens into its events; `View: List` switches to the type
   list, where a click opens and closes a type's row in place. Twirls come last. A click on an event
   opens its settings on a page of their own; `Shift` / `Cmd`/`Ctrl`-click and a drag from empty
-  space (a selection rectangle) select instead. Opening a group selects none of its events.
+  space (a selection rectangle) select instead. Opening a stack selects every event in it;
+  opening a type's row in the list selects none of its events.
   Hovering an event shows what it changes (each setting it has on, with its value); hovering a
   group lists its events that way, a few settings each. The path bar on top reads `#12 / Move Camera /
   2`: `←` / `→` step through the places visited and `↑` (or `Esc` on a page) goes up one level.
@@ -686,6 +687,9 @@ right sidebar works the same way; it just starts with no tabs on it.
   takes the whole change back. Enter on a selected decoration, or `Edit settings` in the
   right-click menu, opens it for the selection. The inspector lays its rows out in
   side-by-side columns (more columns as the window widens) with the decoration's preview on top.
+  Each setting's field sits on its label's row, to the right, as on the event panel's pages, so
+  a switched-on setting takes no more height than a switched-off one; a long text, the particle
+  settings and a column too narrow for the field keep the label above.
   Object, text and particle decorations get a live snapshot as their thumbnail. Decorations is a
   left-rail tab right after Events by default.
   - **Icon view** (*View: Icons*, the view it opens in) — a grid of big light-blue folder icons with the name centred
@@ -753,7 +757,7 @@ right sidebar works the same way; it just starts with no tabs on it.
   decoration inspector does for several decorations. It shows the settings every selected event
   has, marked `· mixed` in yellow where their values differ, and a change goes to each of them, only the part
   changed (a position's X leaves every Y). One undo takes it back. The page's trash deletes the
-  whole selection.
+  whole selection. On every settings page here a field sits beside its label, not under it.
 - **Tag autocomplete** — tag fields (a decoration's tag, `eventTag`, the tags RepeatEvents and
   conditional events point at), the bulk-edit filter and the decoration search suggest matching
   tags as you type. `Tab` takes the first suggestion, `Tab` again cycles; with nothing to

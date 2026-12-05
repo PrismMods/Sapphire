@@ -30,6 +30,7 @@ namespace Sapphire
             public bool Scratch;
             public Func<string, bool> Mixed;  // the setting differs across what's being edited together
             public Func<string, bool> Has;    // null or true: the row is shown
+            public bool LabelBeside;          // label left, field right on one row, where the field still fits
         }
 
         // render every visible property of `evt` (from its registry info), return ending y
@@ -198,9 +199,32 @@ namespace Sapphire
                 LabelToggle(content, x, y, w, RowH, toggleDisabled);
                 return y - (RowH + Gap);
             }
-            // Enabled + can-disable: clicking the label row also toggles (a transparent hit over the
-            // label only — clear of the field below).
-            var lblHit = canDisable ? LabelToggle(content, x, y, w, 16f, toggleDisabled) : null;
+            // A LongString (an editor comment) is multi-line in vanilla; one line hid all but its start.
+            bool longText = false;
+            try { longText = pi.type == ADOFAI.PropertyType.LongString; } catch { }
+            /* Beside: the label takes a column on the field's own row (user call: saves height).
+               Multi-line text, the particle rows and a field that would get too narrow (a pair of
+               fields needs more) keep the label above. */
+            // one label column for the page, a row's radio inside it, so every field starts at one x
+            float lw = Mathf.Clamp((panelW - Pad * 2f) * 0.4f, 100f, 170f) - (x - Pad);
+            bool beside = c.LabelBeside && !longText && !(val is bool)
+                && !(val is Tuple<float, float>) && !(val is Tuple<Vector2, Vector2>)
+                && !(val is ADOFAI.Editor.Models.SerializedMinMaxGradient)
+                && w - lw - Gap >= (val is Vector2 || val is Tuple<int, TileRelativeTo> ? 140f : 100f);
+            // Enabled + can-disable: clicking the label also toggles (a transparent hit over the
+            // label only — clear of the field).
+            var lblHit = canDisable ? LabelToggle(content, x, y, beside ? lw : w, beside ? RowH : 16f, toggleDisabled) : null;
+            // The label, above the field or beside it; x / w / y move on to where the field goes.
+            GameObject Head()
+            {
+                if (!beside) { var above = Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f; return above; }
+                var go = Label(content, lbl, x, y, lw, RowH, lblCol);
+                var t = go.GetComponent<TextMeshProUGUI>();
+                t.enableWordWrapping = true;   // a long name (or the mixed mark) wraps and shrinks to fit
+                t.enableAutoSizing = true; t.fontSizeMin = 8f; t.fontSizeMax = 11.5f;
+                x += lw + Gap; w -= lw + Gap;
+                return go;
+            }
             string k = key;
             var e2 = evt;
             var p2 = pi;
@@ -229,7 +253,7 @@ namespace Sapphire
             }
             if (val is DG.Tweening.Ease ez)
             {
-                Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f;
+                Head();
                 RoundedRectGraphic bg = null;
                 bg = Cell(content, LocEnum("Ease", ez.ToString()), x, y, w, RowH, () =>
                 {
@@ -240,7 +264,7 @@ namespace Sapphire
             }
             if (val is Enum en)
             {
-                Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f;
+                Head();
                 var et = en.GetType();
                 var arr = Enum.GetValues(et);
                 var labels = new System.Collections.Generic.List<string>(arr.Length);
@@ -267,7 +291,7 @@ namespace Sapphire
                 string tn = strOptsType;
                 int cur = Mathf.Max(0, Array.IndexOf(strOpts, sv));
                 var opts = strOpts;
-                Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f;
+                Head();
                 var labels = new System.Collections.Generic.List<string>(opts.Length);
                 foreach (var o in opts) labels.Add(LocEnum(tn, o));
                 if (opts.Length == 2)
@@ -286,7 +310,7 @@ namespace Sapphire
             }
             if (val is Vector2 v2)
             {
-                Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f;
+                Head();
                 float fw = (w - Gap) * 0.5f;
                 MarkFormula(InputRow(content, x, y, fw, LevelVars.FormulaOf(e2, k + ".x") ?? VecComp(v2.x),
                     sv => CommitVec(c, ed, e2, p2, k, true, sv, v2)), e2, k + ".x", VecComp(v2.x));
@@ -296,7 +320,7 @@ namespace Sapphire
             }
             if (val is Tuple<int, TileRelativeTo> tile)
             {
-                Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f;
+                Head();
                 float fw = (w - Gap) * 0.45f;
                 InputRow(content, x, y, fw, tile.Item1.ToString(), sv =>
                 {
@@ -340,11 +364,8 @@ namespace Sapphire
             // browse button on exactly the field that most needs one.
             bool isFile = false;
             try { isFile = pi.type == ADOFAI.PropertyType.File; } catch { }
-            // A LongString (an editor comment) is multi-line in vanilla; one line hid all but its start.
-            bool longText = false;
-            try { longText = pi.type == ADOFAI.PropertyType.LongString; } catch { }
             int lines = longText ? 2 : 1;   // the least; a long text grows its field (FitTall)
-            var lblGo = Label(content, lbl, x, y, w, 16f, lblCol); y -= 18f;
+            var lblGo = Head();
             /* data[key] holds the BOXED, TYPED value. Anything the branches above didn't claim
                would be rendered by FormatVal as a type name and written back by CommitText as
                a STRING — that is what destroys a particle's FloatPair/gradient values. Show it

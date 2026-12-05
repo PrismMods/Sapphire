@@ -57,6 +57,7 @@ namespace Sapphire
             // edit still rebuilds the shell and picks up the new title (e.g. tag changed).
             AfterCommit = (ed, evt, pi) => { _multi.Spread(evt); try { ed.UpdateDecorationObjects(); } catch { } _built = null; },
             Mixed = key => _multi.Mixed(key),
+            LabelBeside = true,
         };
 
         internal static void Tick()
