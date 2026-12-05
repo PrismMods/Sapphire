@@ -650,8 +650,22 @@ namespace Sapphire
                 if (!g.TryGetValue(key, out lst)) { lst = new List<int>(); g[key] = lst; o.Add(key); }
                 lst.Add(i);
             }
+            // A tag only one decoration carries is no group: it sits loose, after the groups.
+            List<int> flat = null;
+            for (int k = r.Order.Count - 1; k >= 0; k--)
+            {
+                string key = r.Order[k];
+                if (!IsTagGroup(key) || r.Of[key].Count != 1) continue;
+                if (flat == null && !r.Of.TryGetValue(FlatRun, out flat)) { flat = new List<int>(); r.Of[FlatRun] = flat; r.Order.Add(FlatRun); }
+                flat.Add(r.Of[key][0]);
+                r.Of.Remove(key);
+                r.Order.RemoveAt(k);
+            }
+            if (flat != null) flat.Sort();
             return r;
         }
+
+        private static bool IsTagGroup(string key) => key != MtFolder && key != DropFolder && key != HideMidFolder && key != FlatRun;
 
         private static string GroupKey(string tag) =>
             BeatDrops.Owns(tag) ? DropFolder : EditorTrackKit.Owns(tag) ? HideMidFolder : _byTag ? tag : FlatRun;
@@ -673,6 +687,19 @@ namespace Sapphire
             return MultitrackLayout.HasToken(tag, MultitrackInsertWriter.Token) ? Loc.T("Inserted hit tiles") : null;
         }
 
+        // Whether tag group g in user folder f holds more than one decoration (one is no group).
+        private static bool Shared(scnEditor ed, int f, string g)
+        {
+            if (!IsTagGroup(g)) return true;
+            int n = 0;
+            foreach (var d in DecoList(ed))
+            {
+                string tag = DecoTag(d);
+                if (MultitrackGroup(d, tag) == null && GroupKey(tag) == g && DecoFolders.Of(ed, d) == f && ++n > 1) return true;
+            }
+            return false;
+        }
+
         // Opens what a decoration sits in, so a new or duplicated one is on screen: its folders and
         // group in the list, its folder and group in the icon view.
         private static void ExpandFor(scnEditor ed, ADOFAI.LevelEvent evt)
@@ -682,7 +709,7 @@ namespace Sapphire
             string tag = DecoTag(evt), mt = MultitrackGroup(evt, tag), g = mt != null ? MtFolder : GroupKey(tag);
             _decoExpanded.Add(Pre(f) + g);
             if (mt != null) _decoExpanded.Add(Pre(f) + MtFolder + mt);
-            if (_icons) Go(f, mt != null ? MtFolder + mt : g == FlatRun ? null : g);
+            if (_icons) Go(f, mt != null ? MtFolder + mt : g == FlatRun || !Shared(ed, f, g) ? null : g);
         }
 
         // ── list view: user folders, then the level's built-in groups, at every level ──
@@ -817,8 +844,11 @@ namespace Sapphire
 
         private static float RenderIcons(scnEditor ed, List<LevelEvent> decos, float w, float y)
         {
-            y = PathBar(ed, w, y);
             var g = GroupLevel(decos, Here(_cwd));
+            // a group down to one decoration (or none) is gone; a search may only be hiding it
+            if (_vdir != null && IsTagGroup(_vdir) && !_vdir.StartsWith(MtFolder, StringComparison.Ordinal)
+                && !g.Of.ContainsKey(_vdir) && _search.Length == 0) _vdir = null;
+            y = PathBar(ed, w, y);
             var items = new List<IconItem>();
             List<int> lst;
             if (_vdir == null)
