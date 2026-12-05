@@ -977,13 +977,15 @@ namespace Sapphire
 
         /* A plain click opens (user call): an event's page, a stack, a type's row in the list.
            Ctrl/Shift and the rectangle select instead, a stack or type row all of its events. An
-           event opened is the selection; a group opened selects none of its events (user call). */
+           event opened is the selection; a group opened selects none of its events (user call),
+           unless it was selected that way first: then its events stay selected inside it. */
         private static void SelectRow(List<ADOFAI.LevelEvent> rowEvents, long key, Action open)
         {
             _cursorKey = key;
             if (SelectClick(rowEvents)) return;
             _rowAnchorKey = key;
-            _sel.Clear();
+            bool kept = rowEvents.Count > 1 && rowEvents.TrueForAll(_sel.Contains);
+            if (!kept) _sel.Clear();
             if (rowEvents.Count == 1) _sel.Add(rowEvents[0]);
             _anchor = rowEvents[rowEvents.Count - 1];
             _gameSel = rowEvents[0];   // hand the game's hotkeys the row's first event
