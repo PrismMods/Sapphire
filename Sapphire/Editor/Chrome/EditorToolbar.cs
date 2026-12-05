@@ -2599,7 +2599,7 @@ namespace Sapphire
                 {
                     var r = (RectTransform)_dialogGo.transform;
                     if (_dialogGo.name == "CircleDialog") _circleDialogPos = r.anchoredPosition;
-                    else if (_dialogGo.name == "PseudoBatchDialog") _batchDialogPos = r.anchoredPosition;
+                    else if (_dialogGo.name == "PseudoBatchDialog" || _dialogGo.name == "RepeatDialog") _batchDialogPos = r.anchoredPosition;
                 }
                 catch { }
                 UnityEngine.Object.Destroy(_dialogGo);
@@ -2849,6 +2849,52 @@ namespace Sapphire
             MakeButton(card, Loc.T("Cancel"), BtnKind.Neutral, new Vector2(bx, y), CloseDialog);
             y -= 34f + 18f;
 
+            card.sizeDelta = new Vector2(w, -y);
+            AttachFloatingChrome(card);
+        }
+
+        // Tile menu → Repeat…: how many copies, with or without events, each turned a further
+        // step (Magic Shape style). Remembered for the session.
+        private static int _repeatCount = 1;
+        private static bool _repeatEvents = true;
+        private static string _repeatRotate = "0";
+
+        internal static void OpenRepeatDialog()
+        {
+            if (_canvasGo == null) return;
+            CloseDialog();
+            int n = 0;
+            bool canRotate = true;
+            try { n = scnEditor.instance.selectedFloors.Count; canRotate = !ADOBase.lm.isOldLevel; } catch { }
+
+            const float w = 320f, padX = 22f;
+            var card = MakeFloatingCard("RepeatDialog", w, _batchDialogPos);
+            float y = -20f;
+            MakeLabel(card, string.Format(Loc.T("Repeat {0} tiles"), n), padX, y, 16f, Theme.Text, TextAnchor.UpperLeft)
+                .fontStyle = FontStyles.Bold;
+            y -= 40f;
+            var countF = MakeLabeledField(card, Loc.T("Times"), y, _repeatCount.ToString(CultureInfo.InvariantCulture), w, padX);
+            y -= 40f;
+            TMP_InputField rotF = null;
+            if (canRotate)
+            {
+                rotF = MakeLabeledField(card, Loc.T("Rotate each copy by (°)"), y, _repeatRotate, w, padX);
+                y -= 40f;
+            }
+            MakeCheckbox(card, Loc.T("Copy events"), padX, y, w, () => _repeatEvents, v => _repeatEvents = v);
+            y -= 42f;
+            float bx = -padX;
+            bx -= MakeButton(card, Loc.T("Apply"), BtnKind.Positive, new Vector2(bx, y), () =>
+            {
+                _repeatCount = Mathf.Clamp(ParseInt(countF, _repeatCount), 1, 64);
+                double rot = 0.0;
+                if (rotF != null && ExprEval.TryParseDouble(rotF.text, out var d)) { rot = d; _repeatRotate = rotF.text; }
+                int count = _repeatCount;
+                bool events = _repeatEvents;
+                OnSelection((ed, _) => SelectionOps.Repeat(ed, count, events, rot));
+            }) + 10f;
+            MakeButton(card, Loc.T("Cancel"), BtnKind.Neutral, new Vector2(bx, y), CloseDialog);
+            y -= 34f + 18f;
             card.sizeDelta = new Vector2(w, -y);
             AttachFloatingChrome(card);
         }

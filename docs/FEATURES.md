@@ -491,8 +491,18 @@ right sidebar works the same way; it just starts with no tabs on it.
 - **Right-click on a multi-selection** — right-clicking *inside* a selection of two or more
   tiles opens Sapphire's own menu (copy, cut, delete (safe), add twirls, repeat, duplicate, move)
   and leaves the selection intact; clicking outside it re-selects and gives the single-tile menu
-  as before. The multi-selection verbs are not wired up yet and say so when clicked; *Select
-  midspins* is: the selection's midspins become the picks (below).
+  as before. *Copy* and *Cut* are the game's own. *Delete (safe)* first saves the tiles, with
+  their events and attached decorations, to `SafeDeletes.json` in the mod folder (the last 20
+  deletes, kept across sessions); right-click a single tile → *Restore deleted tiles…* lists
+  them and puts the one you pick back after that tile. *Add twirls* puts a twirl on every
+  selected tile that has none. *Repeat…* asks how many copies, whether events come along, and
+  an optional turn per copy (copy k turns k × the angle, as in Magic Shape; midspins stay put;
+  angle-based levels only); the copies go right after the selection and become the selection.
+  *Duplicate* is one full copy with events. *Move* shows the tiles as dots under the cursor,
+  snapped to half tiles (hold Alt for free placement); a click adds a Move Track on the first
+  tile that moves the whole span there (duration 0), Esc cancels. Each verb is one undo step,
+  and the ones that borrow the game's tile clipboard put yours back afterwards. *Select
+  midspins* turns the selection's midspins into picks (below).
 - **Picks (Option/Alt-click)** — Option-click (Alt-click) a tile to add it to a pick set, again to
   drop it, like Ctrl+click elsewhere; picked tiles get a ring. The first pick starts from the
   current selection. The game's own selection is one unbroken range, so its keys (delete, copy,

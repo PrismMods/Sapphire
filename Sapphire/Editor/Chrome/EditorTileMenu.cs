@@ -28,6 +28,7 @@ namespace Sapphire
         {
             EditorPicks.Tick();
             BeatDrops.Tick();
+            SelectionOps.Tick();
             var s = MainClass.Settings;
             scnEditor ed = null;
             bool want = false;
@@ -87,6 +88,7 @@ namespace Sapphire
         {
             EditorPicks.Dispose();
             BeatDrops.Dispose();
+            SelectionOps.Dispose();
             CloseMenu();
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
             _canvasGo = null; _canvasRect = null;
@@ -216,10 +218,8 @@ namespace Sapphire
 
         private static void OpenMenu(Vector3 screenPos, bool multi = false, bool picks = false)
         {
-            /* Two menus. The single-tile one proxies the editor's own verbs; the multi-selection
-               one is Sapphire's, and its items are deliberately unwired — each is a distinct
-               decision about what "repeat" or "safe delete" should mean across a span of tiles,
-               and guessing at those would be worse than saying so. */
+            // Two menus: the single-tile one proxies the editor's own verbs; the multi-selection
+            // one's span verbs live in SelectionOps.
             var entries = picks
                 ? new List<KeyValuePair<string, Action>>
                 {
@@ -230,13 +230,13 @@ namespace Sapphire
                 : multi
                 ? new List<KeyValuePair<string, Action>>
                 {
-                    Row(Loc.T("Copy"),        NotYet("copy")),
-                    Row(Loc.T("Cut"),         NotYet("cut")),
-                    Row(Loc.T("Delete (safe)"), NotYet("delete")),
-                    Row(Loc.T("Add twirls"),  NotYet("twirls")),
-                    Row(Loc.T("Repeat"),      NotYet("repeat")),
-                    Row(Loc.T("Duplicate"),   NotYet("duplicate")),
-                    Row(Loc.T("Move"),        NotYet("move")),
+                    Row(Loc.T("Copy"),          SelectionOps.Copy),
+                    Row(Loc.T("Cut"),           SelectionOps.Cut),
+                    Row(Loc.T("Delete (safe)"), SelectionOps.SafeDelete),
+                    Row(Loc.T("Add twirls"),    SelectionOps.AddTwirls),
+                    Row(Loc.T("Repeat…"),       _ => EditorToolbar.OpenRepeatDialog()),
+                    Row(Loc.T("Duplicate"),     SelectionOps.Duplicate),
+                    Row(Loc.T("Move"),          SelectionOps.ArmMove),
                 }
                 : new List<KeyValuePair<string, Action>>
                 {
@@ -249,6 +249,10 @@ namespace Sapphire
                     Row(Loc.T("Paste"),     ed => { if (!EditorToolbar.PasteEventClip(ed, true)) ed.PasteFloors(false); }),
                     Row(Loc.T("Delete"),    ed => ed.DeleteSingleSelection(false)),
                 };
+            // Safe-deleted spans come back after the right-clicked tile.
+            if (!picks && !multi && SelectionOps.HasStash)
+                entries.Add(new KeyValuePair<string, Action>(Loc.T("Restore deleted tiles…"),
+                    () => Open(Input.mousePosition, SelectionOps.RestoreRows())));
             if (!picks && EditorPatterns.TabAvailable())
             {
                 entries.Add(Row(Loc.T("Hide / show tile"), EditorTrackKit.ToggleHideSelection));
@@ -305,16 +309,6 @@ namespace Sapphire
                 if (sx <= 0f || sy <= 0f) return;
                 rt.anchoredPosition += new Vector2(dx / sx, dy / sy);
             }
-        }
-
-        // A placeholder that SAYS it is one, rather than a row that silently does nothing.
-        private static Action<scnEditor> NotYet(string what)
-        {
-            return ed =>
-            {
-                try { ed.ShowNotification(Loc.T("Not wired up yet") + " — " + what); } catch { }
-                SapphireLog.Log("TileMenu: multi '" + what + "' is a stub");
-            };
         }
 
         // (label, action) — the action runs against the current scnEditor.
