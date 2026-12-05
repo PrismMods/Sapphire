@@ -655,8 +655,8 @@ right sidebar works the same way; it just starts with no tabs on it.
     nowhere to go; `↑` goes up one level. Multitracks, Beat drops and Hidden midspins are folders
     here too, each with its own icon on the front instead of a preview (a main track and a floating one, falling notes,
     a struck-through midspin tile), like a macOS system folder, so they never pass for your own. With *Group by tags* on, each tag group is a stack, like a macOS desktop stack: the
-    thumbnails of its first two or three decorations piled up, each a little offset and turned,
-    with the tag underneath (one decoration is just its card). Double-click a stack to open it.
+    thumbnails of its first two or three decorations piled up as white-outlined cards, each a
+    little offset and turned, with the tag underneath (one decoration is just its card). Double-click a stack to open it.
   - **Your own folders** — `New folder` makes one in the folder the icon view shows (in the list:
     inside the picked folder, else at the top) and opens its name for editing; Enter or clicking
     away keeps the name, Esc cancels. Folders can sit inside folders. Click a folder to pick it,

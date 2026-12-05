@@ -955,7 +955,7 @@ namespace Sapphire
         // A macOS-style folder: darker back with its tab, lighter front, and on the front a small
         // preview of what's inside, like an app's icon on its folder.
         private static readonly Color FolderBack = new Color(0.36f, 0.64f, 0.90f, 1f), FolderFront = new Color(0.49f, 0.78f, 0.98f, 1f);
-        private static readonly Color CardEdge = new Color(0.9f, 0.9f, 0.93f, 1f), CardShadow = new Color(0f, 0f, 0f, 0.35f);
+        private static readonly Color CardEdge = new Color(0.9f, 0.9f, 0.93f, 1f);
         // card k of a stack (0 = the front one): turn in degrees, and offset as a fraction of the icon
         private static readonly float[] CardTurn = { 0f, -7f, 6f }, CardDx = { 0f, -0.07f, 0.07f }, CardDy = { 0f, 0.04f, 0.06f };
 
@@ -968,8 +968,9 @@ namespace Sapphire
             {
                 var card = Box(box, new Vector2(0.5f, 0.5f), new Vector2(CardDx[k] * s, CardDy[k] * s), c);
                 card.localRotation = Quaternion.Euler(0f, 0f, CardTurn[k]);
-                Part(card, 0.03f, 0.03f, 1.03f, 1.03f, CardShadow, c * 0.06f);
-                Part(card, 0f, 0f, 1f, 1f, CardEdge, c * 0.06f);
+                // a white outline on the panel's own dark, which still hides the cards behind
+                var face = Part(card, 0f, 0f, 1f, 1f, Theme.Panel, c * 0.06f).GetComponent<RoundedRectGraphic>();
+                face.BorderWidth = Mathf.Max(1f, c * 0.03f); face.BorderColor = CardEdge;
                 DecoPreview.Thumb(card, members[k], new Vector2(0f, -c * 0.05f), c * 0.9f);
             }
         }
