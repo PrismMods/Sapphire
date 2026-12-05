@@ -1861,7 +1861,8 @@ namespace Sapphire.UI
     /* Drag handle for the dock dividers. Reports the pointer in DockRoot's top-left space
        (the same space the dock layout uses) back to PanelKit, which resizes the shared sidebar
        width (inner-edge divider) or retimes a stacked pair's height split (between-panel divider). */
-    internal class DockDivider : MonoBehaviour, IDragHandler, IBeginDragHandler, IEndDragHandler
+    internal class DockDivider : MonoBehaviour, IDragHandler, IBeginDragHandler, IEndDragHandler,
+        IPointerEnterHandler, IPointerExitHandler
     {
         private int _side, _index;
         private bool _width;
@@ -1871,8 +1872,15 @@ namespace Sapphire.UI
 
         private void Awake() { _canvas = GetComponentInParent<Canvas>(); }
 
-        public void OnBeginDrag(PointerEventData e) { PanelKit.DockDragActive = true; }
-        public void OnEndDrag(PointerEventData e) { PanelKit.DockDragActive = false; }
+        // Docked panels hide their own edge handles, so this is their only resize: same cursor.
+        private int Kind => _width ? ResizeCursor.Horizontal : ResizeCursor.Vertical;
+        public void OnPointerEnter(PointerEventData e) => ResizeCursor.Enter(this, Kind);
+        public void OnPointerExit(PointerEventData e) => ResizeCursor.Exit(this);
+        private void Update() => ResizeCursor.Tick(this, Kind);
+        private void OnDisable() => ResizeCursor.Drop(this);
+
+        public void OnBeginDrag(PointerEventData e) { PanelKit.DockDragActive = true; ResizeCursor.Begin(this); }
+        public void OnEndDrag(PointerEventData e) { PanelKit.DockDragActive = false; ResizeCursor.End(this); }
 
         public void OnDrag(PointerEventData e)
         {

@@ -7,6 +7,46 @@ namespace Sapphire.UI
 {
     internal enum ResizeEdge { Top, Left, Right, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
 
+    /* Resize cursor shared by window edges and dock dividers: the dragged owner's, else the
+       hovered one's, so it holds for the whole drag after the pointer slips off the edge. The swap
+       is global, so whoever drops it puts the arrow back. Owners re-apply it every frame: the
+       engine resets an OS cursor on pointer move. */
+    internal static class ResizeCursor
+    {
+        // Facet's Cursors.Kind by number (append-only): 1 horizontal, 2 NW-SE, 5 vertical, 6 NE-SW.
+        // An older Facet without 5/6 falls back to the arrow.
+        internal const int Horizontal = 1, Vertical = 5;
+
+        private static Object _hover, _active;
+        private static bool _set, _broken;
+        private static Object Shown => _active != null ? _active : _hover;
+
+        internal static void Enter(Object o, int kind) { _hover = o; if (Shown == o) Set(kind); }
+        internal static void Exit(Object o) { if (_hover == o) { _hover = null; Release(); } }
+        internal static void Begin(Object o) => _active = o;
+        internal static void End(Object o) { if (_active == o) { _active = null; Release(); } }
+        internal static void Drop(Object o)
+        {
+            if (_active == o) _active = null;
+            if (_hover == o) _hover = null;
+            Release();
+        }
+        internal static void Tick(Object o, int kind) { if (Shown == o) Set(kind); }
+
+        private static void Release() { if (_set && Shown == null) Set(0); }
+
+        private static void Set(int kind)
+        {
+            if (_broken) return;
+            try { Apply(kind); _set = kind != 0; } catch { _broken = true; }
+        }
+
+        // Only one PrismLib.UI loads per session, maybe an older one: touch it behind NoInlining + try.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Apply(int kind) =>
+            PrismLib.UI.Toolkit.Cursors.Apply((PrismLib.UI.Toolkit.Cursors.Kind)kind);
+    }
+
     internal class ResizeHandle : MonoBehaviour, IPointerDownHandler, IDragHandler,
         IBeginDragHandler, IEndDragHandler, IPointerEnterHandler, IPointerExitHandler
     {
@@ -49,25 +89,17 @@ namespace Sapphire.UI
             _startPos = Panel.anchoredPosition;
         }
 
-        public void OnBeginDrag(PointerEventData e) { _active = this; }
-        public void OnEndDrag(PointerEventData e) { if (_active == this) { _active = null; Release(); } }
+        public void OnBeginDrag(PointerEventData e) { _active = this; ResizeCursor.Begin(this); }
+        public void OnEndDrag(PointerEventData e) { if (_active == this) _active = null; ResizeCursor.End(this); }
         // Panel torn down (module disposed, tab switched, window closed) mid-drag or mid-hover.
         private void OnDisable()
         {
             if (_active == this) _active = null;
-            if (_hover == this) _hover = null;
-            Release();
+            ResizeCursor.Drop(this);
         }
 
-        /* Resize cursor: the dragged handle's, else the hovered one's, so it holds for the whole
-           drag after the pointer slips off the edge. The swap is global, so whoever drops it puts
-           the arrow back. Re-applied every frame: the engine resets an OS cursor on pointer move. */
-        private static ResizeHandle _hover;
-        private static bool _cursorSet, _noCursor;
-        private static ResizeHandle Shown => _active != null ? _active : _hover;
-
-        public void OnPointerEnter(PointerEventData e) { _hover = this; SetCursor(Shown.CursorKind); }
-        public void OnPointerExit(PointerEventData e) { if (_hover == this) { _hover = null; Release(); } }
+        public void OnPointerEnter(PointerEventData e) => ResizeCursor.Enter(this, CursorKind);
+        public void OnPointerExit(PointerEventData e) => ResizeCursor.Exit(this);
         private void Update()
         {
             /* Panels build their viewport and rows after the handles, so those sit on top; this
@@ -75,13 +107,9 @@ namespace Sapphire.UI
                inspector's) swallowed every press on the grip. The grip corner stays last. */
             if (Edge == ResizeEdge.BottomRight && transform.GetSiblingIndex() != transform.parent.childCount - 1)
                 transform.SetAsLastSibling();
-            if (Shown == this) SetCursor(CursorKind);
+            ResizeCursor.Tick(this, CursorKind);
         }
 
-        private static void Release() { if (_cursorSet && Shown == null) SetCursor(0); }
-
-        // Facet's Cursors.Kind by number (append-only): 1 horizontal, 2 NW-SE, 5 vertical, 6 NE-SW.
-        // An older Facet without 5/6 falls back to the arrow.
         private int CursorKind
         {
             get
@@ -95,17 +123,6 @@ namespace Sapphire.UI
                 }
             }
         }
-
-        private static void SetCursor(int kind)
-        {
-            if (_noCursor) return;
-            try { ApplyCursor(kind); _cursorSet = kind != 0; } catch { _noCursor = true; }
-        }
-
-        // Only one PrismLib.UI loads per session, maybe an older one: touch it behind NoInlining + try.
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void ApplyCursor(int kind) =>
-            PrismLib.UI.Toolkit.Cursors.Apply((PrismLib.UI.Toolkit.Cursors.Kind)kind);
 
         public void OnDrag(PointerEventData e)
         {
