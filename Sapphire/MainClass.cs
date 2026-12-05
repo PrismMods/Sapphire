@@ -398,7 +398,7 @@ namespace Sapphire
                             () => EditorHzTool.IsOpen, EditorHzTool.SetOpen);
                         UI.PanelKit.RegisterTabbable(EditorPatterns.Kit, "Patterns", EditorPatterns.TabAvailable,
                             () => EditorPatterns.IsOpen, EditorPatterns.SetOpen);
-                        UI.PanelKit.RegisterTabbable(EditorEventTray.Kit, "Tray", EditorEventTray.TabAvailable,
+                        UI.PanelKit.RegisterTabbable(EditorEventTray.Kit, "Inspector", EditorEventTray.TabAvailable,
                             () => EditorEventTray.IsOpen, EditorEventTray.SetOpen);
                         UI.PanelKit.RegisterTabbable(EditorVariables.Kit, "Variables", EditorVariables.TabAvailable,
                             () => EditorVariables.IsOpen, EditorVariables.SetOpen);

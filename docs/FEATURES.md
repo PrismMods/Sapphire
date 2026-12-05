@@ -96,7 +96,8 @@ Other QoL tools:
   filter event's page in the event panel). Its **◉ Preview** button shows,
   in the editor, the filters play mode would have on at the selected tile (every filter event up
   to that hit, at its end value); it follows the selection and turns off when the manager closes.
-- **Event presets** — save named bundles of events (via the Inspector) and stamp them back.
+- **Event presets** — save named bundles of events and stamp them back: the **Saved presets** half
+  of the Inspector window (see *Inspector window* below).
 - **Track tools · Deco tools · Magic Shape** (ports of MappingHelper and MagicShapeMultiply) — a line
   under the mode tabs says what each mode does. Selecting 2+ tiles in the editor fills every tile range in
   the open window (typed numbers stand until the selection changes; Generate's *after tile* follows the
@@ -781,17 +782,21 @@ right sidebar works the same way; it just starts with no tabs on it.
   confirms with a notification. `Ctrl+V` (or `Paste` in the tile menu) REPLACES every selected
   tile's events with them; `Ctrl+Shift+V` adds them on top. Copying tiles afterwards hands both keys
   back to the game.
-- **Event tray** — a visible clipboard (the `Tray` button in the event panel, or dock it as a
-  sidebar tab). Every drop becomes a **folder** of what that drag carried: drag a row, a group
+- **Inspector window** — the Inspector tool's window, which opens when you arm the tool (× puts
+  it away until the next arm; dock it as a sidebar tab to keep it up). It has two halves:
+  **This session**, a visible clipboard of folders that last until the game closes, and **Saved
+  presets**, kept for good. In **This session**, every drop becomes a **folder** of what that drag carried: drag a row, a group
   header, or — with several rows selected — the whole selection, any mix of types. Dropping onto an
   existing folder adds to it. Click a folder to list its events; click an event to edit its
-  properties right there (on the tray's copy). Hover an event to see what it is set to (its shown,
+  properties right there (on the folder's copy). Hover an event to see what it is set to (its shown,
   switched-on properties), or a folder to see the first few of each of its events, so a folder of
   one type many times reads without opening it. Drag a folder, or one event out of it, onto a tile
   (or onto the event panel, meaning its tile) to add; hold `Shift` while dropping to replace that
   tile's events. Rows can also be dragged straight from the event panel onto another tile. A card
-  follows the cursor naming the target; `Esc` cancels. Everything in the tray is a copy and lasts
-  for the session.
+  follows the cursor naming the target; `Esc` cancels. Everything in a folder is a copy and lasts
+  for the session; a folder's `Save` keeps it as a saved preset. **Saved presets**: `+ Save capture`
+  saves what the tool last captured; click a preset to load it as the capture (the tool arms, then
+  right-click tiles to paste), right-click to rename, × to delete.
 - **Level variables** — `Variables` on the Level settings rail opens the level's table of named
   values (`bpm = 180`, `beat = 60/$bpm`; a variable can use the ones above it). Type a formula
   such as `$beat*2` into ANY number field — event properties, X/Y components, level settings — and

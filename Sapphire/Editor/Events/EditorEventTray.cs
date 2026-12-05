@@ -13,16 +13,19 @@ namespace Sapphire
        to it. A folder opens to list its events; an event opens to its property rows, edited in
        place on the tray's own copy. Drag a folder (or one event in it) onto a tile to add, Shift
        to replace that tile's events. Items are detached copies, so the source is never touched;
-       they last for the session. */
+       they last for the session. The same window is the Inspector tool's: under the folders
+       sit the saved presets (EditorPresets), the permanent half, and a folder's Save keeps it as
+       one. Arming the tool opens the window; × closes it until the next arm. */
     internal static class EditorEventTray
     {
         private static readonly PanelKit K = new PanelKit("SapphireTray", 907, PanelW, focusable: true);
-        private const float PanelW = 300f, HeaderH = 28f, RowH = 26f, Pad = 8f, Gap = 4f, DelW = 22f, Indent = 16f;
-        private static Vector2 _size = new Vector2(PanelW, 320f);
+        private const float PanelW = 300f, HeaderH = 28f, RowH = 26f, Pad = 8f, Gap = 4f, DelW = 22f, SaveW = 40f, Indent = 16f;
+        private static Vector2 _size = new Vector2(PanelW, 420f);
         private static RectTransform _viewport, _content;
         private static Image _viewBg;
         private static float _scroll;
-        private static bool _open, _dirty = true;
+        // _open: the rail tab; _closed: × or the tab put it away while the tool keeps it up
+        private static bool _open, _closed, _lastInspector, _dirty = true;
 
         internal class Folder
         {
@@ -43,9 +46,14 @@ namespace Sapphire
         };
 
         internal static PanelKit Kit => K;
-        internal static bool IsOpen => _open;
-        internal static void SetOpen(bool v) { _open = v; }
-        internal static void Toggle() { _open = !_open; }
+        internal static bool IsOpen => _open || (!_closed && (Inspecting || MainClass.Settings?.EventPresetsFloating == true));
+        internal static void SetOpen(bool v) { _open = v; _closed = !v; }
+        internal static void Toggle() => SetOpen(!IsOpen);
+
+        private static bool Inspecting
+        {
+            get { try { return EditorToolbar.InspectorActive; } catch { return false; } }
+        }
 
         internal static bool TabAvailable()
         {
@@ -90,8 +98,12 @@ namespace Sapphire
         internal static void Tick()
         {
             EventDrag.Tick();   // before the gate: a drag from the event panel can end with the tray closed
-            if (!_open || !TabAvailable()) { K.Show(false); return; }
+            bool tool = Inspecting;
+            if (tool && !_lastInspector) _closed = false;   // arming the tool brings the window back
+            _lastInspector = tool;
+            if (!IsOpen || !TabAvailable()) { K.Show(false); return; }
             if (!K.Built) { BuildShell(); _dirty = true; }
+            if (EditorPresets.Dirty) { EditorPresets.Dirty = false; _dirty = true; }
             // Not while a field has the keyboard: the rebuild would destroy the field being typed in.
             if (_dirty && !FieldNav.Typing) { _dirty = false; Rebuild(); }
             K.Show(true);
@@ -132,7 +144,7 @@ namespace Sapphire
 
         private static void BuildShell()
         {
-            K.Rebuild(Loc.T("Tray"), () => _open = false, new Vector2(24f, -470f));
+            K.Rebuild(Loc.T("Inspector"), () => SetOpen(false), new Vector2(24f, -470f));
             var panel = (RectTransform)K.PanelGo.transform;
             panel.sizeDelta = _size;
             K.OnDragEnd = () => K.SnapDockOnDragEnd();
@@ -163,6 +175,7 @@ namespace Sapphire
                 UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
             _spans.Clear();
             float w = _size.x - Pad * 2f, y = -Pad;
+            y = Header(Loc.T("This session"), y, w);
             if (_folders.Count == 0)
             {
                 var ht = Text(Loc.T("Drag events here from the event panel — select several to take them all as one folder"),
@@ -191,6 +204,8 @@ namespace Sapphire
                     }
                 _spans.Add(new Span { F = f, Top = top, Bottom = y + Gap * 0.5f, Head = head, Base = head.color });
             }
+            y = Header(Loc.T("Saved presets"), y - Gap * 2f, w);
+            y = EditorPresets.Render(_content, Pad, y, w, RowH, Gap);
             _content.sizeDelta = new Vector2(0f, -y + Pad);
             ClampScroll();
         }
@@ -210,13 +225,14 @@ namespace Sapphire
                 Icon(rowGo, EditorEventSelector.TypeIcon(t), ix);
                 ix += 17f;
             }
-            var lbl = Text(LabelOf(f), ix + 4f, 0f, w - ix - DelW - 10f, RowH, 12f, Theme.Text, rowGo);
+            var lbl = Text(LabelOf(f), ix + 4f, 0f, w - ix - DelW - SaveW - 12f, RowH, 12f, Theme.Text, rowGo);
             lbl.overflowMode = TextOverflowModes.Ellipsis;
             ClickHandler.Attach(rowGo, () => { f.Open = !f.Open; _dirty = true; });
             var src = rowGo.AddComponent<EventDragSource>();
             src.FromTray = true; src.Folder = f; src.Events = () => f.Events;
             HoverTip.Attach(rowGo, () => EventsTip(LabelOf(f), f.Events, Loc.T("Click to open · drag onto a tile · Shift replaces its events")));
             DelButton(rowGo, () => { _folders.Remove(f); _dirty = true; });
+            SaveButton(rowGo, () => EditorPresets.Save(f.Events, LabelOf(f)));
             return bg;
         }
 
@@ -337,6 +353,28 @@ namespace Sapphire
             Text("×", 0f, 0f, DelW, DelW, 13f, Theme.TextMuted, go).alignment = TextAlignmentOptions.Center;
             ClickHandler.Attach(go, onClick);
             HoverTip.Attach(go, Loc.T("Remove"));
+        }
+
+        // A section title over the folders or the presets.
+        private static float Header(string s, float y, float w)
+        {
+            Text(s, Pad + 2f, y, w, 18f, 11f, Theme.TextMuted).fontStyle = FontStyles.Bold;
+            return y - 20f;
+        }
+
+        // Left of ×: keeps the folder's events as a saved preset.
+        private static void SaveButton(GameObject row, Action onClick)
+        {
+            var go = new GameObject("Save", typeof(RectTransform));
+            go.transform.SetParent(row.transform, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = new Vector2(1f, 0.5f); r.pivot = new Vector2(1f, 0.5f);
+            r.anchoredPosition = new Vector2(-DelW - 4f, 0f); r.sizeDelta = new Vector2(SaveW, DelW);
+            var bg = go.AddComponent<RoundedRectGraphic>();
+            bg.Radius = 4f; bg.color = new Color(1f, 1f, 1f, 0.05f); bg.raycastTarget = true;
+            Text(Loc.T("Save"), 0f, 0f, SaveW, DelW, 11f, Theme.TextMuted, go).alignment = TextAlignmentOptions.Center;
+            ClickHandler.Attach(go, onClick);
+            HoverTip.Attach(go, Loc.T("Keep this folder as a saved preset"));
         }
 
         private static void TickResize()

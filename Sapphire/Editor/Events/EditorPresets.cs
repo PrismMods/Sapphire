@@ -7,24 +7,18 @@ using Sapphire.UI;
 
 namespace Sapphire
 {
-    /* Event presets for the Inspector tool: save the current capture as a named preset, load one
-       back into the capture buffer with a click (then stamp tiles as usual), rename (right-click
-       a row → inline edit, Enter commits), delete (×). Persisted in Settings as type-tagged
-       key/value pairs; decoding builds a fresh default event of the type and overwrites only the
-       keys it knows, so presets survive game updates that add/remove fields. A floating window:
-       follows the Inspector tool by default, or stays up on its own (EventPresetsFloating). */
+    /* Saved event presets, the permanent half of the Inspector window (EditorEventTray hosts it;
+       its folders are the session-only half): save the current capture as a named preset, load
+       one back into the capture buffer with a click (then stamp tiles as usual), rename
+       (right-click a row → inline edit, Enter commits), delete (×). Persisted in Settings as
+       type-tagged key/value pairs; decoding builds a fresh default event of the type and
+       overwrites only the keys it knows, so presets survive game updates that add/remove fields. */
     internal static class EditorPresets
     {
         private const char Sep = '\u001F';
 
-        private static readonly PanelKit K = new PanelKit("SapphirePresets", 906, PanelW, focusable: true);
-        private const float PanelW = 250f, HeaderH = 28f;
-        private static Vector2 _size = new Vector2(PanelW, 300f);
-        private static RectTransform _viewport, _content;
-        private static float _scroll;
-        // Closed with × while pinned open; re-arming the Inspector tool brings it back.
-        private static bool _closed, _lastInspector;
-        private static int _shownCount = -1;
+        private static RectTransform _content;
+        internal static bool Dirty;   // the Inspector window redraws when set
         private static int _renameIdx = -1;
         private static TMPro.TMP_InputField _renameField;
         // which preset is currently LOADED as the capture (accent row); a fresh manual capture
@@ -35,36 +29,16 @@ namespace Sapphire
 
         internal static void Tick()
         {
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            var s = MainClass.Settings;
-            bool tool = false;
-            try { tool = EditorToolbar.InspectorActive; } catch { }
-            if (tool && !_lastInspector) _closed = false;
-            _lastInspector = tool;
-            bool want = ed != null && !ed.playMode && s != null && MainClass.EditorSuiteOn
-                        && (tool || s.EventPresetsFloating) && !_closed;
-            if (!want) { K.Show(false); _renameIdx = -1; return; }
-
-            if (!K.Built) { BuildShell(); _shownCount = -1; }
-            if (_shownCount != s.EventPresets.Count || _content == null || _content.childCount == 0)
-                Rebuild(s);
-            if (!K.Visible) K.ClearOfDocks();
-            K.Show(true);
-            TickScroll();
-            TickResize();
-            if (EditorToolbar.InspectorVersion != _loadedVersion && _loadedIdx >= 0)
+            if (_loadedIdx >= 0 && EditorToolbar.InspectorVersion != _loadedVersion)
             { _loadedIdx = -1; SyncTints(); }
         }
 
         internal static void Dispose()
         {
-            K.Dispose();
-            _viewport = null; _content = null;
-            _shownCount = -1; _renameIdx = -1; _renameField = null;
+            _content = null; _renameField = null; _renameIdx = -1;
+            _rowBgs.Clear();
         }
 
-        // ── serialization ───────────────────────────────────────────────────
         private static Dictionary<string, object> DataOf(ADOFAI.LevelEvent e) => e.Data();
 
         private static PresetEvent Encode(ADOFAI.LevelEvent e)
@@ -127,15 +101,20 @@ namespace Sapphire
         }
 
         // ── actions ─────────────────────────────────────────────────────────
-        private static void SaveCurrent()
+        private static void SaveCurrent() => Save(EditorToolbar.InspectorBuffer, null);
+
+        // A preset of copies of `evs`: the current capture, or a session folder kept for good.
+        internal static void Save(IList<ADOFAI.LevelEvent> evs, string name)
         {
             var s = MainClass.Settings;
-            var buf = EditorToolbar.InspectorBuffer;
-            if (s == null || buf == null || buf.Count == 0) return;
-            var preset = new EventPreset { Name = Loc.T("Preset") + " " + (s.EventPresets.Count + 1) };
-            foreach (var e in buf) if (e != null) preset.Events.Add(Encode(e));
+            if (s == null || evs == null || evs.Count == 0) return;
+            var preset = new EventPreset
+            {
+                Name = string.IsNullOrEmpty(name) ? Loc.T("Preset") + " " + (s.EventPresets.Count + 1) : name
+            };
+            foreach (var e in evs) if (e != null) preset.Events.Add(Encode(e));
             s.EventPresets.Add(preset);
-            _shownCount = -1; // rebuild
+            Dirty = true;
         }
 
         private static void LoadPreset(EventPreset p, int idx)
@@ -169,96 +148,28 @@ namespace Sapphire
         }
 
         // ── UI ──────────────────────────────────────────────────────────────
-        /* A real window (PanelKit): draggable, edge-dockable, resizable, and — with the
-           EventPresetsFloating setting — able to outlive the Inspector tool it used to hang
-           off. The rows live in a scroll viewport so a long preset list fits any height. */
-        private static void BuildShell()
+        // The preset rows and the save button, into the Inspector window's content from y down.
+        internal static float Render(RectTransform content, float x, float y, float w, float rowH, float gap)
         {
-            K.Rebuild(Loc.T("Presets"), () => _closed = true, new Vector2(24f, -150f));
-            var panel = (RectTransform)K.PanelGo.transform;
-            panel.sizeDelta = _size;
-            ResizeHandle.AttachAll(panel, true, 200f, 140f);
-
-            var vpGo = new GameObject("View", typeof(RectTransform));
-            vpGo.transform.SetParent(K.PanelGo.transform, false);
-            _viewport = (RectTransform)vpGo.transform;
-            _viewport.anchorMin = new Vector2(0f, 0f);
-            _viewport.anchorMax = new Vector2(1f, 1f);
-            _viewport.offsetMin = new Vector2(0f, 3f);
-            _viewport.offsetMax = new Vector2(0f, -HeaderH);
-            vpGo.AddComponent<RectMask2D>();
-            var vpImg = vpGo.AddComponent<Image>();
-            vpImg.color = new Color(0f, 0f, 0f, 0.01f);
-            vpImg.raycastTarget = true;   // wheel target
-
-            var cGo = new GameObject("Content", typeof(RectTransform));
-            cGo.transform.SetParent(vpGo.transform, false);
-            _content = (RectTransform)cGo.transform;
-            _content.anchorMin = new Vector2(0f, 1f);
-            _content.anchorMax = new Vector2(1f, 1f);
-            _content.pivot = new Vector2(0.5f, 1f);
-            _content.anchoredPosition = new Vector2(0f, _scroll);
-        }
-
-        private static void Rebuild(Settings s)
-        {
-            if (!K.Built) BuildShell();
-            for (int i = _content.childCount - 1; i >= 0; i--)
-                UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
-            _renameField = null; // _renameIdx survives: the rebuild is what RENDERS rename mode
+            _content = content;
+            _renameField = null; // _renameIdx survives: the redraw is what RENDERS rename mode
             _rowBgs.Clear();
-            _shownCount = s.EventPresets.Count;
-
-            const float rowH = 28f, pad = 8f, gap = 4f;
-            float w = _size.x - pad * 2f;
-            float y = -pad;
-
+            var s = MainClass.Settings;
+            if (s == null) return y;
             if (s.EventPresets.Count == 0)
             {
-                MakeLabel(Loc.T("(none — capture a tile, then Save)"), pad, y, w, rowH);
+                MakeLabel(Loc.T("(none — capture a tile, then Save)"), x, y, w, rowH);
                 y -= rowH + gap;
             }
             for (int i = 0; i < s.EventPresets.Count; i++)
             {
-                int idx = i;
-                var preset = s.EventPresets[i];
-                MakePresetRow(preset, idx, pad, y, w, rowH);
+                MakePresetRow(s.EventPresets[i], i, x, y, w, rowH);
                 y -= rowH + gap;
             }
-
-            MakeButton(Loc.T("+ Save capture"), pad, y, w, rowH, SaveCurrent);
+            MakeButton(Loc.T("+ Save capture"), x, y, w, rowH, SaveCurrent);
             y -= rowH + gap;
-
-            _content.sizeDelta = new Vector2(0f, -y + pad);
             SyncTints();
-            ClampScroll();
-        }
-
-        private static void TickScroll()
-        {
-            if (_viewport == null || _content == null) return;
-            float wheel = MainClass.WheelY;
-            if (Mathf.Abs(wheel) < 0.01f) return;
-            if (!RectTransformUtility.RectangleContainsScreenPoint(_viewport, Input.mousePosition, null)) return;
-            _scroll = Mathf.Clamp(_scroll + wheel * 60f, 0f,
-                Mathf.Max(0f, _content.sizeDelta.y - _viewport.rect.height));
-            _content.anchoredPosition = new Vector2(0f, _scroll);
-        }
-
-        private static void ClampScroll()
-        {
-            if (_viewport == null || _content == null) return;
-            _scroll = Mathf.Clamp(_scroll, 0f, Mathf.Max(0f, _content.sizeDelta.y - _viewport.rect.height));
-            _content.anchoredPosition = new Vector2(0f, _scroll);
-        }
-
-        private static void TickResize()
-        {
-            if (!K.Built) return;
-            var r = (RectTransform)K.PanelGo.transform;
-            if ((r.sizeDelta - _size).sqrMagnitude <= 1f) return;
-            _size = r.sizeDelta;
-            _shownCount = -1;   // width changed → rows re-lay at the new content width
+            return y;
         }
 
         private static void MakePresetRow(EventPreset preset, int idx, float x, float y, float w, float h)
@@ -294,7 +205,7 @@ namespace Sapphire
                 {
                     if (!string.IsNullOrEmpty(t)) preset.Name = t;
                     _renameIdx = -1;
-                    _shownCount = -1; // rebuild with the new name
+                    Dirty = true; // redraw with the new name
                 });
                 _renameField.Select();
                 _renameField.ActivateInputField();
@@ -314,7 +225,7 @@ namespace Sapphire
                    with no drag in between, and something on this window cancelled the first one —
                    it took two clicks to switch presets. A press can't be cancelled. */
                 rowGo.AddComponent<UI.SearchRowDown>().OnDown = () => LoadPreset(preset, idx);
-                UI.ClickHandler.Attach(rowGo, null).OnRightClick = () => { _renameIdx = idx; _shownCount = -1; };
+                UI.ClickHandler.Attach(rowGo, null).OnRightClick = () => { _renameIdx = idx; Dirty = true; };
             }
 
             // delete ×
@@ -341,7 +252,7 @@ namespace Sapphire
                 var s = MainClass.Settings;
                 if (s != null && idx < s.EventPresets.Count) s.EventPresets.RemoveAt(idx);
                 _loadedIdx = -1; // indices shifted; the capture buffer itself is untouched
-                _shownCount = -1;
+                Dirty = true;
             });
         }
 
