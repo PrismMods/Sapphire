@@ -202,11 +202,16 @@ namespace Sapphire
             }
             panel.sizeDelta = new Vector2(width, -y + padY);
 
-            // Position the panel at the cursor, clamped so it stays on screen.
-            Vector2 local;
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screenPos, null, out local))
+            /* Position the panel at the cursor, clamped so it stays on screen. In canvas units from
+               the scaler's own formula, not ScreenPointToLocalPointInRectangle: a canvas built
+               this frame still has its unscaled rect, which put the first menu ever opened off
+               the cursor (every later one was right). */
+            var scr = new Vector2(Screen.width, Screen.height);
+            float sf = Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(scr.x / 1920f, 2f), Mathf.Log(scr.y / 1080f, 2f), 0.5f));
+            if (sf > 0f)
             {
-                var half = _canvasRect.rect.size * 0.5f;
+                var half = scr * 0.5f / sf;
+                var local = ((Vector2)screenPos - scr * 0.5f) / sf;
                 float h = -y + padY;
                 local.x = Mathf.Clamp(local.x, -half.x, half.x - width);
                 local.y = Mathf.Clamp(local.y, -half.y + h, half.y);
@@ -299,6 +304,9 @@ namespace Sapphire
             private void LateUpdate()
             {
                 var rt = (RectTransform)transform;
+                // not until the canvas spans the screen: an unsettled one would read as off-screen
+                var root = _canvasRect;
+                if (root == null || Mathf.Abs(root.rect.width * root.localScale.x - Screen.width) > 2f) return;
                 rt.GetWorldCorners(_c);                         // 0 BL, 1 TL, 2 TR, 3 BR
                 float dx = 0f, dy = 0f;
                 if (_c[0].y < 0f) dy = -_c[0].y;
