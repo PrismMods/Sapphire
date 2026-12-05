@@ -39,6 +39,24 @@ namespace Sapphire
             public Action<string, string> SetOp;
         }
 
+        /* Fields the game hides (ControlType.Hidden) that no editor anywhere sets: the crop size and
+           pivot pair (the runtime reads them, nothing writes them), AddDecoration's decode-only
+           scaleMultiplier, MoveDecorations' maskingTarget (its effect never reads it), the three
+           conditional tags the per-judgment tags replaced (fallbacks only) and requiredMods. The
+           other Hidden fields the game edits in panels Sapphire hides, so those stay. */
+        private static readonly HashSet<string> Unused = new HashSet<string>
+        {
+            "originalSize", "cropPivotOffset", "scaleMultiplier", "requiredMods",
+            "MoveDecorations.maskingTarget",
+            "SetConditionalEvents.hitTag", "SetConditionalEvents.barelyTag", "SetConditionalEvents.missTag",
+        };
+
+        internal static bool Unimplemented(ADOFAI.LevelEvent evt, string key)
+        {
+            if (Unused.Contains(key)) return true;
+            try { return Unused.Contains(evt.eventType + "." + key); } catch { return false; }
+        }
+
         // render every visible property of `evt` (from its registry info), return ending y
         internal static float Render(Ctx c, scnEditor ed, ADOFAI.LevelEventInfo info, ADOFAI.LevelEvent evt, float y)
         {
@@ -49,7 +67,7 @@ namespace Sapphire
             {
                 var pi = kvp.Value;
                 string key = kvp.Key;
-                if (pi == null) continue;
+                if (pi == null || Unimplemented(evt, key)) continue;
                 try { if (pi.invisible) continue; } catch { }
                 // PropertyType, not ControlType: Note/Export are PropertyType members, so the
                 // old controlType.ToString() test never matched anything.
@@ -161,7 +179,7 @@ namespace Sapphire
                 var pi = kvp.Value;
                 string key = kvp.Key;
                 object val;
-                if (pi == null || !data.TryGetValue(key, out val)) continue;
+                if (pi == null || Unimplemented(evt, key) || !data.TryGetValue(key, out val)) continue;
                 try
                 {
                     if (pi.invisible) continue;

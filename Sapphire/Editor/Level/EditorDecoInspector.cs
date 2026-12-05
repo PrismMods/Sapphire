@@ -246,7 +246,7 @@ namespace Sapphire
             foreach (var kvp in info.propertiesInfo)
             {
                 var pi = kvp.Value;
-                if (pi == null) continue;
+                if (pi == null || EventRows.Unimplemented(_evt, kvp.Key)) continue;
                 try { if (pi.invisible) continue; } catch { }
                 var pt = ADOFAI.PropertyType.NotAssigned;
                 try { pt = pi.type; } catch { }

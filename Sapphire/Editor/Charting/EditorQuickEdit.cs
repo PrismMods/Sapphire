@@ -247,7 +247,7 @@ namespace Sapphire
             var sb = new StringBuilder();
             foreach (var kv in info.propertiesInfo)
             {
-                if (kv.Value == null || kv.Key == "floor") continue;
+                if (kv.Value == null || kv.Key == "floor" || EventRows.Unimplemented(e, kv.Key)) continue;
                 try { if (kv.Value.invisible) continue; } catch { }
                 object v;
                 if (!data.TryGetValue(kv.Key, out v)) continue;
