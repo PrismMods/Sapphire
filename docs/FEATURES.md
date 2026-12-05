@@ -544,7 +544,7 @@ right sidebar works the same way; it just starts with no tabs on it.
   rather than a fixed ceiling), and drag the **audio track's** own top edge to size just that
   track. They are separate grips because they hold different kinds of content and one control for
   both means neither can be set.
-- **Panel animations** — windows, dropdowns, both context menus and the timeline strip fade and ease open over
+- **Panel animations** — windows, dropdowns and both context menus fade and ease open over
   0.11 s by default (`Animation duration (s)`, 0–0.6 s, in `Ctrl+E` → Misc) instead of snapping in, with the arrival eased out and the exit eased in. `Ctrl+E` → Misc
   turns it off and restores the instant show/hide exactly. The motion is on alpha and
   `localScale`, never the rect, because the dock layout writes size and position every frame and
@@ -552,6 +552,9 @@ right sidebar works the same way; it just starts with no tabs on it.
   so switching sidebar tabs no longer splits the sidebar between the outgoing and incoming panel
   for the length of the fade, and a closing dropdown stops catching clicks the instant it starts
   leaving rather than swallowing the next one.
+  The timeline strip slides down off the bottom edge instead (switching to quick chart mode, or
+  folding it), and back up when it returns; docked side panels, the mode chips and the fold grip
+  ride its top edge, so the panels grow into the space as it leaves and shrink as it comes back.
   In the event panel, expanding a row slides the rows below it down and uncovers the settings
   as they move; collapsing slides them back up, and switching tiles fades the list in.
 - **Hover tips** — icon-only buttons name themselves after a short hover: the angle pad's

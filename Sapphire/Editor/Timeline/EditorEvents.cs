@@ -356,7 +356,8 @@ namespace Sapphire
             if (_foldCanvasGo == null) BuildFoldButton();
             if (!_foldCanvasGo.activeSelf) _foldCanvasGo.SetActive(true);
 
-            float y = _tlUserHidden ? 6f : BottomStripTop + 4f;
+            // Rides the strip's top edge down to the screen edge while it slides away.
+            float y = Mathf.Max(6f, BottomStripTop + 4f);
             if (!Mathf.Approximately(_foldRect.anchoredPosition.y, y))
                 _foldRect.anchoredPosition = new Vector2(0f, y);
             // Folded → up-chevron (click to expand). Open → grip bars, because there it is also
@@ -784,44 +785,52 @@ namespace Sapphire
 
         // ── timeline ────────────────────────────────────────────────────────
 
+        /* Slides the strip down off the screen edge instead of fading it. Its top edge goes all the
+           way to 0, so BottomStripTop/BottomChromeTop move with it and everything stacked on them
+           (docked side panels, mode chips, key hints, fold grip) grows or shrinks in step. */
+        private static void SlideStrip(bool want)
+        {
+            if (_stripRect == null) return;
+            bool keep = UI.UiAnim.Advance(_stripRect.gameObject, want, ref _stripAnim, out float k);
+            // With the Sapphire event dock replacing the game's bottom palette, the strip
+            // can sit flush against the screen edge.
+            bool dockOn = false;
+            try { dockOn = MainClass.Settings != null && MainClass.Settings.EditorEventDock; } catch { }
+            float gap = dockOn ? 0f : BottomGap;
+            float y = gap - (_stripRect.sizeDelta.y + gap) * (1f - k);
+            if (!Mathf.Approximately(_stripRect.anchoredPosition.y, y))
+                _stripRect.anchoredPosition = new Vector2(0f, y);
+            if (!keep && _stripRect.gameObject.activeSelf) _stripRect.gameObject.SetActive(false);
+        }
+
         private static void TickTimeline(scnEditor ed, bool want, ref string tip, ref Vector2 tipAt)
         {
-            /* The strip folds rather than blinking out. It keeps being laid out while it fades,
+            /* The strip folds rather than blinking out. It keeps being laid out while it moves,
                so the fold reads as the strip leaving rather than the contents rearranging on the
                way. */
             if (!want)
             {
-                if (_stripRect != null
-                    && !UI.UiAnim.Step(_stripRect.gameObject, false, ref _stripAnim, false)
-                    && _stripRect.gameObject.activeSelf) _stripRect.gameObject.SetActive(false);
+                SlideStrip(false);
                 return; // cursor + mode chips are ticked from Tick — they outlive the strip
             }
             var events = LevelEventList();
             var floors = ADOBase.lm != null ? ADOBase.lm.listFloors : null;
             if (events == null || floors == null || floors.Count == 0)
             {
-                if (_stripRect != null
-                    && !UI.UiAnim.Step(_stripRect.gameObject, false, ref _stripAnim, false)
-                    && _stripRect.gameObject.activeSelf) _stripRect.gameObject.SetActive(false);
+                SlideStrip(false);
                 return;
             }
-            UI.UiAnim.Step(_stripRect.gameObject, true, ref _stripAnim, false);
+            SlideStrip(true);
             TickZoomKeys();
 
-            bool wantTransport = false, dockOn = false;
+            bool wantTransport = false;
             try
             {
                 var ms = MainClass.Settings;
                 wantTransport = ms != null && ms.EditorTransport;
-                dockOn = ms != null && ms.EditorEventDock;
             }
             catch { }
             if (wantTransport != _transportOn) ApplyTransportLayout(wantTransport);
-            // With the Sapphire event dock replacing the game's bottom palette, the strip
-            // can sit flush against the screen edge.
-            float gap = dockOn ? 0f : BottomGap;
-            if (!Mathf.Approximately(_stripRect.anchoredPosition.y, gap))
-                _stripRect.anchoredPosition = new Vector2(0f, gap);
 
             // Cheap structural signature (count + strided floor/active/angle sample) polled
             // a few times a second — catches add/delete/move/toggle and tile-angle edits
