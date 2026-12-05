@@ -359,6 +359,10 @@ namespace Sapphire
             string shown = numeric ? LevelVars.FormulaOf(e2, k) ?? FormatVal(val) : FormatVal(val);
             var field = InputRow(content, x, y, inputW, shown, sv => CommitText(c, ed, e2, p2, k, sv, val), lines);
             if (numeric) MarkFormula(field, e2, k, FormatVal(val));
+            // Tag fields (a decoration's tag, eventTag, RepeatEvents' and conditional events' tags)
+            // suggest the level's tags as you type; Tab takes one.
+            if (!numeric && lines == 1 && (k == "tag" || k.EndsWith("Tag", StringComparison.Ordinal)))
+                UI.TagComplete.Bind(field, UI.TagComplete.LevelTags, sv => CommitText(c, ed, e2, p2, k, sv, val));
             /* Drag the label to scrub; middle-click restores the game's registry default. Skipped for
                formula-driven fields, which a scrub would overwrite with a plain number. Where the
                label also toggles the property, the scrub rides that hit target (it sits on top). */

@@ -94,7 +94,25 @@ namespace Sapphire
         {
             var s = MainClass.Settings;
             if (s == null || !MainClass.EditorSuiteOn || !s.EditorNativeInspector) return false;
-            try { var ed = scnEditor.instance; return ed != null && !ed.playMode; } catch { return false; }
+            try { var ed = scnEditor.instance; return ed != null && !ed.playMode && TileHasEvents(ed); } catch { return false; }
+        }
+
+        private static int _availFloor = -2, _availFrame;
+        private static bool _availHas;
+
+        /* The rail lists the tab only for a single tile that has events (the panel itself already
+           hides on an empty one). Rescanned on a floor change or every 20 frames, since an undo or
+           the selector can add the first event; never per frame, which costs on a big level. */
+        private static bool TileHasEvents(scnEditor ed)
+        {
+            int floor = -1;
+            if (ed.selectedFloors != null && ed.selectedFloors.Count == 1 && ed.selectedFloors[0] != null)
+                floor = ed.selectedFloors[0].seqID;
+            if (floor < 0) return false;
+            if (floor == _availFloor && Time.frameCount - _availFrame < 20) return _availHas;
+            _availFloor = floor; _availFrame = Time.frameCount; _availHas = false;
+            foreach (var e in ed.events) if (e != null && e.floor == floor) { _availHas = true; break; }
+            return _availHas;
         }
 
         /* What a drag from `row` carries: the whole selection when the row is part of it (every
@@ -481,6 +499,12 @@ namespace Sapphire
             var vpImg = vpGo.AddComponent<Image>();
             vpImg.color = new Color(0f, 0f, 0f, 0.01f);
             vpImg.raycastTarget = true; // wheel target
+            // Clicks on empty space (and handler-less labels) bubble up here: deselect, like the chip.
+            UI.ClickHandler.Attach(vpGo, () =>
+            {
+                if (_detail != null || _sel.Count == 0) return;
+                _sel.Clear(); _anchor = null; _sig = 0;
+            });
 
             var cGo = new GameObject("Content", typeof(RectTransform));
             cGo.transform.SetParent(vpGo.transform, false);
@@ -552,12 +576,13 @@ namespace Sapphire
             float pw = _size.x; // live panel width — headers/× must track it like the value rows do
             float headW = pw - Pad * 2f - DelW - ActGap;
             AddRow(typeKey, list, y);
-            var head = HeaderCell(title, preview, Pad, y, headW, tExp, EditorEventSelector.TypeIcon(type),
-                () => SelectRow(list, typeKey), () =>
+            Action toggleType = () =>
             {
                 if (!_expandedTypes.Add(type)) _expandedTypes.Remove(type);
                 ArmMotion(typeKey);
-            });
+            };
+            var head = HeaderCell(title, preview, Pad, y, headW, tExp, EditorEventSelector.TypeIcon(type),
+                () => SelectRow(list, typeKey, single ? () => _detail = list[0] : toggleType), toggleType);
             // Collapsed folders sit brighter than leaf rows so the two tiers separate at a glance.
             head.color = RowTint(list, tExp, 0.4f, single ? 0.06f : 0.11f);
             head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(list);   // into the tray / onto a tile
@@ -588,7 +613,7 @@ namespace Sapphire
                 AddRow(key, one, y);
                 var sub = HeaderCell(label, prev, Pad + 12f, y,
                     pw - Pad * 2f - 12f - DelW - ActGap, iExp, null,
-                    () => SelectRow(one, key), () =>
+                    () => SelectRow(one, key, () => _detail = evt), () =>
                 {
                     if (!_expandedInst.Add(key)) _expandedInst.Remove(key);
                     ArmMotion(key);
@@ -685,16 +710,25 @@ namespace Sapphire
         // ── free selection (ctrl toggle · shift range) ───────────────────────
 
         // A plain click selects just this row; Ctrl/Shift extend. Expanding is the glyph's job.
-        private static void SelectRow(List<ADOFAI.LevelEvent> rowEvents, long key)
+        private const float DoubleClickS = 0.35f;
+        private static long _lastClickKey = long.MinValue;
+        private static float _lastClickT;
+
+        // A click selects; a second plain click on the same row opens it. Rows rebuild between
+        // clicks, so Unity's clickCount resets: the pair is tracked by row key.
+        private static void SelectRow(List<ADOFAI.LevelEvent> rowEvents, long key, Action open)
         {
             _cursorKey = key;
-            if (SelectClick(rowEvents)) return;
+            if (SelectClick(rowEvents)) { _lastClickKey = long.MinValue; return; }
+            bool dbl = key == _lastClickKey && Time.unscaledTime - _lastClickT < DoubleClickS;
+            _lastClickKey = dbl ? long.MinValue : key;
+            _lastClickT = Time.unscaledTime;
             _rowAnchorKey = key;
             _sel.Clear();
             foreach (var e in rowEvents) _sel.Add(e);
             _anchor = rowEvents[rowEvents.Count - 1];
             _gameSel = rowEvents[0];   // hand the game's hotkeys the row's first event
-            _detail = rowEvents[0];
+            if (dbl) open();
             _sig = 0;
         }
 

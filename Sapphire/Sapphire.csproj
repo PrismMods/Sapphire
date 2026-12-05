@@ -132,6 +132,7 @@
         <Compile Include="UI\PanelKit.cs" />
         <Compile Include="UI\UiAnim.cs" />
         <Compile Include="UI\FieldNav.cs" />
+        <Compile Include="UI\TagComplete.cs" />
         <Compile Include="UI\HoverTip.cs" />
         <Compile Include="UI\ColorWheel.cs" />
         <Compile Include="UI\EditorDropdown.cs" />
@@ -143,6 +144,7 @@
         <Compile Include="UI\Pages\KeyTokens.cs" />
         <Compile Include="Util\SapphireLog.cs" />
         <Compile Include="Util\Loc.cs" />
+        <Compile Include="Util\TagQuery.cs" />
         <Compile Include="Util\FontLoader.cs" />
         <Compile Include="Util\GameCompat.cs" />
         <Compile Include="Util\TmpShadow.cs" />

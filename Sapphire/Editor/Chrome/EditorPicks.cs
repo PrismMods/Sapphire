@@ -14,8 +14,8 @@ namespace Sapphire
     internal static class EditorPicks
     {
         private static readonly SortedSet<int> _picks = new SortedSet<int>();
-        private static readonly List<SpriteRenderer> _rings = new List<SpriteRenderer>();
-        private static Sprite _sprite;
+        private static readonly TileRings _rings =
+            new TileRings("SapphirePick", new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.9f));
 
         internal static int Count => _picks.Count;
         internal static bool Has(int seq) => _picks.Contains(seq);
@@ -96,25 +96,44 @@ namespace Sapphire
             Draw(ed);
         }
 
-        private static void Draw(scnEditor ed)
+        private static void Draw(scnEditor ed) => _rings.Draw(ed, _picks.Count > 0 ? _picks : null);
+
+        internal static void Dispose()
+        {
+            _picks.Clear();
+            _rings.Dispose();
+        }
+    }
+
+    // A pooled ring over each listed tile, drawn above the level. Draw(null, …) hides them all.
+    internal sealed class TileRings
+    {
+        private readonly List<SpriteRenderer> _rings = new List<SpriteRenderer>();
+        private readonly string _name;
+        private readonly Color _color;
+        private static Sprite _sprite;
+
+        internal TileRings(string name, Color color) { _name = name; _color = color; }
+
+        internal void Draw(scnEditor ed, IEnumerable<int> seqs)
         {
             int i = 0;
-            if (ed != null && _picks.Count > 0)
+            if (ed != null && seqs != null)
             {
                 if (_sprite == null) _sprite = EditorMultitrack.RingSprite();
-                foreach (int s in _picks)
+                foreach (int s in seqs)
                 {
                     scrFloor f = null;
                     try { f = ed.floors[s]; } catch { }
                     if (f == null) continue;
                     if (i == _rings.Count)
                     {
-                        var go = new GameObject("SapphirePick");
+                        var go = new GameObject(_name);
                         Object.DontDestroyOnLoad(go);
                         var sr = go.AddComponent<SpriteRenderer>();
                         sr.sprite = _sprite;
                         sr.sortingOrder = 32001;
-                        sr.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.9f);
+                        sr.color = _color;
                         go.transform.localScale = Vector3.one * 1.5f;
                         _rings.Add(sr);
                     }
@@ -128,9 +147,8 @@ namespace Sapphire
                 if (_rings[k] != null && _rings[k].gameObject.activeSelf) _rings[k].gameObject.SetActive(false);
         }
 
-        internal static void Dispose()
+        internal void Dispose()
         {
-            _picks.Clear();
             foreach (var r in _rings) if (r != null) Object.Destroy(r.gameObject);
             _rings.Clear();
         }

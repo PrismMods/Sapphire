@@ -60,6 +60,7 @@ namespace Sapphire.UI
         internal static void LateTick()
         {
             Trace();
+            TagComplete.Tick();
             if (Input.GetKeyDown(KeyCode.Tab)) { Hop(); return; }
             if (_hopIndex < 0) return;
             if (_hopRoot == null || !_hopRoot.gameObject.activeInHierarchy
@@ -105,6 +106,7 @@ namespace Sapphire.UI
             // Something else already moved focus on this Tab (the quick-chart prompt cycles its own).
             if (cur == null || cur.gameObject != _polledSel) return;
             if (cur.lineType != TMP_InputField.LineType.SingleLine) return;   // a code field indents on Tab
+            if (TagComplete.TryTab(cur)) return;   // a word to complete takes the Tab
             var root = WindowOf(cur);
             if (root == null) return;
             var list = Ordered(root);

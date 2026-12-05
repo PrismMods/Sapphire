@@ -436,7 +436,7 @@ namespace Sapphire
                 crt.anchoredPosition = new Vector2(Pad, y);
                 crt.sizeDelta = new Vector2(PanelW - Pad * 2f, 24f);
                 UIBuilder.Tmp(credGo, Loc.T("Event save inspired by EditorCustomModules"), 9f,
-                    TextAnchor.UpperLeft, Theme.TextMuted);
+                    TextAnchor.UpperLeft, Theme.TextMuted, true);   // wraps: the Korean line is wider than the panel
                 y -= 26f;
             }
 

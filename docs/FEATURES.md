@@ -510,13 +510,15 @@ right sidebar works the same way; it just starts with no tabs on it.
   points down (`▾`), a closed one right (`▸`).
   Selecting works like Finder, in the list and the grid alike: click a folder's arrow to open or
   close it, click a row to select it (a folder row selects everything in it), Shift+click to
-  select a range, Cmd/Ctrl+click to add or remove a row. The selection is the game's own, so
+  select a range, Cmd/Ctrl+click to add or remove a row, and click empty space to deselect.
+  Double-clicking a folder opens or closes it. The selection is the game's own, so
   decorations picked in the scene show here too, and `Duplicate`, `Delete` and bulk edit act on
   all of it.
   `+ Decoration` picks the type (**image / text / object / particle / component**), `Duplicate`
-  copies the selection, and `Delete` removes it. Selecting a row opens the **decoration
-  inspector** in its own floating, resizable, dockable window (closing it also clears the
-  selection) — the browser list itself never reflows. The inspector lays its rows out in
+  copies the selection, and `Delete` removes it. Double-clicking a decoration opens the
+  **decoration inspector** in its own floating, resizable, dockable window (closing it also clears
+  the selection); while it is open it follows a single selected decoration — the browser list
+  itself never reflows. The inspector lays its rows out in
   side-by-side columns (more columns as the window widens) with the decoration's preview on top.
   Object, text and particle decorations get a live snapshot as their thumbnail. Decorations is a
   left-rail tab right after Events by default.
@@ -528,10 +530,22 @@ right sidebar works the same way; it just starts with no tabs on it.
   beside the number on every expanded row, and as a list of the group's distinct tags on a
   collapsed group's header (a tile with seven `MoveDecorations` events no longer renders as
   seven identical rows).
-- **Event tree selection** — clicking a row selects it (Ctrl toggles, Shift extends); the
-  `▸` button at its left — which also carries the event's icon — expands it. A tile opens with
+- **Event tree selection** — clicking a row selects it (Ctrl toggles, Shift extends) and
+  double-clicking opens it: an event opens its settings, a group of several events opens or
+  closes. Clicking empty space deselects. The `▸` button at a row's left — which also carries the
+  event's icon — expands it in place. A tile opens with
   no event selected and the tree collapsed; a click or the first `↑` / `↓` picks a row.
   `↑` / `↓` move the selection one row (`Shift` extends it) whenever you aren't typing in a field.
+- **Bulk edit** — `Bulk edit` on a type row in the copy panel edits one setting across every
+  event of that type in the selection. Its tag filter is a search: words match the event's tag or
+  eventTag, and `AND` / `OR` / `NOT` (the buttons beside it insert them) and parentheses combine
+  them; words side by side mean OR. While the panel is open, the tiles it will change get an
+  amber ring, since the game's green selection covers every selected tile.
+- **Tag autocomplete** — tag fields (a decoration's tag, `eventTag`, the tags RepeatEvents and
+  conditional events point at), the bulk-edit filter and the decoration search suggest matching
+  tags as you type. `Tab` takes the first suggestion, `Tab` again cycles; with nothing to
+  complete, `Tab` moves to the next field as before. The bulk-edit filter suggests the tags in the
+  selection, the rest every tag in the level.
 - **Copy / paste events** — `Copy` in the panel's selection bar copies the selected events and
   confirms with a notification. `Ctrl+V` (or `Paste` in the tile menu) REPLACES every selected
   tile's events with them; `Ctrl+Shift+V` adds them on top. Copying tiles afterwards hands both keys

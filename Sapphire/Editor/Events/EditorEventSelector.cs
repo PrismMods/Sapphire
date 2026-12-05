@@ -77,7 +77,9 @@ namespace Sapphire
                          && ed != null && !ed.playMode;
             bool want = baseWant && !_userHidden;
 
-            SyncGameBar(ed, want);      // hidden palette hands the vanilla bar back
+            // A closed palette hands the vanilla bar back; one only tabbed away on the rail (Decorations
+            // or Level settings took its slot) does not, since its tab is a click away.
+            SyncGameBar(ed, want || (baseWant && PanelKit.OnRail(K)));
             if (!want)
             {
                 K.Show(false);

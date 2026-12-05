@@ -39,6 +39,7 @@ namespace Sapphire
         /* Esc closes this window and must not ALSO deselect the tile (the game's DeselectAll).
            Whichever ticks first, one of these is true on that frame. */
         private static int _escFrame = -10;
+        private static bool _escClose;
         internal static bool SwallowsEsc => (_open && K.Visible) || _escFrame == Time.frameCount;
 
         internal static void Toggle(scnEditor ed)
@@ -55,7 +56,7 @@ namespace Sapphire
             _open = true; _dirty = true; _place = true; _focusFirst = _edit != null; _scroll = 0f;
         }
 
-        private static void Close() { _open = false; _edit = null; _events.Clear(); _floor = -1; }
+        private static void Close() { _escClose = false; _typingHere = false; _open = false; _edit = null; _events.Clear(); _floor = -1; }
 
         private static List<ADOFAI.LevelEvent> OnFloor(scnEditor ed, int seq)
         {
@@ -97,9 +98,24 @@ namespace Sapphire
             // Enter that just committed one of OUR fields applies and closes.
             bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
             if (enter && _typingHere) { Close(); return; }
-            _typingHere = FieldNav.Typing && SelectedInWindow();
+            bool mine = SelectedInWindow();
+            if (_escClose)
+            {
+                if (mine) try { UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null); } catch { }
+                Close();
+                return;
+            }
+            // The first field opens focused, so Esc in one of OURS closes too, a frame late: by then
+            // TMP has seen the same Esc and reverted the edit, so the deselect can't commit it.
+            // Esc in someone else's field stays theirs.
+            if (Input.GetKeyDown(KeyCode.Escape) && (mine || _typingHere || !FieldNav.Typing))
+            {
+                _escFrame = Time.frameCount;
+                if (FieldNav.Typing) _escClose = true; else Close();
+                return;
+            }
+            _typingHere = FieldNav.Typing && mine;
             if (FieldNav.Typing) return;
-            if (Input.GetKeyDown(KeyCode.Escape)) { _escFrame = Time.frameCount; Close(); return; }
             if (_edit != null) return;
             for (int i = 0; i < 9 && i < _events.Count; i++)
                 if (Input.GetKeyDown(KeyCode.Alpha1 + i) || Input.GetKeyDown(KeyCode.Keypad1 + i)) { Pick(_events[i]); return; }

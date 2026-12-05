@@ -136,6 +136,14 @@ namespace Sapphire
             var vpImg = vpGo.AddComponent<Image>();
             vpImg.color = new Color(0f, 0f, 0f, 0.01f);
             vpImg.raycastTarget = true;
+            // Clicks on empty space (and handler-less labels) bubble up here: Finder-style deselect.
+            UI.ClickHandler.Attach(vpGo, () =>
+            {
+                var ed = scnEditor.instance;
+                if (ed == null || _sel.Count == 0) return;
+                _sel.Clear(); _anchor = null;
+                ApplySelection(ed, true);
+            });
 
             var cGo = new GameObject("Content", typeof(RectTransform));
             cGo.transform.SetParent(vpGo.transform, false);
@@ -289,6 +297,17 @@ namespace Sapphire
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             bool add = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
                     || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand);
+            // Rows rebuild between clicks, so Unity's clickCount resets: track the pair by key.
+            bool dbl = !shift && !add && Equals(row.Key, _lastClickKey)
+                    && Time.unscaledTime - _lastClickT < DoubleClickS;
+            _lastClickKey = dbl ? null : row.Key;
+            _lastClickT = Time.unscaledTime;
+            if (dbl && row.Key is string folder)
+            {
+                if (!_decoExpanded.Remove(folder)) _decoExpanded.Add(folder);
+                _sig = 0;
+                return;
+            }
             int a = -1;
             if (shift && _anchor != null)
                 for (int k = 0; k < _vis.Count; k++) if (Equals(_vis[k].Key, _anchor)) { a = k; break; }
@@ -311,13 +330,13 @@ namespace Sapphire
                 foreach (var e in row.Members) _sel.Add(e);
                 _anchor = row.Key;
             }
-            ApplySelection(ed, true);
+            ApplySelection(ed, true, dbl);
         }
 
         private static void SelectOnly(scnEditor ed, ADOFAI.LevelEvent evt)
         {
             _sel.Clear(); _sel.Add(evt); _anchor = evt;
-            ApplySelection(ed, true);
+            ApplySelection(ed, true, true);
         }
 
         // Makes the game's selection exactly _sel, one SelectDecoration each like its own paste
@@ -325,7 +344,12 @@ namespace Sapphire
         // By LevelEvent, never by index: the int overload indexes scrDecorationManager.allDecorations,
         // a DIFFERENT list from levelData.decorations that drifts whenever a deco fails to
         // instantiate. No camera jump, no game panel.
-        private static void ApplySelection(scnEditor ed, bool inspector)
+        private const float DoubleClickS = 0.35f;
+        private static object _lastClickKey;
+        private static float _lastClickT;
+
+        // inspector: a lone selection retargets an open inspector (open: opens it), else closes it.
+        private static void ApplySelection(scnEditor ed, bool inspector, bool open = false)
         {
             try
             {
@@ -336,8 +360,10 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("Deco select failed: " + ex.Message); }
             if (inspector)
             {
-                if (_sel.Count == 1) { foreach (var e in _sel) EditorDecoInspector.Show(e); }
-                else EditorDecoInspector.Close();
+                ADOFAI.LevelEvent one = null;
+                if (_sel.Count == 1) foreach (var e in _sel) one = e;
+                if (one == null) EditorDecoInspector.Close();
+                else if (open || EditorDecoInspector.IsOpen) EditorDecoInspector.Show(one);
             }
             _sig = 0;
         }
@@ -400,8 +426,15 @@ namespace Sapphire
 
             float w = _ctx.PanelW - Pad * 2f;
             float bw = (w - Gap * 2f) / 3f;
-            var sf = EventRows.InputRow(_content, Pad, y, w, _search,
-                sv => { _search = (sv ?? "").Trim(); _sig = 0; });
+            Action<string> commitSearch = sv => { _search = (sv ?? "").Trim(); _sig = 0; };
+            var sf = EventRows.InputRow(_content, Pad, y, w, _search, commitSearch);
+            UI.TagComplete.Bind(sf, () =>
+            {
+                var l = new System.Collections.Generic.List<string>();
+                var all = DecoList(scnEditor.instance);
+                if (all != null) foreach (var d in all) l.Add(UI.TagComplete.Str(d, "tag"));
+                return l;
+            }, commitSearch);
             if (sf != null && string.IsNullOrEmpty(_search))
             {
                 var ph = UIBuilder.Tmp(new GameObject("PH", typeof(RectTransform)), Loc.T("Search decorations"),

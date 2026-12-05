@@ -21,8 +21,10 @@ namespace Sapphire
        field back to its own default is not a bulk edit — see the ponytail note on Changed().
 
        Targets = events of that type on the selected tiles, plus any selected decorations of it,
-       narrowed by an optional tag filter (matched against `tag` and `eventTag`). Applying always
-       goes through a confirmation with the exact counts, inside one SaveStateScope. */
+       narrowed by an optional tag query (TagQuery: words match `tag` or `eventTag`, AND / OR /
+       NOT combine them). The tiles holding targets get a ring while the panel is open, since the
+       game's green selection shows every selected tile. Applying always goes through a
+       confirmation with the exact counts, inside one SaveStateScope. */
     internal static class EditorBulkEdit
     {
         private static readonly PanelKit K = new PanelKit("SapphireBulkEdit", 904, PanelW, focusable: true);
@@ -40,6 +42,9 @@ namespace Sapphire
         private static long _targetSig = long.MinValue;
         private static int _scanCd;
         private static bool _rebuilt;   // shell built for the current _type
+        private static bool _refocusFilter;   // an operator button was clicked: type on after it
+        private static readonly List<int> _targetFloors = new List<int>();
+        private static readonly TileRings _rings = new TileRings("SapphireBulkTarget", new Color(1f, 0.78f, 0.3f, 0.95f));
 
         internal static bool IsOpen => _open;
 
@@ -60,6 +65,7 @@ namespace Sapphire
         internal static void Dispose()
         {
             K.Dispose();
+            _rings.Dispose();
             _viewport = null; _content = null;
             Close();
             _rebuilt = false;
@@ -76,7 +82,7 @@ namespace Sapphire
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             bool live = _open && ed != null && !ed.playMode && MainClass.EditorSuiteOn && _template != null;
-            if (!live) { if (_open && (ed == null || ed.playMode)) Close(); K.Show(false); return; }
+            if (!live) { if (_open && (ed == null || ed.playMode)) Close(); K.Show(false); _rings.Draw(null, null); return; }
 
             if (!K.Built || !_rebuilt) { BuildShell(); _rebuilt = true; _sig = 0; }
             // The target set lives outside this panel (tile selection, other people's edits), so
@@ -90,6 +96,7 @@ namespace Sapphire
                 if (s != _targetSig) { _targetSig = s; _sig = 0; }
             }
             if (_sig == 0) { _sig = 1; BuildContent(ed); }
+            _rings.Draw(ed, _targetFloors);
 
             K.Show(true);
             ClampIntoView();
@@ -104,18 +111,18 @@ namespace Sapphire
             var outp = new List<ADOFAI.LevelEvent>();
             if (ed == null || _type < 0) return outp;
             var sel = new HashSet<int>(EditorPicks.Targets(ed));
-            var tags = TagTerms();
+            var q = TagQuery.Parse(_tagFilter);
             try
             {
                 foreach (var e in ed.events)
-                    if (e != null && (int)e.eventType == _type && sel.Contains(e.floor) && TagMatch(e, tags))
+                    if (e != null && (int)e.eventType == _type && sel.Contains(e.floor) && TagMatch(e, q))
                         outp.Add(e);
             }
             catch { }
             try
             {
                 foreach (var d in ed.selectedDecorations)
-                    if (d != null && (int)d.eventType == _type && TagMatch(d, tags) && !outp.Contains(d))
+                    if (d != null && (int)d.eventType == _type && TagMatch(d, q) && !outp.Contains(d))
                         outp.Add(d);
             }
             catch { }
@@ -139,28 +146,37 @@ namespace Sapphire
             return h;
         }
 
-        private static List<string> TagTerms()
+        // Decoration targeting lives in `tag`, event grouping in `eventTag`, and a charter thinks of
+        // both as "the tag".
+        private static bool TagMatch(ADOFAI.LevelEvent e, Func<string, bool> q)
+            => q == null || TagQuery.Match(q, StrOf(e, "tag"), StrOf(e, "eventTag"));
+
+        // Autocomplete pool: the tags on this type's events in the selection, filter or not.
+        private static IEnumerable<string> SelectionTags()
         {
-            var list = new List<string>();
-            foreach (var raw in (_tagFilter ?? "").Split(',', ' '))
+            scnEditor ed = null;
+            try { ed = scnEditor.instance; } catch { }
+            if (ed == null) yield break;
+            var sel = new HashSet<int>(EditorPicks.Targets(ed));
+            var l = new List<string>();
+            try
             {
-                var t = raw.Trim();
-                if (t.Length > 0) list.Add(t);
+                foreach (var e in ed.events)
+                    if (e != null && (int)e.eventType == _type && sel.Contains(e.floor))
+                    { l.Add(StrOf(e, "tag")); l.Add(StrOf(e, "eventTag")); }
+                foreach (var d in ed.selectedDecorations)
+                    if (d != null && (int)d.eventType == _type) l.Add(StrOf(d, "tag"));
             }
-            return list;
+            catch { }
+            foreach (var x in l) yield return x;
         }
 
-        // Empty filter = everything. Otherwise the event's tag OR eventTag must contain one of
-        // the terms — decoration targeting lives in `tag`, event grouping in `eventTag`, and a
-        // charter thinks of both as "the tag".
-        private static bool TagMatch(ADOFAI.LevelEvent e, List<string> terms)
+        private static void InsertOp(string op)
         {
-            if (terms.Count == 0) return true;
-            string a = StrOf(e, "tag"), b = StrOf(e, "eventTag");
-            foreach (var t in terms)
-                if (a.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0
-                    || b.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            return false;
+            string t = (_tagFilter ?? "").TrimEnd();
+            _tagFilter = (t.Length > 0 ? t + " " : "") + op + " ";
+            _refocusFilter = true;
+            _sig = 0;
         }
 
         private static string StrOf(ADOFAI.LevelEvent e, string key)
@@ -311,6 +327,12 @@ namespace Sapphire
             float y = -2f;
             var targets = Targets(ed);
             var keys = Changed();
+            _targetFloors.Clear();
+            var seen = new HashSet<int>();
+            var decoSel = ed.selectedDecorations;
+            foreach (var t in targets)   // tile events only: a decoration's floor is not what it targets
+                if (t != null && t.floor >= 0 && (decoSel == null || !decoSel.Contains(t)) && seen.Add(t.floor))
+                    _targetFloors.Add(t.floor);
 
             EventRows.Label(_content, targets.Count + " " + Loc.T("matching events") + " · "
                 + keys.Count + " " + Loc.T("field(s) set"), Pad, y, w, RowH, Theme.TextMuted);
@@ -318,7 +340,25 @@ namespace Sapphire
 
             EventRows.Label(_content, Loc.T("Tag filter (blank = all)"), Pad, y, w, 16f, Theme.TextMuted);
             y -= 18f;
-            EventRows.InputRow(_content, Pad, y, w, _tagFilter, v => { _tagFilter = v ?? ""; _sig = 0; });
+            const float OpW = 40f;
+            float fw = w - (OpW + Gap) * 3f;
+            Action<string> commit = v => { _tagFilter = v ?? ""; _sig = 0; };
+            var ff = EventRows.InputRow(_content, Pad, y, fw, _tagFilter, commit);
+            UI.TagComplete.Bind(ff, SelectionTags, commit);
+            string[] ops = { "AND", "OR", "NOT" };
+            for (int i = 0; i < ops.Length; i++)
+            {
+                string op = ops[i];
+                EventRows.Cell(_content, op, Pad + fw + Gap + i * (OpW + Gap), y, OpW, RowH, () => InsertOp(op), true);
+            }
+            if (_refocusFilter && ff != null)
+            {
+                _refocusFilter = false;
+                ff.onFocusSelectAll = false;
+                ff.stringPosition = ff.text.Length;
+                try { UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(ff.gameObject); } catch { }
+                ff.ActivateInputField();
+            }
             y -= RowH + Gap + 4f;
 
             ADOFAI.LevelEventInfo info = null;
