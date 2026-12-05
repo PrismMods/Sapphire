@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- a midspin tile, struck through: hidden -->
+  <mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M3.5 3.5l17 17" stroke="#000" stroke-width="5.4" stroke-linecap="round"/></mask>
+  <path d="M5.5 4h13v8.2l-6.5 7.3-6.5-7.3z" fill="#fff" mask="url(#m)"/>
+  <path d="M3.5 3.5l17 17" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

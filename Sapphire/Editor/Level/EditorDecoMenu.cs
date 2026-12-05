@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using ADOFAI;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Sapphire.UI;
 
@@ -8,7 +11,7 @@ namespace Sapphire
 {
     /* Standalone DECORATIONS window — the browser that used to be the level-settings panel's
        seventh tab. Decorations are not a flat settings object like the other six (they are a
-       LIST of AddDecoration events with their own selection, tag folders, grid view and add /
+       LIST of AddDecoration events with their own selection, folders, icon view and add /
        duplicate / delete verbs), so sharing that panel's tab body meant a list view competing
        with six inspector views for the same width and scroll state. It gets its own window; the
        level panel's Decorations rail entry opens it.
@@ -55,12 +58,19 @@ namespace Sapphire
             if (!_open || !inEditor)
             {
                 K.Show(false);
+                EndDrag();
                 if (!inEditor) _sig = 0;
                 // The inspector shows the same snapshot textures; free them once neither is up.
                 if (!_open && !EditorDecoInspector.IsOpen) DecoPreview.ReleaseAll();
                 return;
             }
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                // Esc cancels a drag or a folder rename (the field restores its name) before closing
+                if (_dragging) { EndDrag(); return; }
+                if (_renaming == 0 && _renameEnd != Time.frameCount && !FieldNav.Typing && K.DockSide == 0) { Close(); return; }
+            }
+            TickDrag(ed);
 
             bool dirty = _sig == 0 || !K.Built;
             if (--_scanCd <= 0) { _scanCd = 12; dirty = true; }
@@ -92,14 +102,18 @@ namespace Sapphire
         private static long Sig(scnEditor ed)
         {
             long h = 17;
-            h = h * 31 + (_decoGrid ? 1 : 0);
+            h = h * 31 + (_icons ? 1 : 0);
             h = h * 31 + _search.GetHashCode();
+            h = h * 31 + _cwd; h = h * 31 + _selFolder; h = h * 31 + _renaming;
+            h = h * 31 + (_vdir ?? "\u0003").GetHashCode();
+            h = h * 31 + _histAt; h = h * 31 + _hist.Count; h = h * 31 + (_pathErr ?? "\u0003").GetHashCode();
             try
             {
                 var decos = DecoList(ed);
                 h = h * 31 + (decos != null ? decos.Count : 0);
+                h = h * 31 + DecoFolders.Text(ed).GetHashCode();
                 foreach (var t in _decoExpanded) h = h * 31 + t.GetHashCode();
-                if (decos != null) for (int i = 0; i < decos.Count; i++) h = h * 31 + DecoTag(decos[i]).GetHashCode();
+                if (decos != null) for (int i = 0; i < decos.Count; i++) h = h * 31 + DecoDataStr(decos[i], "tag").GetHashCode();
                 // the game's selection is the browser's, so a scene click shows here too
                 var sel = ed.selectedDecorations;
                 if (sel != null)
@@ -140,8 +154,8 @@ namespace Sapphire
             UI.ClickHandler.Attach(vpGo, () =>
             {
                 var ed = scnEditor.instance;
-                if (ed == null || _sel.Count == 0) return;
-                _sel.Clear(); _anchor = null;
+                if (ed == null || (_sel.Count == 0 && _selFolder == 0)) return;
+                _sel.Clear(); _anchor = null; _selFolder = 0;
                 ApplySelection(ed, true);
             });
 
@@ -177,8 +191,13 @@ namespace Sapphire
         private struct VisRow { public object Key; public ADOFAI.LevelEvent[] Members; }
         private static readonly System.Collections.Generic.List<VisRow> _vis = new System.Collections.Generic.List<VisRow>();
         private static object _anchor;
-        private static bool _decoGrid;       // false = grouped list, true = thumbnail grid
+        private static bool _icons = true;   // false = grouped list, true = Finder icon grid (the default)
         private static bool _byTag = true;   // false: plain decorations in level order (Sapphire's folders stay)
+        // Icon view shows one level: user folder _cwd (0 = top), or a built-in group (_vdir: a tag,
+        // Multitracks, one track) inside it. _selFolder is the user folder last clicked, the one
+        // Rename / Delete folder / Move to act on; _renaming has its name field open.
+        private static int _cwd, _selFolder, _renaming, _renameEnd = -1;
+        private static string _vdir;
         // Folders are COLLAPSED by default — track the ones the user has expanded.
         private static readonly System.Collections.Generic.HashSet<string> _decoExpanded =
             new System.Collections.Generic.HashSet<string>();
@@ -200,7 +219,7 @@ namespace Sapphire
             return "";
         }
 
-        private static string DecoTag(ADOFAI.LevelEvent evt) => DecoDataStr(evt, "tag");
+        private static string DecoTag(ADOFAI.LevelEvent evt) => DecoFolders.Strip(DecoDataStr(evt, "tag"));
         internal static string DecoTagOf(ADOFAI.LevelEvent evt) => DecoTag(evt);
 
         // The inspector's × clears the browser's selection too, so "which decoration is
@@ -302,12 +321,22 @@ namespace Sapphire
                     && Time.unscaledTime - _lastClickT < DoubleClickS;
             _lastClickKey = dbl ? null : row.Key;
             _lastClickT = Time.unscaledTime;
-            if (dbl && row.Key is string folder)
+            // a double-click opens a folder: icon view goes into it, the list expands it
+            if (dbl && row.Key is int uf)
             {
-                if (!_decoExpanded.Remove(folder)) _decoExpanded.Add(folder);
+                if (_icons) Nav(ed, uf, null);
+                else if (!_decoExpanded.Remove(UKey(uf))) _decoExpanded.Add(UKey(uf));
                 _sig = 0;
                 return;
             }
+            if (dbl && row.Key is string folder)
+            {
+                if (_icons) Nav(ed, _cwd, folder);
+                else if (!_decoExpanded.Remove(folder)) _decoExpanded.Add(folder);
+                _sig = 0;
+                return;
+            }
+            _selFolder = !shift && !add && row.Key is int f ? f : 0;
             int a = -1;
             if (shift && _anchor != null)
                 for (int k = 0; k < _vis.Count; k++) if (Equals(_vis[k].Key, _anchor)) { a = k; break; }
@@ -373,10 +402,11 @@ namespace Sapphire
             try
             {
                 var dec = ed.AddDecoration(type);   // append at end, returns the new event
+                if (dec != null && _icons && _cwd != 0) DecoFolders.Put(ed, dec, _cwd);   // made in the open folder
                 ed.UpdateDecorationObjects();
                 // A fresh deco is untagged and tag folders start COLLAPSED — without this the
                 // new item (and its inspector) is invisible and the add looks like a no-op.
-                if (dec != null) { ExpandFor(dec); SelectOnly(ed, dec); }
+                if (dec != null) { ExpandFor(ed, dec); SelectOnly(ed, dec); }
             }
             catch (Exception ex) { SapphireLog.Log("Deco add failed: " + ex.Message); }
             _sig = 0;
@@ -394,7 +424,7 @@ namespace Sapphire
                 ed.DuplicateDecorations();
                 _sel.Clear();
                 foreach (var e in ed.selectedDecorations) if (e != null) _sel.Add(e);
-                if (_sel.Count == 1) foreach (var e in _sel) { _anchor = e; ExpandFor(e); EditorDecoInspector.Show(e); }
+                if (_sel.Count == 1) foreach (var e in _sel) { _anchor = e; ExpandFor(ed, e); EditorDecoInspector.Show(e); }
             }
             catch (Exception ex) { SapphireLog.Log("Deco duplicate failed: " + ex.Message); }
             _sig = 0;
@@ -422,7 +452,18 @@ namespace Sapphire
             _sel.Clear();
             try { foreach (var e in ed.selectedDecorations) if (e != null) _sel.Add(e); } catch { }
             _vis.Clear();
-            bool hasSel = _sel.Count > 0;
+            // a folder an undo (or another level) took away can't stay open, picked or renaming
+            if (_cwd != 0 && DecoFolders.Get(ed, _cwd) == null) { _cwd = 0; _vdir = null; }
+            if (DecoFolders.Get(ed, _selFolder) == null) _selFolder = 0;
+            if (DecoFolders.Get(ed, _renaming) == null) _renaming = 0;
+            Index(ed, decos);
+            // selecting something outside the picked folder (say, in the scene) unpicks it
+            if (_selFolder != 0)
+            {
+                var inside = new HashSet<LevelEvent>(Events(decos, Deep(_selFolder)));
+                foreach (var e in _sel) if (!inside.Contains(e)) { _selFolder = 0; break; }
+            }
+            bool hasSel = _sel.Count > 0, folderSel = _selFolder != 0, live = hasSel || folderSel;
 
             float w = _ctx.PanelW - Pad * 2f;
             float bw = (w - Gap * 2f) / 3f;
@@ -430,9 +471,9 @@ namespace Sapphire
             var sf = EventRows.InputRow(_content, Pad, y, w, _search, commitSearch);
             UI.TagComplete.Bind(sf, () =>
             {
-                var l = new System.Collections.Generic.List<string>();
+                var l = new List<string>();
                 var all = DecoList(scnEditor.instance);
-                if (all != null) foreach (var d in all) l.Add(UI.TagComplete.Str(d, "tag"));
+                if (all != null) foreach (var d in all) l.Add(DecoFolders.Strip(UI.TagComplete.Str(d, "tag")));
                 return l;
             }, commitSearch);
             if (sf != null && string.IsNullOrEmpty(_search))
@@ -449,7 +490,7 @@ namespace Sapphire
             // Add is a type picker, not an image-only button — image/text/object/particle all
             // route through the same scnEditor.AddDecoration(type).
             var types = AddableDecoTypes();
-            var typeLabels = new System.Collections.Generic.List<string>(types.Count);
+            var typeLabels = new List<string>(types.Count);
             foreach (var t in types) typeLabels.Add(DecoTypeName(t));
             RoundedRectGraphic addBg = null;
             addBg = EventRows.Cell(_content, Loc.T("+ Decoration") + "  ▾", Pad, y, bw, RowH,
@@ -457,79 +498,155 @@ namespace Sapphire
                     i => AddDeco(ed, types[i])), true);
             EventRows.Cell(_content, Loc.T("Duplicate"), Pad + bw + Gap, y, bw, RowH,
                 () => { DuplicateDeco(ed); }, true);
-            var delBg = EventRows.Cell(_content, Loc.T("Delete"), Pad + (bw + Gap) * 2f, y, bw, RowH,
-                () => DeleteDeco(ed), true);
+            // A picked user folder is deleted as a folder (its contents move up), not its decorations.
+            var delBg = EventRows.Cell(_content, folderSel ? Loc.T("Delete folder") : Loc.T("Delete"), Pad + (bw + Gap) * 2f, y, bw, RowH,
+                () => { if (_selFolder != 0) DeleteFolder(ed); else DeleteDeco(ed); }, true);
             // Red like the event panel's deletes; faded when nothing is selected (inert).
-            delBg.color = hasSel ? Theme.DangerHover : new Color(1f, 1f, 1f, 0.03f);
+            delBg.color = live ? Theme.DangerHover : new Color(1f, 1f, 1f, 0.03f);
             var delTxt = delBg.GetComponentInChildren<TMPro.TMP_Text>();
-            if (delTxt != null) delTxt.color = hasSel ? Theme.DangerText : new Color(1f, 0.48f, 0.48f, 0.35f);
+            if (delTxt != null) delTxt.color = live ? Theme.DangerText : new Color(1f, 0.48f, 0.48f, 0.35f);
             y -= RowH + Gap;
             float hw = (w - Gap) / 2f;
-            EventRows.Cell(_content, _decoGrid ? Loc.T("View: Grid (thumbnails)") : Loc.T("View: List"), Pad, y, hw, RowH,
-                () => { _decoGrid = !_decoGrid; _sig = 0; }, true);
+            EventRows.Cell(_content, _icons ? Loc.T("View: Icons") : Loc.T("View: List"), Pad, y, hw, RowH,
+                () => { _icons = !_icons; Go(_cwd, null); _sig = 0; }, true);
             EventRows.Cell(_content, _byTag ? Loc.T("Group by tags: on") : Loc.T("Group by tags: off"), Pad + hw + Gap, y, hw, RowH,
-                () => { _byTag = !_byTag; _sig = 0; }, true);
+                () => { _byTag = !_byTag; Go(_cwd, null); _sig = 0; }, true);
+            y -= RowH + Gap;
+            EventRows.Cell(_content, Loc.T("New folder"), Pad, y, bw, RowH, () => NewFolder(ed), true);
+            RoundedRectGraphic moveBg = null;
+            moveBg = EventRows.Cell(_content, Loc.T("Move to") + "  ▾", Pad + bw + Gap, y, bw, RowH,
+                () => OpenMoveTo(ed, (RectTransform)moveBg.transform), true);
+            Dim(moveBg, live);
+            Dim(EventRows.Cell(_content, Loc.T("Rename"), Pad + (bw + Gap) * 2f, y, bw, RowH,
+                () => { if (_selFolder != 0) { _renaming = _selFolder; _sig = 0; } }, true), folderSel);
             y -= RowH + Gap * 2f;
 
-            if (decos == null || decos.Count == 0)
+            if ((decos == null || decos.Count == 0) && DecoFolders.Children(ed, 0).Count == 0)
             {
                 EventRows.Label(_content, Loc.T("(no decorations)"), Pad, y, w, RowH, Theme.TextMuted);
                 return y - RowH - Gap;
             }
+            return _icons ? RenderIcons(ed, decos, w, y) : ListLevel(ed, decos, 0, 0f, w, y);
+        }
 
-            // group indices by tag, preserving first-seen order; a multitrack's many tile/planet
-            // tags go in one Multitracks folder, one group per track, instead of flooding the list,
-            // and the beat drops' marker and droppers in one Beat drops folder. With grouping by
-            // tag off, every other decoration is one headerless run in level order.
-            var order = new System.Collections.Generic.List<string>();
-            var groups = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<int>>();
-            var mtOrder = new System.Collections.Generic.List<string>();
-            var mtGroups = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<int>>();
+        private static Color Accent(float a) => new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, a);
+
+        private static void Dim(RoundedRectGraphic bg, bool live)
+        {
+            if (live || bg == null) return;
+            bg.color = new Color(1f, 1f, 1f, 0.03f);
+            var t = bg.GetComponentInChildren<TMP_Text>();
+            if (t != null) t.color = new Color(t.color.r, t.color.g, t.color.b, 0.35f);
+        }
+
+        // ── what each folder holds, this build ──
+
+        // Decorations the search lets through: directly in each user folder (0 = top level), and
+        // anywhere below it (a folder row stands for all of those).
+        private static readonly Dictionary<int, List<int>> _here = new Dictionary<int, List<int>>(), _deep = new Dictionary<int, List<int>>();
+        private static readonly List<int> NoRows = new List<int>();
+
+        private static void Index(scnEditor ed, List<LevelEvent> decos)
+        {
+            _here.Clear(); _deep.Clear();
+            if (decos == null) return;
             for (int i = 0; i < decos.Count; i++)
             {
-                if (!Matches(decos[i], i)) continue;
-                string tag = DecoTag(decos[i]);
-                string mt = MultitrackGroup(decos[i], tag);
-                var o = mt != null ? mtOrder : order;
-                var g = mt != null ? mtGroups : groups;
-                if (mt != null) { if (!groups.ContainsKey(MtFolder)) { groups[MtFolder] = null; order.Add(MtFolder); } tag = mt; }
-                else if (BeatDrops.Owns(tag)) tag = DropFolder;
-                else if (EditorTrackKit.Owns(tag)) tag = HideMidFolder;
-                else if (!_byTag) tag = FlatRun;
-                System.Collections.Generic.List<int> lst;
-                if (!g.TryGetValue(tag, out lst)) { lst = new System.Collections.Generic.List<int>(); g[tag] = lst; o.Add(tag); }
+                if (decos[i] == null || !Matches(decos[i], i)) continue;
+                int f = DecoFolders.Of(ed, decos[i]);
+                AddTo(_here, f, i);
+                for (int n = 0; f != 0 && n < 64; n++)
+                {
+                    AddTo(_deep, f, i);
+                    var p = DecoFolders.Get(ed, f);
+                    f = p != null ? p.Parent : 0;
+                }
+            }
+        }
+
+        private static void AddTo(Dictionary<int, List<int>> d, int k, int i)
+        {
+            List<int> l;
+            if (!d.TryGetValue(k, out l)) { l = new List<int>(); d[k] = l; }
+            l.Add(i);
+        }
+
+        private static List<int> Here(int f) { List<int> l; return _here.TryGetValue(f, out l) ? l : NoRows; }
+        private static List<int> Deep(int f) { List<int> l; return _deep.TryGetValue(f, out l) ? l : NoRows; }
+        // searching hides the folders with nothing that matches
+        private static bool Shown(int f) => _search.Length == 0 || _deep.ContainsKey(f);
+
+        private static LevelEvent[] Events(List<LevelEvent> decos, List<int> idx)
+        {
+            var a = new LevelEvent[idx.Count];
+            for (int k = 0; k < a.Length; k++) a[k] = decos[idx[k]];
+            return a;
+        }
+
+        private static int CountSel(LevelEvent[] arr)
+        {
+            int n = 0;
+            foreach (var e in arr) if (_sel.Contains(e)) n++;
+            return n;
+        }
+
+        // Opens the user folder and every folder above it in the list.
+        private static void ExpandUp(scnEditor ed, int f)
+        {
+            for (int n = 0; f != 0 && n < 64; n++)
+            {
+                _decoExpanded.Add(UKey(f));
+                var p = DecoFolders.Get(ed, f);
+                f = p != null ? p.Parent : 0;
+            }
+        }
+
+        // One level's decorations in the built-in groups, first-seen order: a multitrack's many
+        // tile/planet tags go in one Multitracks folder, one group per track, instead of flooding
+        // the list; the beat drops' marker and droppers in one Beat drops folder, hidden midspins'
+        // stand-in tiles in one Hidden midspins folder. With grouping by tag off, every other
+        // decoration is one headerless run (FlatRun) in level order.
+        private class Groups
+        {
+            public readonly List<string> Order = new List<string>(), MtOrder = new List<string>();
+            public readonly Dictionary<string, List<int>> Of = new Dictionary<string, List<int>>(), Mt = new Dictionary<string, List<int>>();
+            public List<int> MtAll()
+            {
+                var l = new List<int>();
+                foreach (var k in MtOrder) l.AddRange(Mt[k]);
+                return l;
+            }
+        }
+
+        private static Groups GroupLevel(List<LevelEvent> decos, List<int> idx)
+        {
+            var r = new Groups();
+            foreach (int i in idx)
+            {
+                string tag = DecoTag(decos[i]), mt = MultitrackGroup(decos[i], tag);
+                if (mt != null && !r.Of.ContainsKey(MtFolder)) { r.Of[MtFolder] = null; r.Order.Add(MtFolder); }
+                var o = mt != null ? r.MtOrder : r.Order;
+                var g = mt != null ? r.Mt : r.Of;
+                string key = mt ?? GroupKey(tag);
+                List<int> lst;
+                if (!g.TryGetValue(key, out lst)) { lst = new List<int>(); g[key] = lst; o.Add(key); }
                 lst.Add(i);
             }
-
-            foreach (var tag in order)
-            {
-                if (tag == MtFolder)
-                {
-                    var mtAll = new System.Collections.Generic.List<int>();
-                    foreach (var k in mtOrder) mtAll.AddRange(mtGroups[k]);
-                    bool open = GroupHeader(Loc.T("Multitracks") + "   (" + mtOrder.Count + ")", MtFolder, 0f, w, ref y, ed, decos, mtAll);
-                    if (!open) continue;
-                    foreach (var k in mtOrder)
-                        if (GroupHeader(k + "   (" + mtGroups[k].Count + ")", MtFolder + k, 10f, w, ref y, ed, decos, mtGroups[k]))
-                            y = Members(ed, decos, mtGroups[k], 20f, w, y);
-                    continue;
-                }
-                var lst = groups[tag];
-                if (tag == FlatRun) { y = Members(ed, decos, lst, 0f, w, y); continue; }
-                if (tag == DropFolder || tag == HideMidFolder)
-                {
-                    if (GroupHeader(Loc.T(tag == DropFolder ? "Beat drops" : "Hidden midspins") + "   (" + lst.Count + ")", tag, 0f, w, ref y, ed, decos, lst))
-                        y = Members(ed, decos, lst, 10f, w, y);
-                    continue;
-                }
-                if (GroupHeader((tag.Length == 0 ? Loc.T("(untagged)") : tag) + "   (" + lst.Count + ")", tag, 0f, w, ref y, ed, decos, lst))
-                    y = Members(ed, decos, lst, 10f, w, y);
-            }
-            return y;
+            return r;
         }
+
+        private static string GroupKey(string tag) =>
+            BeatDrops.Owns(tag) ? DropFolder : EditorTrackKit.Owns(tag) ? HideMidFolder : _byTag ? tag : FlatRun;
+
+        private static string GroupName(string key) =>
+            key == MtFolder ? Loc.T("Multitracks") : key == DropFolder ? Loc.T("Beat drops")
+            : key == HideMidFolder ? Loc.T("Hidden midspins") : key.Length == 0 ? Loc.T("(untagged)") : key;
 
         // \u0001 can't be typed into a tag, so the folder keys never clash with a real tag group.
         private const string MtFolder = "\u0001multitracks", DropFolder = "\u0001beatdrops", HideMidFolder = "\u0001hidemid", FlatRun = "\u0001flat";
+        // A user folder's list-expansion key; the built-in groups inside it carry it as a prefix.
+        private static string UKey(int id) => "\u0002" + id;
+        private static string Pre(int folder) => folder == 0 ? "" : UKey(folder) + "/";
 
         private static string MultitrackGroup(ADOFAI.LevelEvent evt, string tag)
         {
@@ -538,29 +655,92 @@ namespace Sapphire
             return MultitrackLayout.HasToken(tag, MultitrackInsertWriter.Token) ? Loc.T("Inserted hit tiles") : null;
         }
 
-        private static void ExpandFor(ADOFAI.LevelEvent evt)
+        // Opens what a decoration sits in, so a new or duplicated one is on screen: its folders and
+        // group in the list, its folder and group in the icon view.
+        private static void ExpandFor(scnEditor ed, ADOFAI.LevelEvent evt)
         {
-            string tag = DecoTag(evt), mt = MultitrackGroup(evt, tag);
-            if (mt == null) { _decoExpanded.Add(BeatDrops.Owns(tag) ? DropFolder : EditorTrackKit.Owns(tag) ? HideMidFolder : tag); return; }
-            _decoExpanded.Add(MtFolder); _decoExpanded.Add(MtFolder + mt);
+            int f = DecoFolders.Of(ed, evt);
+            ExpandUp(ed, f);
+            string tag = DecoTag(evt), mt = MultitrackGroup(evt, tag), g = mt != null ? MtFolder : GroupKey(tag);
+            _decoExpanded.Add(Pre(f) + g);
+            if (mt != null) _decoExpanded.Add(Pre(f) + MtFolder + mt);
+            if (_icons) Go(f, mt != null ? MtFolder + mt : g == FlatRun ? null : g);
+        }
+
+        // ── list view: user folders, then the level's built-in groups, at every level ──
+
+        private static float ListLevel(scnEditor ed, List<LevelEvent> decos, int folder, float indent, float w, float y)
+        {
+            foreach (var f in DecoFolders.Children(ed, folder))
+                if (Shown(f.Id) && UserHeader(ed, decos, f, indent, w, ref y))
+                    y = ListLevel(ed, decos, f.Id, indent + 10f, w, y);
+            var here = Here(folder);
+            if (here.Count == 0) return y;
+            var g = GroupLevel(decos, here);
+            string pre = Pre(folder);
+            foreach (var tag in g.Order)
+            {
+                if (tag == MtFolder)
+                {
+                    if (!GroupHeader(Loc.T("Multitracks") + "   (" + g.MtOrder.Count + ")", pre + MtFolder, indent, w, ref y, ed, decos, g.MtAll(), folder))
+                        continue;
+                    foreach (var k in g.MtOrder)
+                        if (GroupHeader(k + "   (" + g.Mt[k].Count + ")", pre + MtFolder + k, indent + 10f, w, ref y, ed, decos, g.Mt[k], folder))
+                            y = GroupRows(ed, decos, g.Mt[k], indent + 20f, w, y, folder);
+                    continue;
+                }
+                var lst = g.Of[tag];
+                if (tag == FlatRun) { y = GroupRows(ed, decos, lst, indent, w, y, folder); continue; }
+                if (GroupHeader(GroupName(tag) + "   (" + lst.Count + ")", pre + tag, indent, w, ref y, ed, decos, lst, folder))
+                    y = GroupRows(ed, decos, lst, indent + 10f, w, y, folder);
+            }
+            return y;
+        }
+
+        // A user folder's row: arrow, folder icon, name and how many decorations are in it. Clicking
+        // selects them all (and picks the folder for Rename / Delete folder / Move to); a drag onto
+        // it moves what's dragged inside.
+        private static bool UserHeader(scnEditor ed, List<LevelEvent> decos, DecoFolders.Folder f, float indent, float w, ref float y)
+        {
+            string key = UKey(f.Id);
+            bool expanded = _decoExpanded.Contains(key);
+            var deep = Deep(f.Id);
+            var arr = Events(decos, deep);
+            int n = CountSel(arr), vi = _vis.Count;
+            _vis.Add(new VisRow { Key = f.Id, Members = arr });
+            float x = Pad + indent, rw = w - indent;
+            var hbg = EventRows.Cell(_content, "", x, y, rw, RowH, () => ClickRow(ed, vi), false, TextAnchor.MiddleLeft);
+            hbg.color = _selFolder == f.Id || (n > 0 && n == arr.Length) ? Accent(0.4f) : n > 0 ? Accent(0.18f) : new Color(1f, 1f, 1f, 0.06f);
+            DecoDragSource.Attach(hbg.gameObject, vi);
+            DecoDropTarget.Attach(hbg.gameObject, f.Id, hbg);
+            EventRows.Label(_content, expanded ? "▾" : "▸", x + 8f, y, 14f, RowH, Theme.Text);
+            FolderIcon(Box(hbg.transform, new Vector2(0f, 0.5f), new Vector2(33f, 0f), 18f), null);
+            if (_renaming == f.Id) RenameField(ed, f.Id, f.Name, _content, x + 46f, y, rw - 50f);
+            else EventRows.Label(_content, f.Name + "   (" + deep.Count + ")", x + 46f, y, rw - 50f, RowH, Theme.Text);
+            // the arrow's own hit area, over the row's left end
+            var arrow = EventRows.Cell(_content, "", x, y, 26f, RowH,
+                () => { if (!_decoExpanded.Remove(key)) _decoExpanded.Add(key); _sig = 0; }, false);
+            arrow.color = new Color(0f, 0f, 0f, 0f);
+            DecoDropTarget.Attach(arrow.gameObject, f.Id, hbg);
+            y -= RowH + Gap;
+            return expanded;
         }
 
         // Collapsed by default; returns whether it is open. Finder-style: the arrow opens and
         // closes it, the rest of the row selects everything in it.
         private static bool GroupHeader(string label, string key, float indent, float w, ref float y,
-                                        scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos,
-                                        System.Collections.Generic.List<int> members)
+                                        scnEditor ed, List<LevelEvent> decos, List<int> members, int level)
         {
             bool expanded = _decoExpanded.Contains(key);
-            var arr = new ADOFAI.LevelEvent[members.Count];
-            int n = 0;
-            for (int k = 0; k < arr.Length; k++) { arr[k] = decos[members[k]]; if (_sel.Contains(arr[k])) n++; }
+            var arr = Events(decos, members);
+            int n = CountSel(arr);
             int vi = _vis.Count;
             _vis.Add(new VisRow { Key = key, Members = arr });
             var hbg = EventRows.Cell(_content, (expanded ? "▾  " : "▸  ") + label, Pad + indent, y, w - indent, RowH,
                 () => ClickRow(ed, vi), false, TextAnchor.MiddleLeft);
-            hbg.color = n == 0 ? new Color(1f, 1f, 1f, 0.06f)
-                : new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, n == arr.Length ? 0.4f : 0.18f);
+            hbg.color = n == 0 ? new Color(1f, 1f, 1f, 0.06f) : Accent(n == arr.Length ? 0.4f : 0.18f);
+            DecoDragSource.Attach(hbg.gameObject, vi);
+            DecoDropTarget.Attach(hbg.gameObject, level, hbg);
             // the arrow's own hit area, over the row's left end
             var arrow = EventRows.Cell(_content, "", Pad + indent, y, 26f, RowH,
                 () => { if (!_decoExpanded.Remove(key)) _decoExpanded.Add(key); _sig = 0; }, false);
@@ -569,8 +749,8 @@ namespace Sapphire
             return expanded;
         }
 
-        private static float GroupRows(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos,
-                                       System.Collections.Generic.List<int> lst, float indent, float w, float y)
+        // Decoration rows; dropping on one drops into the folder it sits in.
+        private static float GroupRows(scnEditor ed, List<LevelEvent> decos, List<int> lst, float indent, float w, float y, int level)
         {
             foreach (int i in lst)
             {
@@ -579,7 +759,9 @@ namespace Sapphire
                 _vis.Add(new VisRow { Key = e, Members = new[] { e } });
                 var rbg = EventRows.Cell(_content, "    " + DecoLabel(e, i), Pad + indent, y, w - indent, RowH,
                     () => ClickRow(ed, vi), false, TextAnchor.MiddleLeft);
-                if (_sel.Contains(e)) rbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f);
+                if (_sel.Contains(e)) rbg.color = Accent(0.4f);
+                DecoDragSource.Attach(rbg.gameObject, vi);
+                DecoDropTarget.Attach(rbg.gameObject, level, rbg);
                 y -= RowH + Gap;
             }
             return y;
@@ -596,71 +778,545 @@ namespace Sapphire
             return DecoDataStr(evt, "decorationImage").ToLowerInvariant().Contains(q);
         }
 
-        // List and grid share the folders; only how a folder's decorations show differs.
-        private static float Members(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos,
-                                     System.Collections.Generic.List<int> lst, float indent, float w, float y)
-            => _decoGrid ? GridRows(ed, decos, lst, indent, w, y) : GroupRows(ed, decos, lst, indent, w, y);
+        // ── icon view: one level at a time, like a Finder window ──
 
-        // One folder's thumbnails (DecoPreview: sprite, live snapshot, or type icon), indented
-        // under its header. Click a cell = same select+inspect as the list.
-        private static float GridRows(scnEditor ed, System.Collections.Generic.List<ADOFAI.LevelEvent> decos,
-                                      System.Collections.Generic.List<int> lst, float indent, float w, float y)
+        private struct IconItem
         {
-            float gw = w - indent;
-            const float gap = 6f, lblH = 16f, target = 76f;
-            int cols = Mathf.Max(1, Mathf.FloorToInt((gw + gap) / (target + gap)));
-            float cw = (gw - gap * (cols - 1)) / cols;
-            float cellH = cw + lblH;   // square thumb + label strip
-            for (int k = 0; k < lst.Count; k++)
-            {
-                int i = lst[k], col = k % cols, row = k / cols;
-                var e = decos[i];
-                int vi = _vis.Count;
-                _vis.Add(new VisRow { Key = e, Members = new[] { e } });
-                DecoGridCell(ed, e, vi, Pad + indent + col * (cw + gap), y - row * (cellH + gap), cw, cellH, lblH,
-                    _sel.Contains(e));
-            }
-            int rows = (lst.Count + cols - 1) / cols;
-            return y - rows * (cellH + gap) - Gap;
+            public object Key;              // user folder id, built-in group key, or the decoration
+            public string Name;
+            public LevelEvent[] Members;
+            public LevelEvent Face;         // the thumbnail: the decoration, or a folder's first one
+            public int Drop, UserId;        // Drop: the folder a drag onto it lands in (-1: none)
+            public bool Folder, Stack;      // Stack: a tag group, drawn as a macOS stack of its first decorations
+            public string Glyph;            // a Sapphire group's own icon on its folder, in place of a preview
         }
 
-        private static void DecoGridCell(scnEditor ed, ADOFAI.LevelEvent evt, int vi,
-            float x, float yTop, float cw, float cellH, float lblH, bool sel)
+        private const float IconGap = 4f, IconLblH = 26f, IconTarget = 64f;
+
+        private static float RenderIcons(scnEditor ed, List<LevelEvent> decos, float w, float y)
         {
-            var cellGo = new GameObject("DecoCell", typeof(RectTransform));
-            cellGo.transform.SetParent(_content, false);
-            var cr = (RectTransform)cellGo.transform;
-            cr.anchorMin = cr.anchorMax = new Vector2(0f, 1f);
-            cr.pivot = new Vector2(0f, 1f);
-            cr.anchoredPosition = new Vector2(x, yTop);
-            cr.sizeDelta = new Vector2(cw, cellH);
-            var bg = cellGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = sel ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f)
-                           : new Color(1f, 1f, 1f, 0.05f);
-            UI.ClickHandler.Attach(cellGo, () => ClickRow(ed, vi));
+            y = PathBar(ed, w, y);
+            var g = GroupLevel(decos, Here(_cwd));
+            var items = new List<IconItem>();
+            List<int> lst;
+            if (_vdir == null)
+            {
+                foreach (var f in DecoFolders.Children(ed, _cwd))
+                {
+                    if (!Shown(f.Id)) continue;
+                    var here = Here(f.Id);
+                    var deep = Deep(f.Id);
+                    items.Add(new IconItem { Key = f.Id, Name = f.Name, Members = Events(decos, deep), Face = First(decos, here.Count > 0 ? here : deep),
+                                             Drop = f.Id, UserId = f.Id, Folder = true });
+                }
+                foreach (var k in g.Order)
+                {
+                    if (k == FlatRun) continue;
+                    var m = k == MtFolder ? g.MtAll() : g.Of[k];
+                    bool tagGroup = k != MtFolder && k != DropFolder && k != HideMidFolder;
+                    items.Add(new IconItem { Key = k, Name = GroupName(k), Members = Events(decos, m), Face = First(decos, m), Drop = -1,
+                                             Folder = true, Stack = tagGroup, Glyph = GroupGlyph(k) });
+                }
+                if (g.Of.TryGetValue(FlatRun, out lst)) AddFiles(items, decos, lst);
+            }
+            else if (_vdir == MtFolder)
+            {
+                foreach (var k in g.MtOrder)
+                    items.Add(new IconItem { Key = MtFolder + k, Name = k, Members = Events(decos, g.Mt[k]), Face = First(decos, g.Mt[k]), Drop = -1,
+                                             Folder = true, Glyph = GroupGlyph(MtFolder) });
+            }
+            else if (_vdir.StartsWith(MtFolder, StringComparison.Ordinal))
+            {
+                if (g.Mt.TryGetValue(_vdir.Substring(MtFolder.Length), out lst)) AddFiles(items, decos, lst);
+            }
+            else if (g.Of.TryGetValue(_vdir, out lst) && lst != null) AddFiles(items, decos, lst);
 
-            // thumbnail (square, top of the cell)
-            float pad = 5f, thumb = cw - pad * 2f;
-            int kind = DecoPreview.Thumb(cellGo.transform, evt, new Vector2(0f, -pad), thumb);
-            bool sp = kind == 1;
+            if (items.Count == 0)
+            {
+                EventRows.Label(_content, _search.Length > 0 ? Loc.T("(no matches)") : Loc.T("(empty folder)"), Pad, y, w, RowH, Theme.TextMuted);
+                return y - RowH - Gap;
+            }
+            int cols = Mathf.Max(1, Mathf.FloorToInt((w + IconGap) / (IconTarget + IconGap)));
+            float cw = (w - IconGap * (cols - 1)) / cols, icon = Mathf.Min(cw - 8f, 72f);
+            float cellH = 4f + icon + 3f + IconLblH + 2f;
+            for (int k = 0; k < items.Count; k++)
+            {
+                int vi = _vis.Count;
+                _vis.Add(new VisRow { Key = items[k].Key, Members = items[k].Members });
+                IconCell(ed, items[k], vi, Pad + (k % cols) * (cw + IconGap), y - (k / cols) * (cellH + IconGap), cw, cellH, icon);
+            }
+            int rows = (items.Count + cols - 1) / cols;
+            return y - rows * (cellH + IconGap) - Gap;
+        }
 
-            // label strip (type + name), one line, ellipsis-ish via truncation in DecoLabel
-            var lblGo = new GameObject("Lbl", typeof(RectTransform));
-            lblGo.transform.SetParent(cellGo.transform, false);
-            var lr = (RectTransform)lblGo.transform;
-            lr.anchorMin = new Vector2(0f, 0f); lr.anchorMax = new Vector2(1f, 0f);
-            lr.pivot = new Vector2(0.5f, 0f);
-            lr.offsetMin = new Vector2(3f, 1f); lr.offsetMax = new Vector2(-3f, lblH);
-            var lbl = lblGo.AddComponent<TextMeshProUGUI>();
-            lbl.font = UI.Theme.TmpFont;
-            lbl.fontSize = 9.5f;
-            lbl.color = kind != 0 ? new Color(0.85f, 0.85f, 0.88f, 1f) : Theme.TextMuted;
-            lbl.alignment = TextAlignmentOptions.Center;
-            lbl.enableWordWrapping = false;
-            lbl.overflowMode = TextOverflowModes.Ellipsis;
-            lbl.raycastTarget = false;
-            lbl.text = sp ? System.IO.Path.GetFileName(DecoDataStr(evt, "decorationImage")) : DecoType(evt);
+        private static LevelEvent First(List<LevelEvent> decos, List<int> idx) => idx.Count > 0 ? decos[idx[0]] : null;
+
+        private static void AddFiles(List<IconItem> items, List<LevelEvent> decos, List<int> idx)
+        {
+            foreach (int i in idx)
+                items.Add(new IconItem { Key = decos[i], Name = DecoName(decos[i], i), Members = new[] { decos[i] }, Face = decos[i], Drop = -1 });
+        }
+
+        // An icon's name, as Finder names a file: the image's file name, the text, else the tag or type.
+        private static string DecoName(LevelEvent evt, int i)
+        {
+            string img = DecoDataStr(evt, "decorationImage"), txt = DecoDataStr(evt, "decText");
+            if (img.Length > 0) { try { return System.IO.Path.GetFileName(img); } catch { return img; } }
+            if (txt.Length > 0) return "“" + txt.Replace('\n', ' ') + "”";
+            string tag = DecoTag(evt);
+            return tag.Length > 0 ? tag : DecoType(evt) + " #" + i;
+        }
+
+        private static void IconCell(scnEditor ed, IconItem it, int vi, float x, float yTop, float cw, float cellH, float icon)
+        {
+            int n = CountSel(it.Members);
+            bool picked = it.UserId != 0 && _selFolder == it.UserId;
+            var go = new GameObject(it.Folder ? "FolderCell" : "DecoCell", typeof(RectTransform));
+            go.transform.SetParent(_content, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0f, 1f);
+            r.anchoredPosition = new Vector2(x, yTop);
+            r.sizeDelta = new Vector2(cw, cellH);
+            var bg = go.AddComponent<RoundedRectGraphic>();
+            bg.Radius = 6f;
+            bg.color = picked || (n > 0 && n == it.Members.Length) ? Accent(0.35f) : n > 0 ? Accent(0.15f) : new Color(1f, 1f, 1f, 0f);
+            UI.ClickHandler.Attach(go, () => ClickRow(ed, vi));
+            DecoDragSource.Attach(go, vi);
+            if (it.Drop >= 0) DecoDropTarget.Attach(go, it.Drop, bg);
+
+            var box = Box(go.transform, new Vector2(0.5f, 1f), new Vector2(0f, -4f - icon / 2f), icon);
+            if (it.Stack) StackIcon(box, it.Members);
+            else if (it.Folder) FolderIcon(box, it.Face, it.Glyph);
+            else DecoPreview.Thumb(box, it.Face, Vector2.zero, icon);
+
+            float lblTop = 4f + icon + 3f;
+            if (it.UserId != 0 && _renaming == it.UserId) { RenameField(ed, it.UserId, it.Name, r, 1f, -lblTop, cw - 2f); return; }
+            var lgo = new GameObject("Name", typeof(RectTransform));
+            lgo.transform.SetParent(go.transform, false);
+            var lr = (RectTransform)lgo.transform;
+            lr.anchorMin = new Vector2(0f, 1f); lr.anchorMax = new Vector2(1f, 1f);
+            lr.pivot = new Vector2(0.5f, 1f);
+            lr.offsetMin = new Vector2(2f, -lblTop - IconLblH); lr.offsetMax = new Vector2(-2f, -lblTop);
+            var t = lgo.AddComponent<TextMeshProUGUI>();
+            t.font = UI.Theme.TmpFont;
+            t.fontSize = 10f;
+            t.color = Theme.Text;
+            t.richText = false;
+            t.alignment = TextAlignmentOptions.Top;
+            t.enableWordWrapping = true;              // a long name takes two lines, then "…"
+            t.overflowMode = TextOverflowModes.Ellipsis;
+            t.raycastTarget = false;
+            t.text = it.Name;
+        }
+
+        // A square of side s centred at pos from the parent's anchor point.
+        private static RectTransform Box(Transform parent, Vector2 anchor, Vector2 pos, float s)
+        {
+            var go = new GameObject("Box", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = anchor;
+            r.pivot = new Vector2(0.5f, 0.5f);
+            r.anchoredPosition = pos;
+            r.sizeDelta = new Vector2(s, s);
+            return r;
+        }
+
+        // A macOS-style folder: darker back with its tab, lighter front, and on the front a small
+        // preview of what's inside, like an app's icon on its folder.
+        private static readonly Color FolderBack = new Color(0.36f, 0.64f, 0.90f, 1f), FolderFront = new Color(0.49f, 0.78f, 0.98f, 1f);
+        private static readonly Color CardEdge = new Color(0.9f, 0.9f, 0.93f, 1f), CardShadow = new Color(0f, 0f, 0f, 0.35f);
+        // card k of a stack (0 = the front one): turn in degrees, and offset as a fraction of the icon
+        private static readonly float[] CardTurn = { 0f, -7f, 6f }, CardDx = { 0f, -0.07f, 0.07f }, CardDy = { 0f, 0.04f, 0.06f };
+
+        // A tag group as a macOS stack: up to three of its decorations as cards piled up, each a
+        // little offset and turned, the first on top. One decoration is just its card.
+        private static void StackIcon(RectTransform box, LevelEvent[] members)
+        {
+            float s = box.sizeDelta.x, c = s * 0.74f;
+            for (int k = Mathf.Min(3, members.Length) - 1; k >= 0; k--)
+            {
+                var card = Box(box, new Vector2(0.5f, 0.5f), new Vector2(CardDx[k] * s, CardDy[k] * s), c);
+                card.localRotation = Quaternion.Euler(0f, 0f, CardTurn[k]);
+                Part(card, 0.03f, 0.03f, 1.03f, 1.03f, CardShadow, c * 0.06f);
+                Part(card, 0f, 0f, 1f, 1f, CardEdge, c * 0.06f);
+                DecoPreview.Thumb(card, members[k], new Vector2(0f, -c * 0.05f), c * 0.9f);
+            }
+        }
+
+        private static readonly Color FolderGlyph = new Color(0.23f, 0.49f, 0.75f, 1f);
+
+        // Sapphire's own groups wear an icon, like a macOS system folder, so they never pass for a user folder.
+        private static string GroupGlyph(string key) =>
+            key == MtFolder ? "folder_multitrack" : key == DropFolder ? "folder_beatdrop" : key == HideMidFolder ? "folder_hiddenmid" : null;
+
+        private static void FolderIcon(RectTransform box, LevelEvent face, string glyph = null)
+        {
+            float s = box.sizeDelta.x;
+            Part(box, 0.06f, 0.14f, 0.44f, 0.32f, FolderBack, s * 0.05f);   // tab
+            Part(box, 0.06f, 0.20f, 0.94f, 0.86f, FolderBack, s * 0.06f);   // back
+            var front = Part(box, 0.06f, 0.30f, 0.94f, 0.86f, FolderFront, s * 0.06f);
+            float fh = s * 0.56f;
+            if (glyph != null) { PanelKit.Icon(front.gameObject, glyph, FolderGlyph, fh * 0.62f); return; }
+            if (face == null || s < 32f) return;
+            DecoPreview.Thumb(front, face, new Vector2(0f, -fh * 0.15f), fh * 0.7f);
+        }
+
+        // A rounded rect over [x0,x1] × [y0,y1] of the box, as fractions from its top-left.
+        private static RectTransform Part(RectTransform box, float x0, float y0, float x1, float y1, Color c, float radius)
+        {
+            var go = new GameObject("Part", typeof(RectTransform));
+            go.transform.SetParent(box, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = new Vector2(x0, 1f - y1); r.anchorMax = new Vector2(x1, 1f - y0);
+            r.offsetMin = r.offsetMax = Vector2.zero;
+            var g = go.AddComponent<RoundedRectGraphic>();
+            g.Radius = radius; g.color = c; g.raycastTarget = false;
+            return r;
+        }
+
+        // ── where the icon view is: back / forward / up, and the path as one editable field ──
+
+        private struct Place { public int Cwd; public string Vdir; }
+        private static readonly List<Place> _hist = new List<Place> { new Place() };
+        private static int _histAt, _submitFrame = -1;
+        private static string _pathErr;   // a typed path that leads nowhere: kept in the field, red border
+        private const string PathSep = " / ";
+
+        // Browser-style: ← → step through the places visited, ↑ goes up one level and takes a drop
+        // (moving it out of the folder shown, into the one above), and Enter in the field goes to
+        // the typed path.
+        private static float PathBar(scnEditor ed, float w, float y)
+        {
+            const float bw = 26f;
+            var back = EventRows.Cell(_content, "←", Pad, y, bw, RowH, () => Step(ed, -1), true);
+            Dim(back, _histAt > 0);
+            UI.HoverTip.Attach(back.gameObject, Loc.T("Back"));
+            var fwd = EventRows.Cell(_content, "→", Pad + bw + Gap, y, bw, RowH, () => Step(ed, 1), true);
+            Dim(fwd, _histAt < _hist.Count - 1);
+            UI.HoverTip.Attach(fwd.gameObject, Loc.T("Forward"));
+            var up = EventRows.Cell(_content, "↑", Pad + (bw + Gap) * 2f, y, bw, RowH, () => Up(ed), true);
+            Dim(up, _cwd != 0 || _vdir != null);
+            UI.HoverTip.Attach(up.gameObject, Loc.T("Up one level · drop here to move out of this folder"));
+            var cur = DecoFolders.Get(ed, _cwd);
+            if (cur != null) DecoDropTarget.Attach(up.gameObject, cur.Parent, up);
+
+            float x = Pad + (bw + Gap) * 3f;
+            string full = PathText(ed);
+            var f = EventRows.InputRow(_content, x, y, Pad + w - x, _pathErr ?? full, v => PathEdited(v));
+            if (f == null) return y - RowH - Gap * 2f;
+            f.onSubmit.AddListener(v => PathSubmit(ed, v));
+            // too long for the field: its front gives way to "…" (InputRow pads the text 7 px a side);
+            // clicking in edits the whole path, and hovering shows it
+            string shown = _pathErr == null ? FitFront(f.textComponent, full, Pad + w - x - 14f) : full;
+            if (shown != full)
+            {
+                f.text = shown;
+                f.onSelect.AddListener(_ => f.text = full);
+                UI.HoverTip.Attach(f.gameObject, full);
+            }
+            if (_pathErr != null)
+            {
+                var bg = f.GetComponent<RoundedRectGraphic>();
+                if (bg != null) { bg.BorderWidth = 1.5f; bg.BorderColor = Theme.DangerText; }
+                try { EventSystem.current.SetSelectedGameObject(f.gameObject); f.ActivateInputField(); } catch { }
+            }
+            return y - RowH - Gap * 2f;
+        }
+
+        // The path as it fits: whole, else "… / " and as many trailing steps as fit, else the last
+        // step's tail.
+        private static string FitFront(TMP_Text t, string full, float room)
+        {
+            if (t == null || t.GetPreferredValues(full).x <= room) return full;
+            var segs = full.Split(new[] { PathSep }, StringSplitOptions.None);
+            for (int k = 1; k < segs.Length; k++)
+            {
+                string s = "…" + PathSep + string.Join(PathSep, segs, k, segs.Length - k);
+                if (t.GetPreferredValues(s).x <= room) return s;
+            }
+            string last = segs[segs.Length - 1];
+            for (int i = 1; i < last.Length; i++)
+                if (t.GetPreferredValues("…" + last.Substring(i)).x <= room) return "…" + last.Substring(i);
+            return "…";
+        }
+
+        private static string PathText(scnEditor ed)
+        {
+            string s = Loc.T("Decorations");
+            if (_cwd != 0) s += PathSep + DecoFolders.PathOf(ed, _cwd);
+            if (_vdir == null) return s;
+            bool track = _vdir.StartsWith(MtFolder, StringComparison.Ordinal) && _vdir.Length > MtFolder.Length;
+            s += PathSep + GroupName(track ? MtFolder : _vdir);
+            return track ? s + PathSep + _vdir.Substring(MtFolder.Length) : s;
+        }
+
+        private static void PathSubmit(scnEditor ed, string v)
+        {
+            _submitFrame = Time.frameCount;
+            int cwd; string vdir;
+            if (ParsePath(ed, v, out cwd, out vdir)) { _pathErr = null; Nav(ed, cwd, vdir); }
+            else _pathErr = v;
+            _sig = 0;
+        }
+
+        // Leaving the field without Enter (clicking away, Esc) puts the current path back.
+        private static void PathEdited(string v)
+        {
+            if (_submitFrame == Time.frameCount) return;
+            _pathErr = null;
+            _sig = 0;
+        }
+
+        // "Decorations / Sky / Clouds", case-insensitive, the leading Decorations optional: user
+        // folders first, then at most one built-in group (and, in Multitracks, one track).
+        private static bool ParsePath(scnEditor ed, string text, out int cwd, out string vdir)
+        {
+            cwd = 0; vdir = null;
+            var segs = new List<string>();
+            foreach (var s in (text ?? "").Split('/')) { var t = s.Trim(); if (t.Length > 0) segs.Add(t); }
+            int i = segs.Count > 0 && (Same(segs[0], Loc.T("Decorations")) || Same(segs[0], "Decorations")) ? 1 : 0;
+            for (; i < segs.Count; i++)
+            {
+                string seg = segs[i];
+                var child = DecoFolders.Children(ed, cwd).Find(c => Same(c.Name, seg));
+                if (child == null) break;
+                cwd = child.Id;
+            }
+            if (i == segs.Count) return true;
+            var g = GroupLevel(DecoList(ed), Here(cwd));
+            string gs = segs[i];
+            string key = g.Order.Find(k => k != FlatRun && Same(GroupName(k), gs));
+            if (key == null) return false;
+            vdir = key;
+            if (++i == segs.Count) return true;
+            if (key != MtFolder || i != segs.Count - 1) return false;
+            string ts = segs[i];
+            string trk = g.MtOrder.Find(k => Same(k, ts));
+            if (trk == null) return false;
+            vdir = MtFolder + trk;
+            return true;
+        }
+
+        private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.CurrentCultureIgnoreCase);
+
+        // Moves the icon view; a new place goes on the history, dropping anything ahead of it.
+        private static void Go(int cwd, string vdir)
+        {
+            if (_cwd == cwd && _vdir == vdir) return;
+            _cwd = cwd; _vdir = vdir; _scroll = 0f; _pathErr = null; _sig = 0;
+            if (_histAt < _hist.Count - 1) _hist.RemoveRange(_histAt + 1, _hist.Count - _histAt - 1);
+            _hist.Add(new Place { Cwd = cwd, Vdir = vdir });
+            if (_hist.Count > 50) _hist.RemoveAt(0);
+            _histAt = _hist.Count - 1;
+        }
+
+        // Going into a folder (or back up) starts with nothing selected, as in Finder.
+        private static void Nav(scnEditor ed, int folder, string vdir)
+        {
+            Go(folder, vdir);
+            _selFolder = 0;
+            _sel.Clear(); _anchor = null;
+            ApplySelection(ed, true);
+        }
+
+        private static void Step(scnEditor ed, int d)
+        {
+            int i = _histAt + d;
+            if (i < 0 || i >= _hist.Count) return;
+            _histAt = i;
+            _cwd = _hist[i].Cwd; _vdir = _hist[i].Vdir; _scroll = 0f; _pathErr = null; _selFolder = 0;
+            _sel.Clear(); _anchor = null;
+            ApplySelection(ed, true);
+        }
+
+        // Out of a track to Multitracks, out of a built-in group to its folder, else to the folder above.
+        private static void Up(scnEditor ed)
+        {
+            if (_vdir != null)
+                Nav(ed, _cwd, _vdir.StartsWith(MtFolder, StringComparison.Ordinal) && _vdir.Length > MtFolder.Length ? MtFolder : null);
+            else if (_cwd != 0)
+            {
+                var f = DecoFolders.Get(ed, _cwd);
+                Nav(ed, f != null ? f.Parent : 0, null);
+            }
+        }
+
+        // ── folder verbs (each one undo step) ──
+
+        private static void NewFolder(scnEditor ed)
+        {
+            int parent = _icons ? _cwd : _selFolder;
+            int id;
+            using (new SaveStateScope(ed))
+                id = DecoFolders.Create(ed, parent, DecoFolders.UniqueName(ed, parent, Loc.T("untitled folder")));
+            Go(_cwd, null);
+            ExpandUp(ed, parent);
+            _renaming = id;   // named in place right away, as in Finder
+            _sig = 0;
+        }
+
+        // The folder's name, editable in place: Enter or clicking away renames, Esc keeps the name.
+        private static void RenameField(scnEditor ed, int id, string name, RectTransform parent, float x, float y, float w)
+        {
+            var field = EventRows.InputRow(parent, x, y, w, name, v => CommitRename(ed, id, v));
+            if (field == null) return;
+            try { EventSystem.current.SetSelectedGameObject(field.gameObject); field.ActivateInputField(); } catch { }
+        }
+
+        private static void CommitRename(scnEditor ed, int id, string text)
+        {
+            if (_renaming != id) return;
+            _renaming = 0; _renameEnd = Time.frameCount; _sig = 0;
+            var f = DecoFolders.Get(ed, id);
+            text = (text ?? "").Trim();
+            if (f == null || text.Length == 0 || text == f.Name) return;
+            using (new SaveStateScope(ed)) DecoFolders.Rename(ed, id, text);
+        }
+
+        private static void DeleteFolder(scnEditor ed)
+        {
+            int id = _selFolder;
+            _selFolder = 0; _sig = 0;
+            if (DecoFolders.Get(ed, id) == null) return;
+            using (new SaveStateScope(ed)) DecoFolders.Delete(ed, id);
+        }
+
+        // Every folder but the moving one and those inside it; the picked folder moves as a whole,
+        // otherwise the selected decorations do.
+        private static void OpenMoveTo(scnEditor ed, RectTransform trigger)
+        {
+            int moving = _selFolder;
+            if (moving == 0 && _sel.Count == 0) return;
+            var ids = new List<int> { 0 };
+            foreach (int id in DecoFolders.Tree(ed))
+                if (moving == 0 || !DecoFolders.IsWithin(ed, id, moving)) ids.Add(id);
+            var labels = new List<string>(ids.Count);
+            foreach (int id in ids) labels.Add(id == 0 ? Loc.T("Top level") : DecoFolders.PathOf(ed, id));
+            var decos = new List<LevelEvent>(_sel);
+            var mf = DecoFolders.Get(ed, moving);
+            int cur = mf != null ? mf.Parent : decos.Count > 0 ? DecoFolders.Of(ed, decos[0]) : 0;
+            UI.EditorDropdown.Open(trigger, labels, ids.IndexOf(cur), i =>
+            {
+                if (moving != 0) MoveFolder(ed, moving, ids[i]);
+                else MoveDecos(ed, decos, ids[i]);
+            });
+        }
+
+        private static void MoveDecos(scnEditor ed, List<LevelEvent> decos, int target)
+        {
+            var move = decos.FindAll(e => e != null && DecoFolders.Of(ed, e) != target);
+            if (move.Count == 0) return;
+            using (new SaveStateScope(ed))
+                foreach (var e in move) DecoFolders.Put(ed, e, target);
+            _sig = 0;
+        }
+
+        private static void MoveFolder(scnEditor ed, int id, int target)
+        {
+            var f = DecoFolders.Get(ed, id);
+            if (f == null || f.Parent == target || DecoFolders.IsWithin(ed, target, id)) return;
+            using (new SaveStateScope(ed)) DecoFolders.Move(ed, id, target);
+            _sig = 0;
+        }
+
+        // ── drag & drop into folders ──
+        // DecoDragSource starts it; from then on the mouse is followed here and the drop happens
+        // on release, so a rebuild that destroys the dragged row can't lose it.
+        private static bool _dragging;
+        private static int _dragFolder;   // the user folder being dragged; 0 = the selected decorations are
+        private static readonly List<LevelEvent> _dragDecos = new List<LevelEvent>();
+        private static GameObject _ghost;
+        private static DecoDropTarget _over;
+        private static readonly List<RaycastResult> _hits = new List<RaycastResult>();
+
+        internal static void BeginDrag(int vi)
+        {
+            var ed = scnEditor.instance;
+            if (ed == null || vi < 0 || vi >= _vis.Count) return;
+            var row = _vis[vi];
+            int folder = row.Key is int ? (int)row.Key : 0;
+            bool all = row.Members.Length > 0;
+            foreach (var e in row.Members) if (!_sel.Contains(e)) { all = false; break; }
+            // as in Finder, dragging something unselected selects just it first
+            if (folder != 0 ? _selFolder != folder : !all)
+            {
+                _sel.Clear();
+                foreach (var e in row.Members) _sel.Add(e);
+                _anchor = row.Key; _selFolder = folder;
+                ApplySelection(ed, false);
+            }
+            _dragFolder = folder;
+            _dragDecos.Clear();
+            if (folder == 0) _dragDecos.AddRange(_sel);
+            if (folder == 0 && _dragDecos.Count == 0) return;
+            _dragging = true;
+
+            var df = DecoFolders.Get(ed, folder);
+            string label = df != null ? df.Name
+                : _dragDecos.Count == 1 ? DecoName(_dragDecos[0], ed.decorations.IndexOf(_dragDecos[0]))
+                : string.Format(Loc.T("{0} decorations"), _dragDecos.Count);
+            if (K.CanvasGo == null) return;
+            _ghost = new GameObject("DecoDrag", typeof(RectTransform));
+            var canvas = (RectTransform)K.CanvasGo.transform;
+            _ghost.transform.SetParent(canvas, false);
+            _ghost.transform.SetAsLastSibling();
+            var gr = (RectTransform)_ghost.transform;
+            gr.anchorMin = gr.anchorMax = canvas.pivot;
+            gr.pivot = new Vector2(0f, 1f);
+            var gbg = _ghost.AddComponent<RoundedRectGraphic>();
+            gbg.Radius = 5f; gbg.color = Accent(0.9f); gbg.raycastTarget = false;
+            var t = UIBuilder.Tmp(new GameObject("L", typeof(RectTransform)), label, 11f, TextAnchor.MiddleCenter, Color.white);
+            t.rectTransform.SetParent(gr, false);
+            t.rectTransform.anchorMin = Vector2.zero; t.rectTransform.anchorMax = Vector2.one;
+            t.rectTransform.offsetMin = t.rectTransform.offsetMax = Vector2.zero;
+            t.enableWordWrapping = false; t.richText = false; t.raycastTarget = false;
+            gr.sizeDelta = new Vector2(Mathf.Min(220f, t.GetPreferredValues(label).x + 16f), 22f);
+            TickDrag(ed);
+        }
+
+        private static void TickDrag(scnEditor ed)
+        {
+            if (!_dragging) return;
+            var over = DropUnderMouse();
+            if (over != _over) { Light(_over, false); _over = over; Light(over, true); }
+            if (_ghost != null && K.CanvasGo != null)
+            {
+                Vector2 lp;
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)K.CanvasGo.transform, Input.mousePosition, null, out lp))
+                    ((RectTransform)_ghost.transform).anchoredPosition = lp + new Vector2(14f, -8f);
+            }
+            if (Input.GetMouseButton(0)) return;
+            int target = _over != null ? _over.Folder : -1;
+            EndDrag();
+            if (target < 0 || ed == null) return;
+            if (_dragFolder != 0) MoveFolder(ed, _dragFolder, target);
+            else MoveDecos(ed, new List<LevelEvent>(_dragDecos), target);
+        }
+
+        // Only the topmost thing under the mouse counts, so nothing drops through an overlay.
+        private static DecoDropTarget DropUnderMouse()
+        {
+            var es = EventSystem.current;
+            if (es == null) return null;
+            _hits.Clear();
+            es.RaycastAll(new PointerEventData(es) { position = Input.mousePosition }, _hits);
+            return _hits.Count > 0 && _hits[0].gameObject != null ? _hits[0].gameObject.GetComponentInParent<DecoDropTarget>() : null;
+        }
+
+        private static void Light(DecoDropTarget t, bool on)
+        {
+            if (t == null || t.G == null) return;
+            t.G.color = on ? Accent(0.55f) : t.Rest;
+        }
+
+        private static void EndDrag()
+        {
+            Light(_over, false);
+            _over = null;
+            _dragging = false;
+            if (_ghost != null) UnityEngine.Object.Destroy(_ghost);
+            _ghost = null;
         }
 
         // ── scroll / resize / clamp ─────────────────────────────────────────
@@ -712,6 +1368,41 @@ namespace Sapphire
             p.x = Mathf.Clamp(p.x, 0f, Mathf.Max(0f, canvas.rect.width - 80f));
             p.y = Mathf.Clamp(p.y, -(canvas.rect.height - 40f), 0f);
             if ((p - r.anchoredPosition).sqrMagnitude > 0.01f) r.anchoredPosition = p;
+        }
+    }
+
+    // A browser row or icon that can be dragged onto a folder; EditorDecoMenu takes it from there.
+    internal class DecoDragSource : MonoBehaviour, IBeginDragHandler, IDragHandler
+    {
+        public int Row;
+
+        internal static void Attach(GameObject go, int row)
+        {
+            var s = go.GetComponent<DecoDragSource>() ?? go.AddComponent<DecoDragSource>();
+            s.Row = row;
+        }
+
+        public void OnBeginDrag(PointerEventData e)
+        {
+            if (e.button != PointerEventData.InputButton.Left) return;
+            e.eligibleForClick = false;   // else the release also clicks, reselecting just this row
+            EditorDecoMenu.BeginDrag(Row);
+        }
+
+        public void OnDrag(PointerEventData e) { }   // a drag only starts on an IDragHandler
+    }
+
+    // Where a drag can land: user folder Folder (0 = top level). G lights up while a drag is over it.
+    internal class DecoDropTarget : MonoBehaviour
+    {
+        public int Folder;
+        public Graphic G;
+        public Color Rest;
+
+        internal static void Attach(GameObject go, int folder, Graphic g)
+        {
+            var t = go.GetComponent<DecoDropTarget>() ?? go.AddComponent<DecoDropTarget>();
+            t.Folder = folder; t.G = g; t.Rest = g != null ? g.color : Color.clear;
         }
     }
 }

@@ -141,6 +141,7 @@ namespace Sapphire
 
         private static readonly List<KeyValuePair<GameObject, int>> _layers = new List<KeyValuePair<GameObject, int>>();
         private static readonly HashSet<Transform> _skip = new HashSet<Transform>();
+        private static readonly List<KeyValuePair<Material, float>> _alphas = new List<KeyValuePair<Material, float>>();
         private static readonly Vector3[] _corners = new Vector3[4];
 
         /* Isolation by layer, not by position: other decos, floors and planets can sit exactly
@@ -203,16 +204,37 @@ namespace Sapphire
             cam.targetTexture = rt;
 
             _layers.Clear();
+            _alphas.Clear();
             try
             {
                 SetLayer(root, layer);
+                ShowFloors(root);
                 cam.Render();
             }
             finally
             {
                 foreach (var kv in _layers) if (kv.Key != null) kv.Key.layer = kv.Value;
                 _layers.Clear();
+                foreach (var kv in _alphas) if (kv.Key != null) kv.Key.SetFloat(scrFloor.ShaderProperty_Alpha, kv.Value);
+                _alphas.Clear();
                 cam.targetTexture = null;
+            }
+        }
+
+        /* A fake tile (an object deco of type Floor) fades through its material's _Alpha, not a
+           SpriteRenderer colour, and beat drops and hand-made midspin markers start at trackOpacity
+           0 for MoveDecorations to fade in: shot as they are, they come out as an empty square. The
+           shot is taken at full opacity; Render puts each alpha back. */
+        private static void ShowFloors(Transform root)
+        {
+            foreach (var f in root.GetComponentsInChildren<scrFloor>())
+            {
+                var m = f.floorRenderer != null ? f.floorRenderer.material : null;
+                if (m == null || !m.HasProperty(scrFloor.ShaderProperty_Alpha)) continue;
+                float a = m.GetFloat(scrFloor.ShaderProperty_Alpha);
+                if (a >= 0.99f) continue;
+                _alphas.Add(new KeyValuePair<Material, float>(m, a));
+                m.SetFloat(scrFloor.ShaderProperty_Alpha, 1f);
             }
         }
 

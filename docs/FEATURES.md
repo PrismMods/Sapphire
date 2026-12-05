@@ -612,15 +612,15 @@ right sidebar works the same way; it just starts with no tabs on it.
 - **Artist permission status** — a colour-coded chip at the top of the Level tab shows the
   artist's approval status; click it to expand the full condition text. Hidden when no artist
   is set.
-- **Decoration browser** — a list or a thumbnail grid, both grouped by tag in collapsible folders. A
+- **Decoration browser** — a list grouped in collapsible folders, or a Finder-style icon view. A
   multitrack's tiles and planets sit in one **Multitracks** folder, one group per track, with the
   tiles under inserted hits in their own group; the beat drops' marker and droppers sit in one
   **Beat drops** folder, and the stand-in tiles of hidden midspins in one **Hidden midspins**
   folder. *Group by tags* turns tag folders off: every other decoration is then one list in level
   order, while the Multitracks, Beat drops and Hidden midspins folders stay. An open folder's arrow
   points down (`▾`), a closed one right (`▸`).
-  Selecting works like Finder, in the list and the grid alike: click a folder's arrow to open or
-  close it, click a row to select it (a folder row selects everything in it), Shift+click to
+  Selecting works like Finder, in the list and the icon view alike: click a folder's arrow to open
+  or close it, click a row to select it (a folder row selects everything in it), Shift+click to
   select a range, Cmd/Ctrl+click to add or remove a row, and click empty space to deselect.
   Double-clicking a folder opens or closes it. The selection is the game's own, so
   decorations picked in the scene show here too, and `Duplicate`, `Delete` and bulk edit act on
@@ -633,6 +633,34 @@ right sidebar works the same way; it just starts with no tabs on it.
   side-by-side columns (more columns as the window widens) with the decoration's preview on top.
   Object, text and particle decorations get a live snapshot as their thumbnail. Decorations is a
   left-rail tab right after Events by default.
+  - **Icon view** (*View: Icons*, the view it opens in) — a grid of big light-blue folder icons with the name centred
+    under each (a long name wraps to two lines), then the loose decorations with their own
+    thumbnails, as many per row as the window is wide. A folder's front shows a small preview of
+    the first decoration inside. Double-click a folder to go into it. Above the grid, a path field
+    (`Decorations / Sky / Clouds`) shows where you are: type a path and press Enter to go there
+    (the leading `Decorations` and letter case don't matter); a path that leads nowhere stays in
+    the field with a red border, and Esc or clicking away puts the current path back. A path too
+    long for the field loses its front steps to `…` (`… / Multitracks / Multitrack 2`); hovering
+    shows the whole path, and clicking in edits it. `←` and `→`
+    step back and forward through the folders visited, like a browser, and grey out when there is
+    nowhere to go; `↑` goes up one level. Multitracks, Beat drops and Hidden midspins are folders
+    here too, each with its own icon on the front instead of a preview (a main track and a floating one, falling notes,
+    a struck-through midspin tile), like a macOS system folder, so they never pass for your own. With *Group by tags* on, each tag group is a stack, like a macOS desktop stack: the
+    thumbnails of its first two or three decorations piled up, each a little offset and turned,
+    with the tag underneath (one decoration is just its card). Double-click a stack to open it.
+  - **Your own folders** — `New folder` makes one in the folder the icon view shows (in the list:
+    inside the picked folder, else at the top) and opens its name for editing; Enter or clicking
+    away keeps the name, Esc cancels. Folders can sit inside folders. Click a folder to pick it,
+    then `Rename` edits its name and `Delete folder` removes it: what was inside moves up one
+    level, so no decoration is ever deleted with a folder. To move decorations, drag them onto a
+    folder (in either view), onto `↑` to move them out of the folder shown (into the one above it), or use
+    `Move to ▾`, which lists every folder plus *Top level* and moves the selection (or the picked
+    folder, with everything in it). A new decoration is made in the folder the icon view shows.
+    Every folder change is one undo step. The folders save with the level: the list is an editor
+    comment on tile 0, and a decoration in a folder carries a `sfolderN` token in its tag,
+    so it stays in its folder when duplicated or copied, and events that target its other tags are
+    unaffected. The token is hidden from the browser's tag groups, the inspector's title and tag
+    suggestions; deleting it from the tag field takes the decoration out of its folder.
 - **Particle and object decorations are fully editable** — gradient colours (mode: single /
   two colours / gradient / two gradients / random, plus colour-stop and alpha-stop editors),
   float-pair and velocity-range fields, and a Play / Stop / Restart particle preview. Object

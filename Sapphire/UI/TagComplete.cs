@@ -54,7 +54,7 @@ namespace Sapphire.UI
             List<ADOFAI.LevelEvent> evs = null, decos = null;
             try { evs = ed.events; decos = ed.decorations; } catch { }
             if (evs != null) foreach (var e in evs) { yield return Str(e, "eventTag"); yield return Str(e, "tag"); }
-            if (decos != null) foreach (var d in decos) yield return Str(d, "tag");
+            if (decos != null) foreach (var d in decos) yield return DecoFolders.Strip(Str(d, "tag"));   // not the browser's folder tokens
         }
 
         internal static string Str(ADOFAI.LevelEvent e, string key)

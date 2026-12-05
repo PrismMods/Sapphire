@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- a multitrack as the game draws it: the main path's U-turn (two L-shaped corner tiles split
+       across the middle, two straight tiles) with a floating three-tile triangle laid over its
+       corner; seams fall halfway between tile centres, and a gap rings the triangle -->
+  <mask id="main">
+    <rect width="24" height="24" fill="#fff"/>
+    <path d="M7.8 9V14.8M7.8 18V24M0.5 16.4H6.2" stroke="#000" stroke-width="0.8"/>
+    <path d="M17.75 3.04L21.77 10H13.73Z" stroke="#000" stroke-width="4.4" stroke-linejoin="round"/>
+  </mask>
+  <mask id="tri">
+    <rect width="24" height="24" fill="#fff"/>
+    <path d="M17.75 7.68V12M17.75 7.68L13.77 5.38M17.75 7.68L21.73 5.38" stroke="#000" stroke-width="0.8"/>
+  </mask>
+  <!-- the U-turn outweighs the triangle: move the weight's centre up to the middle -->
+  <g transform="translate(11 12.2) scale(0.96) translate(-9.72 -14.34)">
+  <g fill="#fff" stroke="#fff" stroke-linejoin="round">
+    <path d="M1.4 10H14.2V13.85H5.25V18.95H14.2V22.8H1.4Z" stroke-width="0.8" mask="url(#main)"/>
+    <path d="M17.75 3.04L21.77 10H13.73Z" stroke-width="2" mask="url(#tri)"/>
+  </g>
+  </g>
+</svg>
