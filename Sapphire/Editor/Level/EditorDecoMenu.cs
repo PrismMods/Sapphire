@@ -476,7 +476,7 @@ namespace Sapphire
                 if (all != null) foreach (var d in all) l.Add(DecoFolders.Strip(UI.TagComplete.Str(d, "tag")));
                 return l;
             }, commitSearch);
-            if (sf != null && string.IsNullOrEmpty(_search))
+            if (sf != null)
             {
                 var ph = UIBuilder.Tmp(new GameObject("PH", typeof(RectTransform)), Loc.T("Search decorations"),
                     12f, TextAnchor.MiddleLeft, new Color(0.5f, 0.5f, 0.55f, 1f));
@@ -485,6 +485,8 @@ namespace Sapphire
                 pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one;
                 pr.offsetMin = new Vector2(7f, 0f); pr.offsetMax = new Vector2(-7f, 0f);
                 ph.raycastTarget = false;
+                ph.enabled = string.IsNullOrEmpty(sf.text);
+                sf.placeholder = ph;   // TMP hides it as soon as a key lands, not at commit
             }
             y -= RowH + Gap;
             // Add is a type picker, not an image-only button — image/text/object/particle all
