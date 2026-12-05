@@ -263,7 +263,9 @@ namespace Sapphire
         internal static int TlMode;                       // 0 normal · 1 cam · 2 deco · 3 filter
         internal static bool CamMode => TlMode == 1;
         internal static bool KeyframeMode => TlMode >= 1; // bar rendering + span hit + tall lanes
-        private static readonly string[] TlModeNames = { "NORMAL", "CAM", "DECO", "FILTER" };
+        // EVENTS, not NORMAL: the chip now sits beside the difficulty chip, which reads NORMAL too
+        private static readonly string[] TlModeNames = { "EVENTS", "CAM", "DECO", "FILTER" };
+        private static GameObject _filterMgrChip;   // beside the mode chip in FILTER mode
         private static GameObject _modeMenuGo;
         private static TextMeshProUGUI _modeBtnLabel;
         // string-keyed lanes for deco (tags) / filter (filter names)
@@ -631,7 +633,7 @@ namespace Sapphire
             _transportGo = null; _playGlyph = null; _pauseBars = null; _clockText = null; _bpmText = null;
             _autoBg = null; _autoLabel = null; _autoShown = false; _diffMenuGo = null;
             _transportOn = false;
-            _modeCluster = null; _emBg = null; _emIcon = null; _diffLabel = null; _diffRect = null;
+            _modeCluster = null; _filterMgrChip = null; _emBg = null; _emIcon = null; _diffLabel = null; _diffRect = null;
             _pmShown = null;
             _nfBg = null; _nfLabel = null; _nfShown = false; _diffShown = -1;
             _hitBg = null; _hitIcon = null; _hitShown = null;
@@ -2895,7 +2897,6 @@ namespace Sapphire
 
             MakeZoomButton(stripGo.transform, "-", -ZoomW + 2f - ZoomPad, () => Zoom(1f / 1.5f));
             MakeZoomButton(stripGo.transform, "+", -ZoomW / 2f + 3f - ZoomPad, () => Zoom(1.5f));
-            BuildCamButton(stripGo.transform);
             BuildGraphButton(stripGo.transform);
             BuildWaveButton(stripGo.transform);
             BuildTransport(stripGo.transform);
@@ -3080,26 +3081,33 @@ namespace Sapphire
             _modeCluster = (RectTransform)go.transform;
             _modeCluster.anchorMin = _modeCluster.anchorMax = new Vector2(1f, 0f);
             _modeCluster.pivot = new Vector2(1f, 0f);
-            // MODE 30 · HITS 30 (icons) · NORMAL 78 · NO FAIL 64 · AUTO 46, with 6px between each.
-            _modeCluster.sizeDelta = new Vector2(30f + 30f + 78f + 64f + 46f + 24f, 24f);
+            // TIMELINE 76 · MODE 30 · HITS 30 (icons) · NORMAL 78 · NO FAIL 64 · AUTO 46, 6px between each.
+            _modeCluster.sizeDelta = new Vector2(76f + 30f + 30f + 78f + 64f + 46f + 30f, 24f);
+
+            /* The timeline's mode (EVENTS / CAM / DECO / FILTER) rides here, not on the strip, so
+               it can be switched with the strip folded away (user call). The object keeps the
+               name the help overlay maps. FILTER adds the filter manager beside it. */
+            _camBtnBg = MakeModeChip(0f, 76f, "EVENTS", out _modeBtnLabel, ToggleModeMenu);
+            _camBtnBg.gameObject.name = "CamMode";
+            _filterMgrChip = MakeModeChip(-104f, 98f, Loc.T("Filter manager"), out _, OpenFilterManager).gameObject;
 
             /* One chip, not two. EDIT and PLAY are the only modes and they are mutually
                exclusive, so a pair of switches could express a third state — neither — that
                means nothing. The chip reads as the mode you are IN and clicking swaps it. */
-            _emBg = MakeModeChip(0f, 30f, null, out _, Tweaks.TogglePlayMode);
+            _emBg = MakeModeChip(82f, 30f, null, out _, Tweaks.TogglePlayMode);
             _emIcon = UI.PanelKit.Icon(_emBg.gameObject, "mode_edit", Color.white);
             _pmShown = null;
             UI.HoverTip.Attach(_emBg.gameObject, Loc.T("Edit / play mode") + " (" + Keybinds.Label(Bind.ModeToggle) + ")");
             // Lit = hitsounds audible, like AUTO lit = autoplay on. Beside the mode: both are what
             // a run sounds and acts like.
-            _hitBg = MakeModeChip(36f, 30f, null, out _, Tweaks.ToggleHitsounds);
+            _hitBg = MakeModeChip(118f, 30f, null, out _, Tweaks.ToggleHitsounds);
             _hitIcon = UI.PanelKit.Icon(_hitBg.gameObject, "hits_on", Color.white);
             _hitShown = null;
             UI.HoverTip.Attach(_hitBg.gameObject, Loc.T("Hitsounds on/off") + " (" + Keybinds.Label(Bind.HitsoundToggle) + ")");
             // Keep the chip: the menu anchors to it, and a hardcoded offset went stale the
             // moment the cluster reflowed (EDITOR and PLAY merging left it pointing 58px right).
-            _diffRect = (RectTransform)MakeModeChip(72f, 78f, "NORMAL", out _diffLabel, ToggleDiffMenu).transform;
-            _nfBg = MakeModeChip(156f, 64f, "NO FAIL", out _nfLabel, () =>
+            _diffRect = (RectTransform)MakeModeChip(154f, 78f, "NORMAL", out _diffLabel, ToggleDiffMenu).transform;
+            _nfBg = MakeModeChip(238f, 64f, "NO FAIL", out _nfLabel, () =>
             {
                 try
                 {
@@ -3110,10 +3118,31 @@ namespace Sapphire
                 catch { }
             });
             // The game's ToggleAuto, not a bare RDC.auto flip: it also clears Otto's miss face.
-            _autoBg = MakeModeChip(226f, 46f, "AUTO", out _autoLabel,
+            _autoBg = MakeModeChip(308f, 46f, "AUTO", out _autoLabel,
                 () => { try { var e = scnEditor.instance; if (e != null) e.ToggleAuto(); else RDC.auto = !RDC.auto; } catch { } });
             _autoShown = false;
+            SyncCamButton();
             _modeCluster.gameObject.SetActive(false);
+        }
+
+        // On the selected tile's filter event if it has one; the first pick adds one there.
+        private static void OpenFilterManager()
+        {
+            scnEditor ed = null;
+            try { ed = scnEditor.instance; } catch { }
+            if (ed == null) return;
+            int floor = -1;
+            try { if (ed.selectedFloors.Count > 0) floor = ed.selectedFloors[0].seqID; } catch { }
+            if (floor < 0)
+            {
+                try { ed.ShowNotification(Loc.T("Select a tile first"), null, 1.5f); } catch { }
+                return;
+            }
+            LevelEvent filt = null;
+            foreach (var e in ed.events)
+                if (e != null && e.floor == floor && (e.eventType == LevelEventType.SetFilterAdvanced
+                    || e.eventType == LevelEventType.SetFilter)) { filt = e; break; }
+            EditorFilterPicker.Open(filt, floor);
         }
 
         // Small dropdown above the difficulty chip; picking a row sets GCS.difficulty.
@@ -3267,7 +3296,7 @@ namespace Sapphire
             if (_modeCluster.gameObject.activeSelf != want)
             {
                 _modeCluster.gameObject.SetActive(want);
-                if (!want) CloseDiffMenu();
+                if (!want) { CloseDiffMenu(); if (_modeMenuGo != null) { Object.Destroy(_modeMenuGo); _modeMenuGo = null; } }
             }
             if (want) UpdateModeCluster();
         }
@@ -3519,50 +3548,23 @@ namespace Sapphire
             return (s / 60) + ":" + (s % 60).ToString("00");
         }
 
-        // Mode dropdown: NORMAL (category view) / CAM / DECO / FILTER — the CDF surfaces.
-        private static void BuildCamButton(Transform parent)
-        {
-            var go = new GameObject("CamMode", typeof(RectTransform)); // name kept for help mapping
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(1f, 0.5f);
-            r.anchorMax = new Vector2(1f, 0.5f);
-            r.pivot = new Vector2(0f, 0.5f);
-            r.sizeDelta = new Vector2(ZoomW - 4f, 22f);
-            r.anchoredPosition = new Vector2(-ZoomW + 2f - ZoomPad, -26f);
-            _camBtnBg = go.AddComponent<RoundedRectGraphic>();
-            _camBtnBg.Radius = 5f;
-            _camBtnBg.color = new Color(1f, 1f, 1f, 0.12f);
-            _camBtnBg.raycastTarget = true;
-            var txtGo = new GameObject("Label", typeof(RectTransform));
-            txtGo.transform.SetParent(go.transform, false);
-            var tr = (RectTransform)txtGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = tr.offsetMax = Vector2.zero;
-            _modeBtnLabel = txtGo.AddComponent<TextMeshProUGUI>();
-            _modeBtnLabel.font = UI.Theme.TmpFont;
-            _modeBtnLabel.fontSize = 11;
-            _modeBtnLabel.color = Color.white;
-            _modeBtnLabel.alignment = TextAlignmentOptions.Center;
-            _modeBtnLabel.raycastTarget = false;
-            _modeBtnLabel.text = "NORMAL";
-            UI.ClickHandler.Attach(go, ToggleModeMenu);
-            SyncCamButton();
-        }
-
+        // Mode dropdown: EVENTS (category view) / CAM / DECO / FILTER — the CDF surfaces.
         private static void ToggleModeMenu()
         {
             if (_modeMenuGo != null) { Object.Destroy(_modeMenuGo); _modeMenuGo = null; return; }
             _modeMenuGo = new GameObject("ModeMenu", typeof(RectTransform));
-            _modeMenuGo.transform.SetParent(_stripRect, false);
+            _modeMenuGo.transform.SetParent(_canvasGo.transform, false);
             var menuCanvas = _modeMenuGo.AddComponent<Canvas>();
             menuCanvas.overrideSorting = true;
             menuCanvas.sortingOrder = 941; // above the strip, cluster and dock
             _modeMenuGo.AddComponent<UnityEngine.UI.GraphicRaycaster>();
+            // above its chip, at the cluster's left end (as the difficulty menu sits over its own)
             var r = (RectTransform)_modeMenuGo.transform;
-            r.anchorMin = r.anchorMax = new Vector2(1f, 0.5f);
-            r.pivot = new Vector2(1f, 0f);
-            r.anchoredPosition = new Vector2(-6f, -14f);
+            r.anchorMin = r.anchorMax = new Vector2(1f, 0f);
+            r.pivot = new Vector2(0f, 0f);
+            var cp = _modeCluster != null ? _modeCluster.anchoredPosition : Vector2.zero;
+            float cw = _modeCluster != null ? _modeCluster.sizeDelta.x : 0f;
+            r.anchoredPosition = new Vector2(cp.x - cw, cp.y + 24f + 6f);
             r.sizeDelta = new Vector2(96f, 4 * 26f + 8f);
             var bg = _modeMenuGo.AddComponent<RoundedRectGraphic>();
             bg.Radius = 8f;
@@ -3613,8 +3615,9 @@ namespace Sapphire
         {
             if (_camBtnBg == null) return;
             var a = UI.Theme.Accent;
-            _camBtnBg.color = TlMode > 0 ? new Color(a.r, a.g, a.b, 0.5f) : new Color(1f, 1f, 1f, 0.12f);
-            if (_modeBtnLabel != null) _modeBtnLabel.text = TlModeNames[Mathf.Clamp(TlMode, 0, 3)];
+            _camBtnBg.color = TlMode > 0 ? new Color(a.r, a.g, a.b, 0.5f) : new Color(0.08f, 0.08f, 0.1f, 0.85f);
+            if (_modeBtnLabel != null) _modeBtnLabel.text = TlModeNames[Mathf.Clamp(TlMode, 0, 3)] + " ▾";
+            if (_filterMgrChip != null && _filterMgrChip.activeSelf != (TlMode == 3)) _filterMgrChip.SetActive(TlMode == 3);
             if (_graphBtnGo != null && _graphBtnGo.activeSelf != CamMode) _graphBtnGo.SetActive(CamMode);
             // (the GRAPH chip's open-state accent is synced per frame in Tick)
         }
@@ -3630,7 +3633,7 @@ namespace Sapphire
             r.anchorMax = new Vector2(1f, 0.5f);
             r.pivot = new Vector2(0f, 0.5f);
             r.sizeDelta = new Vector2(ZoomW - 4f, 22f);
-            r.anchoredPosition = new Vector2(-ZoomW + 2f - ZoomPad, -52f);
+            r.anchoredPosition = new Vector2(-ZoomW + 2f - ZoomPad, -26f);   // the mode button's old slot
             var bg = go.AddComponent<RoundedRectGraphic>();
             bg.Radius = 5f;
             bg.color = new Color(1f, 1f, 1f, 0.12f);

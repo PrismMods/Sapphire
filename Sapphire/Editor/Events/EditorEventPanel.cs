@@ -1256,24 +1256,13 @@ namespace Sapphire
                 y -= RowH + Gap;
             }
             var all = new List<ADOFAI.LevelEvent>(events);
-            /* Filter manager is reachable from EVERY tile, not just one that already has a
-               filter event — it's how you add the first one. Opens on this tile's filter event
-               when there is one, else unbound (Open handles null). */
-            ADOFAI.LevelEvent filt = null;
-            foreach (var e in events)
-                if (e.eventType == ADOFAI.LevelEventType.SetFilterAdvanced
-                    || e.eventType == ADOFAI.LevelEventType.SetFilter) { filt = e; break; }
-            const float trayW = 56f, folderW = 76f;
-            float half = (w - trayW - folderW - Gap * 3f) * 0.5f;
+            // The filter manager moved to the timeline's FILTER mode, the tray into the inspector tool.
+            float half = (w - Gap) * 0.5f;
             int real = all.FindAll(e => !EventFolders.IsMarker(e)).Count;
-            EventRows.Cell(_content, Loc.T("Filter manager"), Pad, y, half, RowH,
-                () => EditorFilterPicker.Open(filt, _floor), true);
-            UI.HoverTip.Attach(EventRows.Cell(_content, Loc.T("Tray"), Pad + half + Gap, y, trayW, RowH,
-                EditorEventTray.Toggle, true).gameObject, Loc.T("Drag rows into the tray to keep them"));
-            UI.HoverTip.Attach(EventRows.Cell(_content, Loc.T("+ Folder"), Pad + half + trayW + Gap * 2f, y, folderW, RowH,
+            UI.HoverTip.Attach(EventRows.Cell(_content, Loc.T("+ Folder"), Pad, y, half, RowH,
                 () => NewFolder(ed), true).gameObject, Loc.T("A new folder here, holding the selected events"));
             EventRows.Cell(_content, Loc.T("Delete all events") + " (" + real + ")",
-                Pad + half + trayW + folderW + Gap * 3f, y, half, RowH,
+                Pad + half + Gap, y, half, RowH,
                 () => ConfirmBox.Ask(Loc.T("Delete all events on this tile?") + "\n#" + _floor + " · " + real,
                     Loc.T("Delete"), () => DeleteEvents(ed, all)), true)
                 .color = new Color(0.80f, 0.22f, 0.26f, 0.4f);

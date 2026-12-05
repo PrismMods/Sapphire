@@ -92,7 +92,8 @@ Other QoL tools:
 - **One SetSpeed per tile** — adding a second one selects the existing one instead, a paste keeps
   the pasted one, and Sapphire's tools fold their speed change into the tile's own.
 - **Filter browser** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable,
-  category-organized browser (chip rides the game's event panel). Its **◉ Preview** button shows,
+  category-organized browser (the **Filter manager** chip in the timeline's FILTER mode, or a
+  filter event's page in the event panel). Its **◉ Preview** button shows,
   in the editor, the filters play mode would have on at the selected tile (every filter event up
   to that hit, at its end value); it follows the selection and turns off when the manager closes.
 - **Event presets** — save named bundles of events (via the Inspector) and stamp them back.
@@ -162,7 +163,10 @@ The bottom-docked **event timeline** puts events on a song-time axis with a play
 zoom (the − / + buttons, or the `-` / `=` keys while the timeline is open), transport controls, and a
 mode cluster.
 
-- **Transport / mode cluster** — play/scrub, plus a mode dropdown: **Normal / Cam / Deco / Filter**.
+- **Transport / mode cluster** — play/scrub; the timeline's mode dropdown (**EVENTS / CAM / DECO /
+  FILTER**) is the first chip of the mode cluster, so it stays reachable with the strip folded away
+  or in quick chart. In FILTER mode a **Filter manager** chip beside it opens the filter browser on
+  the selected tile.
   While Sapphire is on, the game's own round play and rewind buttons are hidden (Space still plays).
 - **Camera keyframe timeline (CAM)** — a proper workspace for `MoveCamera`:
   - Property lanes: **Position / Rotation / Zoom**; tween bars from start+duration beats.
