@@ -347,6 +347,41 @@ namespace Sapphire.UI
             return true;
         }
 
+        /* Open a rail panel the way its tab click would (the side's other tabs close) and return
+           the tab that was showing there, so a panel that only borrows the column can give it back
+           with HandBack. Null when the panel is off the rails or the side was folded. */
+        internal static DockTab ShowOnRail(PanelKit kit)
+        {
+            var t = TabFor(kit);
+            if (t == null || t.Side == 0) return null;
+            DockTab was = null;
+            for (int i = 0; i < _tabbable.Count && was == null; i++)
+            {
+                var o = _tabbable[i];
+                if (o == t || o.Side != t.Side) continue;
+                bool on = false;
+                try { on = o.IsOpen(); } catch { }
+                if (on) was = o;
+            }
+            SelectTab(t, t.Side);
+            return was;
+        }
+
+        // Reopens `tab` unless something else already took its side meanwhile.
+        internal static void HandBack(DockTab tab)
+        {
+            if (tab == null || tab.Side == 0) return;
+            for (int i = 0; i < _tabbable.Count; i++)
+            {
+                var o = _tabbable[i];
+                if (o.Side != tab.Side) continue;
+                bool on = false;
+                try { on = o.IsOpen(); } catch { }
+                if (on) return;
+            }
+            try { tab.SetOpen(true); } catch { }
+        }
+
         /* Tear-off. The panel may not be built yet (a closed tab is just a roster entry), so this
            opens it and the drag poll positions it from whichever frame its module builds it in.
 

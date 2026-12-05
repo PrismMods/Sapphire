@@ -91,11 +91,17 @@ Other QoL tools:
   time, and its tab reopens it after `×`.
 - **One SetSpeed per tile** — adding a second one selects the existing one instead, a paste keeps
   the pasted one, and Sapphire's tools fold their speed change into the tile's own.
-- **Filter browser** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable,
-  category-organized browser (the **Filter manager** chip in the timeline's FILTER mode, or a
-  filter event's page in the event panel). Its **◉ Preview** button shows,
+- **Filter manager** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable list
+  with a category menu, plus the tile's filter events and their settings, in one panel that takes
+  the left sidebar column's place (the tab it replaced comes back when it closes). Open it from the
+  **Filter manager** chip in the timeline's FILTER mode, the Events palette, or a filter event's page
+  in the event panel; no other panel needs to be open. It follows the tile selection. Opening it adds
+  nothing: a click on a filter applies it to the highlighted event, and on a tile with no filter event
+  adds one first. **+ New filter event** adds another, **×** on a row deletes it, and **Settings**
+  edits the event's fields and the filter's parameters (empty = not overridden). **◉ Preview** shows,
   in the editor, the filters play mode would have on at the selected tile (every filter event up
-  to that hit, at its end value); it follows the selection and turns off when the manager closes.
+  to that hit, at its end value); it follows the selection and edits, and turns off when the
+  manager closes.
 - **Event presets** — save named bundles of events and stamp them back: the **Saved presets** half
   of the Inspector window (see *Inspector window* below).
 - **Track tools · Deco tools · Magic Shape** (ports of MappingHelper and MagicShapeMultiply) — a line
@@ -166,7 +172,7 @@ mode cluster.
 
 - **Transport / mode cluster** — play/scrub; the timeline's mode dropdown (**EVENTS / CAM / DECO /
   FILTER**) is the first chip of the mode cluster, so it stays reachable with the strip folded away
-  or in quick chart. In FILTER mode a **Filter manager** chip beside it opens the filter browser on
+  or in quick chart. In FILTER mode a **Filter manager** chip beside it opens the filter manager on
   the selected tile.
   While Sapphire is on, the game's own round play and rewind buttons are hidden (Space still plays).
 - **Camera keyframe timeline (CAM)** — a proper workspace for `MoveCamera`:
@@ -851,7 +857,7 @@ wraps at the window edge, so a drag never runs out of room. The value commits on
 as one undo step. **Middle-click** an inspector label to restore the game's default. Fields
 driven by a formula don't scrub.
 
-**Search boxes rank their results** — event picker, filter browser, settings search and the
+**Search boxes rank their results** — event picker, filter manager, settings search and the
 manual's index. Letters in order are enough (`mvcam` finds *Move Camera*), and exact and prefix
 matches come first.
 

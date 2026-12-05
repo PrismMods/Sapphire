@@ -11,30 +11,45 @@ namespace Sapphire
        already builds each filter event's effect on its floor (floor.plusEffects); this runs every
        one that starts by that tile's hit, in start order, and snaps its tween to the end. The
        game's own DisableFilters undoes it. Hosted by the filter manager for now; meant for the
-       filter timeline later. */
+       filter timeline later.
+
+       The floors' effects are decoded only when something calls ApplyEventsToFloors, and the
+       game's inspector skips it for filter settings (they don't affect floors): an edit left the
+       decoded effect on its old filter, so the preview kept showing the old look. A change in any
+       filter event's data therefore re-decodes first. */
     internal static class FilterPreview
     {
         internal static bool On { get; private set; }
         private static int _sig = int.MinValue, _cd;
+        private static long _dataSig = long.MinValue;
         private static MethodInfo _tweens;   // ffxPlusBase.eventTweens is protected
 
         internal static void Set(bool on)
         {
             if (on == On) return;
             On = on;
-            _sig = int.MinValue; _cd = 0;
+            _sig = int.MinValue; _dataSig = long.MinValue; _cd = 0;
+            SapphireLog.Log("FilterPreview: " + (on ? "on" : "off"));
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             if (!on && ed != null && !ed.playMode) Clear();   // play resets filters itself
         }
 
-        // Ticked by the host while it is open. Re-applies when the tile or the built effects change.
+        // Ticked by the host while it is open. Re-applies when the tile, the events or the built effects change.
         internal static void Tick(scnEditor ed)
         {
             if (!On) return;
             if (ed == null || ed.playMode) { On = false; return; }
             if (--_cd > 0) return;
             _cd = 10;
+            long data = DataSig(ed);
+            if (data != _dataSig)
+            {
+                SapphireLog.Debug("FilterPreview: filter events changed, re-decoding the floors");
+                try { ed.ApplyEventsToFloors(); }
+                catch (Exception ex) { SapphireLog.Log("FilterPreview: re-decode failed: " + ex.Message); }
+                _dataSig = DataSig(ed);   // after: the decode may normalise values
+            }
             var floors = ADOBase.lm != null ? ADOBase.lm.listFloors : null;
             if (floors == null || floors.Count == 0) return;
             int sel = 0;
@@ -57,11 +72,34 @@ namespace Sapphire
             if (sig == _sig) return;
             _sig = sig;
             Clear();
+            int ok = 0;
             foreach (var e in fx.OrderBy(x => x.startTime))   // stable: same-moment events keep tile order
             {
-                try { e.StartEffect(null); Finish(e); }
+                try { e.StartEffect(null); Finish(e); ok++; }
                 catch (Exception ex) { SapphireLog.Log("FilterPreview: " + e.GetType().Name + " on #" + e.floorID + ": " + ex.Message); }
             }
+            SapphireLog.Debug("FilterPreview: #" + sel + ", " + ok + "/" + fx.Count + " filter effects applied");
+        }
+
+        // Every filter event's settings, by value (reference-typed values by their text).
+        private static long DataSig(scnEditor ed)
+        {
+            long s = 17;
+            foreach (var ev in ed.events)
+            {
+                if (ev == null || (ev.eventType != ADOFAI.LevelEventType.SetFilterAdvanced
+                                   && ev.eventType != ADOFAI.LevelEventType.SetFilter)) continue;
+                s = s * 31 + ev.floor;
+                var d = EditorEvents.EventData(ev);
+                if (d == null) continue;
+                foreach (var kv in d)
+                {
+                    var v = kv.Value;
+                    int h = v == null ? 0 : v is string || v is ValueType ? v.GetHashCode() : (v.ToString() ?? "").GetHashCode();
+                    s = s * 31 + kv.Key.GetHashCode() * 7 + h;
+                }
+            }
+            return s;
         }
 
         private static void Clear()

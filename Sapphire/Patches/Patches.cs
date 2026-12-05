@@ -717,7 +717,7 @@ namespace Sapphire
                 && !(PrismBridge.Available && PrismBridge.PointerOverAnyUi())
                 && !UI.PanelKit.AnyPanelHovered()
                 && !EditorEvents.TimelineHovered && !EditorHelp.IsOpen && !EditorChrome.DockHovered
-                && !EditorGraph.PanelHovered && !EditorFilterPicker.IsOpen && !EditorEasePicker.IsOpen && !EditorBezier.IsOpen
+                && !EditorGraph.PanelHovered && !EditorEasePicker.IsOpen && !EditorBezier.IsOpen
                 && !EditorEventSelector.Hovered && !EditorEventPanel.Hovered && !EditorLevelMenu.Hovered
                 && !EditorDecoInspector.Hovered && !EditorBulkEdit.Hovered;
         }

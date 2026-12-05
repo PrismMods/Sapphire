@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,45 +8,37 @@ using Sapphire.UI;
 
 namespace Sapphire
 {
-    /* Filter browser for SetFilterAdvanced — the vanilla UI is one ~300-entry dropdown.
-       A "Browse" chip rides the game's inspector panel whenever a SetFilterAdvanced event
-       is open; it opens a browser with a live SEARCH field, a CATEGORY rail (parsed from
-       the CameraFilterPack_<Category>_<Name> naming), and a scrollable grid. Clicking a
-       filter applies it immediately (SaveStateScope = undo) and KEEPS the browser open so
-       filters can be auditioned rapidly; the current one stays highlighted.
+    /* The filter manager: SetFilterAdvanced's ~300-entry dropdown as a searchable, category-split
+       list, plus the tile's filter events and their settings, in ONE panel that borrows the left
+       sidebar column (whatever left tab was showing comes back when it closes). It follows the
+       selected tile and needs no other panel: events are added, picked, edited and deleted here.
+       Opening it adds nothing; the first filter picked on a tile without a filter event adds one.
 
-       The filter list is enumerated from the game assembly at runtime (every
+       A "Filters…" chip still rides the game's inspector when the vanilla panel shows a filter
+       event. The filter list is enumerated from the game assembly at runtime (every
        CameraFilterPack_* MonoBehaviour), so game updates that add filters need nothing. */
     internal static class EditorFilterPicker
     {
-        private static GameObject _canvasGo;
-        private static RectTransform _canvasRect;
-        private static GameObject _browseBtnGo;
-        private static GameObject _popupGo;
-        private static RectTransform _gridContent;
-        private static RectTransform _gridView;
-        private static RectTransform _railContent;
-        private static RectTransform _railView;
-        private static float _railScroll;
-        private static TMP_InputField _searchField;
-        private static ADOFAI.LevelEvent _target;   // event the grid applies to (= expanded section)
-        private static int _targetCheckCd;          // frames until the next _target liveness check
-        private static int _floor = -1;              // tile whose filter events are listed
-        private static string _search = "";
-        private static string _category = null; // null = All
-        private static float _scroll;
-        private static readonly List<RoundedRectGraphic> _catBgs = new List<RoundedRectGraphic>();
-        private static readonly List<string> _catNames = new List<string>();
+        private static readonly PanelKit K = new PanelKit("SapphireFilterManager", 906, PanelKit.PaletteW, focusable: true);
+        private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
-        private const float PanelW = 1240f, PanelH = 640f;
-        private const float RailW = 190f, CellH = 58f, GridPad = 10f;
-        private const int GridCols = 3;
-        private static TextMeshProUGUI _paramInfo;
+        private static bool _open, _tabReg, _dockInited;
+        private static PanelKit.DockTab _handBack;  // the left tab the manager took the column from
+        private static ADOFAI.LevelEvent _target;   // event the list applies to; null until one exists
+        private static int _targetCheckCd;          // frames until the next _target liveness check
+        private static int _floor = -1;             // tile whose filter events are listed
+        private static int _selSeen = int.MinValue; // last selected tile seen, to follow the selection
+        private static int _page;                   // 0 = filter list, 1 = settings
+        private static string _search = "";
+        private static string _category;            // null = All
+        private static long _sig = long.MinValue;
+        private static int _sigCd;
+        private static float _gridTop;              // where the list starts; typing re-lays only the list
+        private static readonly List<GameObject> _gridCells = new List<GameObject>();
+        private static string _lastError;
+
         private static readonly Dictionary<string, string> _paramCache = new Dictionary<string, string>();
         private static readonly Dictionary<string, List<string>> _paramKeysCache = new Dictionary<string, List<string>>();
-        private static RectTransform _propView, _propContent;
-        private static float _propScroll;
-        private const float PropW = 260f;
 
         // (fullTypeName, category, displayName), sorted
         private static List<(string full, string cat, string name)> _filters;
@@ -54,109 +47,366 @@ namespace Sapphire
         private static List<(string full, string cat, string name)> Active =>
             _legacyMode ? _legacyFilters : _filters;
 
-        internal static bool IsOpen => _popupGo != null;
+        // The filter choice is the list and the filter_* overrides are the parameter rows below.
+        private static readonly EventRows.Ctx _ctx = new EventRows.Ctx
+        {
+            MarkDirty = () => _sig = long.MinValue,
+            AfterCommit = EditorEventPanel.EventAfterCommit,
+            Has = key => key != "filter" && key != "filterProperties",
+            LabelBeside = true,
+        };
+
+        internal static bool IsOpen => _open;
+        internal static PanelKit Kit => K;
+
+        // The rail's own close (another left tab clicked, or this tab folded) keeps that choice.
+        internal static void SetOpen(bool v)
+        {
+            if (v == _open) return;
+            _open = v;
+            _sig = long.MinValue;
+            if (!v) { _handBack = null; FilterPreview.Set(false); }
+        }
+
+        // × and Esc give the column back to the tab the manager replaced.
+        private static void Close()
+        {
+            var back = _handBack;
+            SetOpen(false);
+            PanelKit.HandBack(back);
+        }
+
+        private static bool Available()
+        {
+            if (MainClass.Settings == null || !MainClass.EditorSuiteOn) return false;
+            try { var ed = scnEditor.instance; return ed != null && !ed.playMode; } catch { return false; }
+        }
+
+        /* A left-rail tab only while open: it stands in for the tab it replaced. Registered on the
+           first Open, after MainClass's tabs, so when a module opens its own left tab the rail's
+           tie-break (earlier tab wins) lets that one take the column. */
+        private static void EnsureTab()
+        {
+            if (_tabReg) return;
+            _tabReg = true;
+            PanelKit.RegisterTabbable(K, "Filter manager", () => _open && Available(), () => _open, SetOpen, true, 1);
+        }
 
         internal static void Tick()
         {
-            var ed = scnEditor.instance;
-            bool inEditor = false;
-            try { inEditor = ed != null && !ed.playMode && MainClass.EditorSuiteOn; }
-            catch { }
+            try { TickInner(); }
+            catch (Exception e)
+            {
+                string m = e.GetType().Name + ": " + e.Message;
+                if (m != _lastError) { _lastError = m; SapphireLog.Log("FilterManager: " + e); }
+            }
+        }
 
-            // Browse chip rides the panel while a SetFilterAdvanced event is open.
-            ADOFAI.LevelEvent evt = null;
-            try
-            {
-                if (inEditor && ed.levelEventsPanel != null
-                    && ed.levelEventsPanel.showInspector                       // panel actually open —
-                    && ed.levelEventsPanel.gameObject.activeInHierarchy       // selectedEvent lingers after close
-                    && (ed.levelEventsPanel.selectedEventType == ADOFAI.LevelEventType.SetFilterAdvanced
-                        || ed.levelEventsPanel.selectedEventType == ADOFAI.LevelEventType.SetFilter))
-                    evt = ed.levelEventsPanel.selectedEvent;
-            }
-            catch { }
-            // native inspector hides the game panel the chip rides on — and hosts its own
-            // Filter manager button — so the chip stands down there
-            try
-            {
-                var st = MainClass.Settings;
-                if (evt != null && st != null && st.EditorNativeInspector && MainClass.EditorSuiteOn)
-                    evt = null;
-            }
-            catch { }
-            SyncBrowseButton(ed, evt);
+        private static void TickInner()
+        {
+            scnEditor ed = null;
+            try { ed = scnEditor.instance; } catch { }
+            bool inEditor = Available();
+            SyncBrowseButton(ed, inEditor ? ChipEvent(ed) : null);
 
-            if (_popupGo == null) { if (FilterPreview.On) FilterPreview.Set(false); return; }
-            if (!inEditor || Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
-            FilterPreview.Tick(ed);
-            // resizing invalidates the grid's cell metrics (positions bake in the view width)
-            var pr = (RectTransform)_popupGo.transform;
-            /* RebuildGrid destroys and respawns every cell — ~300 filters × (3 GameObjects +
-               RoundedRectGraphic + 2 TMP + 2 handlers + closures). ResizeHandle writes
-               sizeDelta on EVERY drag frame, so rebuilding inline meant ~900 GameObjects per
-               frame for the whole drag. Debounce: note the new size, rebuild once the drag
-               settles. (The initial build comes from Open, not from here.) */
-            if ((pr.sizeDelta - _lastPanelSize).sqrMagnitude > 1f)
+            if (!_open || !inEditor)
             {
-                _lastPanelSize = pr.sizeDelta;
-                _gridResizeCd = 6;
+                if (FilterPreview.On) FilterPreview.Set(false);
+                K.Show(false);
+                return;
             }
-            else if (_gridResizeCd > 0 && --_gridResizeCd == 0)
-            {
-                RebuildGrid();
-            }
-            /* LevelEvent has no Equals override, so List.Contains walks every event in the
-               level with a virtual dispatch each — 10k-50k per frame on a decorated chart,
-               purely to ask whether our target is still alive. It can only die on a user
-               edit, so a cadence check is as correct and costs ~nothing. */
-            bool targetGone = _target == null;
-            if (!targetGone && ed != null && --_targetCheckCd <= 0)
+            EnsureFilters();
+            FollowSelection(ed);
+
+            /* LevelEvent has no Equals override, so List.Contains walks every event in the level
+               with a virtual dispatch each; the target can only die on a user edit or undo, so a
+               cadence check is as correct. A dead target falls back to the tile's first filter
+               event, or none: nothing is ever added here. */
+            if (_target != null && --_targetCheckCd <= 0)
             {
                 _targetCheckCd = 15;
-                targetGone = !ed.events.Contains(_target);
-            }
-            if (targetGone)
-            {
-                var next = FirstFilterEventOnTile(ed) ?? CreateFilterEvent(ed);
-                if (next == null) { Close(); return; }
-                SetTarget(next);
+                if (!ed.events.Contains(_target)) SetTarget(FirstFilterEventOnTile(ed));
             }
 
-            // wheel scrolls whichever pane is hovered (grid or category rail)
-            float wheel = MainClass.WheelY;
-            if (Mathf.Abs(wheel) > 0.01f)
+            if (K.SyncWidth()) _sig = long.MinValue;
+            if (_sig == long.MinValue || !K.Built || --_sigCd <= 0)
             {
-                if (_gridView != null
-                    && RectTransformUtility.RectangleContainsScreenPoint(_gridView, Input.mousePosition, null))
-                {
-                    _scroll = Mathf.Clamp(_scroll + wheel * 60f, 0f, MaxScroll());
-                    _gridContent.anchoredPosition = new Vector2(0f, _scroll);
-                }
-                else if (_railView != null
-                    && RectTransformUtility.RectangleContainsScreenPoint(_railView, Input.mousePosition, null))
-                {
-                    float max = Mathf.Max(0f, _railContent.sizeDelta.y - _railView.rect.height);
-                    _railScroll = Mathf.Clamp(_railScroll + wheel * 60f, 0f, max);
-                    _railContent.anchoredPosition = new Vector2(0f, _railScroll);
-                }
-                else if (_propView != null
-                    && RectTransformUtility.RectangleContainsScreenPoint(_propView, Input.mousePosition, null))
-                {
-                    float max = Mathf.Max(0f, _propContent.sizeDelta.y - _propView.rect.height);
-                    _propScroll = Mathf.Clamp(_propScroll + wheel * 60f, 0f, max);
-                    _propContent.anchoredPosition = new Vector2(0f, _propScroll);
-                }
+                _sigCd = 10;
+                long s = Sig(ed);
+                if (!K.Built || s != _sig) { _sig = s; Build(ed); }
             }
+            K.Show(true);
+            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            K.TickScroll();
+            FilterPreview.Tick(ed);
         }
 
         internal static void Dispose()
         {
-            Close();
+            if (FilterPreview.On) FilterPreview.Set(false);
+            K.Dispose();
+            _gridCells.Clear();
+            var back = _handBack;
+            _open = false; _handBack = null; _target = null; _sig = long.MinValue;
+            PanelKit.HandBack(back);
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
             _canvasGo = null; _canvasRect = null; _browseBtnGo = null;
         }
 
-        // ── filter census ────────────────────────────────────────────────────
+        internal static void Open(ADOFAI.LevelEvent evt) => Open(evt, evt != null ? evt.floor : -1);
+
+        /* `floor` lets the manager open on a tile with no filter event yet; it lists none and the
+           first pick adds one there. */
+        internal static void Open(ADOFAI.LevelEvent evt, int floor)
+        {
+            EnsureFilters();
+            EnsureTab();
+            _floor = evt != null ? evt.floor : floor;
+            _selSeen = SelectedSeq(scnEditor.instance);
+            _search = ""; _category = null; _page = 0;
+            SetTarget(evt);
+            if (!_open) _handBack = PanelKit.ShowOnRail(K);
+            if (!_open) _open = true;   // off the rails (torn into a window): no tab to click
+            _sig = long.MinValue;
+            K.BringToFront();
+        }
+
+        private static int SelectedSeq(scnEditor ed)
+        {
+            try { if (ed != null && ed.selectedFloors != null && ed.selectedFloors.Count > 0) return ed.selectedFloors[0].seqID; }
+            catch { }
+            return -1;
+        }
+
+        private static void FollowSelection(scnEditor ed)
+        {
+            int sel = SelectedSeq(ed);
+            if (sel < 0 || sel == _selSeen) return;
+            _selSeen = sel;
+            if (sel == _floor) return;
+            _floor = sel;
+            SetTarget(FirstFilterEventOnTile(ed));
+        }
+
+        private static void SetTarget(ADOFAI.LevelEvent evt)
+        {
+            _target = evt;
+            _targetCheckCd = 15;
+            bool legacy = evt != null && evt.eventType == ADOFAI.LevelEventType.SetFilter;
+            if (legacy != _legacyMode) { _legacyMode = legacy; _category = null; }
+            _sig = long.MinValue;
+        }
+
+        private static long Sig(scnEditor ed)
+        {
+            long s = 17;
+            s = s * 31 + Mathf.RoundToInt(K.W);
+            s = s * 31 + _floor;
+            s = s * 31 + _page;
+            s = s * 31 + (_category != null ? _category.GetHashCode() : 0);
+            s = s * 31 + (FilterPreview.On ? 1 : 0);
+            s = s * 31 + (_target != null ? RuntimeHelpers.GetHashCode(_target) : 0);
+            foreach (var e in TileFilterEvents(ed))
+                s = s * 31 + RuntimeHelpers.GetHashCode(e) * 7 + CurrentFilter(e).GetHashCode();
+            return s;
+        }
+
+        // ── panel ──────────────────────────────────────────────────────────────
+        private static void Build(scnEditor ed)
+        {
+            K.LblW = PanelKit.PaletteLblW;
+            K.Scrollable = true;
+            K.DefaultH = 560f;
+            string title = Loc.T(_legacyMode ? "Filter manager (legacy)" : "Filter manager")
+                         + (_floor >= 0 ? " · #" + _floor : "");
+            K.Rebuild(title, Close, new Vector2(80f, -120f));
+            ResizeHandle.AttachAll((RectTransform)K.PanelGo.transform, true, PanelKit.PaletteMinW, PanelKit.PaletteMinH);
+            K.OnDragEnd = () => K.SnapDockOnDragEnd();
+            if (!_dockInited) { _dockInited = true; K.SetDock(1); }
+            _gridCells.Clear();
+
+            float y = -34f, w = K.W - Pad * 2f;
+
+            // Play-mode look: the filters play would have on at the selected tile.
+            RoundedRectGraphic pv = null;
+            pv = K.Cell("◉ " + Loc.T("Preview"), Pad, y, w, RowH, () =>
+            {
+                FilterPreview.Set(!FilterPreview.On);
+                if (pv != null) pv.color = PanelKit.Tint(FilterPreview.On);
+            }, false, false, TextAnchor.MiddleLeft);
+            pv.color = PanelKit.Tint(FilterPreview.On);
+            HoverTip.Attach(pv.gameObject, Loc.T("Show the filters as play mode would have them at the selected tile"));
+            y -= RowH + Gap * 2f;
+
+            if (_floor < 0)
+            {
+                K.Status(Loc.T("Select a tile first"), y);
+                K.SetHeight(y - 30f);
+                return;
+            }
+
+            y = EventList(ed, y, w);
+            y = K.TabRow(y, new[] { Loc.T("Filters"), Loc.T("Settings") }, _page,
+                i => { _page = i; _sig = long.MinValue; });
+            y = _page == 1 ? SettingsRows(ed, y, w) : FilterList(y, w);
+            K.SetHeight(y);
+        }
+
+        // One row per filter event on the tile (click = edit that one, × = delete) and an add row.
+        private static float EventList(scnEditor ed, float y, float w)
+        {
+            var events = TileFilterEvents(ed);
+            if (events.Count == 0)
+            {
+                K.Label(Loc.T("(no filter events on this tile)"), Pad, y, w, 18f, Theme.TextMuted);
+                y -= 18f + Gap;
+            }
+            foreach (var evt in events)
+            {
+                var e = evt;
+                bool legacy = e.eventType == ADOFAI.LevelEventType.SetFilter;
+                string cur = CurrentFilter(e);
+                string disp = cur;
+                foreach (var f in legacy ? _legacyFilters : _filters)
+                    if (f.full == cur) { disp = f.name; break; }
+                if (string.IsNullOrEmpty(disp)) disp = "—";
+                var cell = K.Cell(disp + (legacy ? "  ·  SetFilter" : ""), Pad, y, w - RowH - Gap, RowH,
+                    () => SetTarget(e), true, ReferenceEquals(e, _target), TextAnchor.MiddleLeft);
+                Ellipsis(cell);
+                var del = K.Cell("×", Pad + w - RowH, y, RowH, RowH, () => DeleteEvent(e), true);
+                HoverTip.Attach(del.gameObject, Loc.T("Delete event"));
+                y -= RowH + Gap;
+            }
+            K.Cell("+ " + Loc.T("New filter event"), Pad, y, w, RowH, () => AddEvent(ed), true, false, TextAnchor.MiddleLeft);
+            return y - (RowH + Gap * 3f);
+        }
+
+        // Search + category + the list. Typing re-lays only the list, so the field keeps focus.
+        private static float FilterList(float y, float w)
+        {
+            var field = K.InputField(Pad, y, w, _search, _ => { });
+            var input = field.GetComponentInChildren<TMP_InputField>();
+            if (input != null)
+            {
+                var phGo = new GameObject("PH", typeof(RectTransform));
+                phGo.transform.SetParent(field, false);
+                var phr = (RectTransform)phGo.transform;
+                phr.anchorMin = Vector2.zero; phr.anchorMax = Vector2.one;
+                phr.offsetMin = new Vector2(7f, 0f); phr.offsetMax = new Vector2(-7f, 0f);
+                var ph = UIBuilder.Tmp(phGo, Loc.T("Search filters"), 12.5f, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.28f));
+                ph.raycastTarget = false;
+                input.placeholder = ph;
+                input.onValueChanged.AddListener(sv => { _search = sv ?? ""; LayGrid(); });
+            }
+            y -= RowH + Gap;
+
+            if (!_legacyMode)
+            {
+                var cats = new List<string> { Loc.T("All") };
+                foreach (var f in Active) if (!cats.Contains(f.cat)) cats.Add(f.cat);
+                int cur = _category == null ? 0 : Mathf.Max(0, cats.IndexOf(_category));
+                var names = cats;
+                y = K.DropRow(y, Loc.T("Category"), cats, cur,
+                    i => { _category = i <= 0 ? null : names[i]; _sig = long.MinValue; });
+            }
+            _gridTop = y - Gap;
+            return LayGrid();
+        }
+
+        private static float LayGrid()
+        {
+            foreach (var go in _gridCells) if (go != null) UnityEngine.Object.Destroy(go);
+            _gridCells.Clear();
+            if (K.PanelGo == null) return _gridTop;
+            string cur = _target != null ? CurrentFilter(_target) : "";
+            string q = (_search ?? "").Trim();
+            var shown = new List<KeyValuePair<int, (string full, string cat, string name)>>();
+            foreach (var f in Active)
+            {
+                if (_category != null && f.cat != _category) continue;
+                int sc = PrismBridge.ScoreAny(q, f.name, f.full);
+                if (sc >= 0) shown.Add(new KeyValuePair<int, (string, string, string)>(sc, f));
+            }
+            if (q.Length > 0) SettingsSearch.StableSortByKey(shown);
+
+            float w = K.W - Pad * 2f;
+            int cols = w >= 260f ? 2 : 1;
+            float cw = (w - Gap * (cols - 1)) / cols;
+            float y = _gridTop;
+            for (int i = 0; i < shown.Count; i++)
+            {
+                var f = shown[i].Value;
+                string full = f.full;
+                var cell = K.Cell(f.name, Pad + (i % cols) * (cw + Gap), y, cw, RowH, () => Apply(full), true,
+                    full == cur, TextAnchor.MiddleLeft);
+                Ellipsis(cell);
+                string tipName = f.name, cat = f.cat;
+                HoverTip.Attach(cell.gameObject, () =>
+                {
+                    string p = _legacyMode ? "intensity" : ParamsOf(full);
+                    return tipName + (_legacyMode ? "" : "  ·  " + cat) + (p.Length > 0 ? "\n" + p : "");
+                });
+                _gridCells.Add(cell.gameObject);
+                if (i % cols == cols - 1 || i == shown.Count - 1) y -= RowH + Gap;
+            }
+            if (shown.Count == 0)
+            {
+                var none = K.Label("—", Pad, y, w, 18f, Theme.TextMuted);
+                _gridCells.Add(none.gameObject);
+                y -= 18f + Gap;
+            }
+            K.SetHeight(y);
+            return y;
+        }
+
+        private static void Ellipsis(RoundedRectGraphic cell)
+        {
+            var t = cell.GetComponentInChildren<TextMeshProUGUI>();
+            if (t == null) return;
+            t.enableWordWrapping = false;
+            t.overflowMode = TextOverflowModes.Ellipsis;
+        }
+
+        /* The event's own settings through the shared row engine (the event panel's rows), then the
+           filter's parameter overrides: an empty field = not overridden. */
+        private static float SettingsRows(scnEditor ed, float y, float w)
+        {
+            if (_target == null)
+            {
+                K.Status(Loc.T("Pick a filter to add a filter event to this tile"), y);
+                return y - 30f;
+            }
+            _ctx.Content = (RectTransform)K.RowParent;
+            _ctx.PanelW = K.W;
+            y = EventRows.Render(_ctx, ed, EditorEventPanel.InfoOf(_target), _target, y);
+
+            string cur = CurrentFilter(_target);
+            if (_legacyMode || cur.Length == 0) return y;
+            y -= Gap;
+            K.Label(Loc.T("Filter parameters"), Pad, y, w, 18f, Theme.TextMuted);
+            y -= 18f + Gap;
+            var pairs = PropsPairsOf(_target);
+            var keys = new List<string>(ParamKeys(cur));
+            foreach (var kv in pairs) if (!keys.Contains(kv.Key)) keys.Add(kv.Key);
+            foreach (var key in keys)
+            {
+                string val = "";
+                foreach (var kv in pairs) if (kv.Key == key) { val = kv.Value; break; }
+                string k = key;
+                string lbl = key.StartsWith("filter_") ? key.Substring(7) : key;
+                try
+                {
+                    bool ex2;
+                    var loc = GameCompat.StrCheck("editor.CameraFilterPackFields." + lbl, out ex2, null);
+                    if (ex2 && !string.IsNullOrEmpty(loc)) lbl = loc;
+                }
+                catch { }
+                y = K.FieldRow(y, lbl, val, sv => CommitProp(k, sv));
+            }
+            return y;
+        }
+
+        // ── filter census ──────────────────────────────────────────────────────
         private static void EnsureFilters()
         {
             if (_filters != null) return;
@@ -244,13 +494,6 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("FilterPicker: legacy census failed: " + ex.Message); }
         }
 
-        private static void SyncCatNames()
-        {
-            _catNames.Clear();
-            foreach (var f in Active)
-                if (!_catNames.Contains(f.cat)) _catNames.Add(f.cat);
-        }
-
         // The adjustable parameters of a filter = its declared public fields — exactly
         // the filter_* keys SetFilterAdvanced's filterProperties accepts.
         private static List<string> ParamKeys(string fullTypeName)
@@ -290,420 +533,11 @@ namespace Sapphire
             return result;
         }
 
-        // ── filterProperties string ⇄ ordered pairs (raw value text preserved) ──
-        private static List<KeyValuePair<string, string>> ParseProps(string s)
-        {
-            var pairs = new List<KeyValuePair<string, string>>();
-            if (string.IsNullOrEmpty(s)) return pairs;
-            int i = 0, n = s.Length;
-            while (i < n)
-            {
-                int kq = s.IndexOf('"', i);
-                if (kq < 0) break;
-                int kq2 = s.IndexOf('"', kq + 1);
-                if (kq2 < 0) break;
-                string key = s.Substring(kq + 1, kq2 - kq - 1);
-                int colon = s.IndexOf(':', kq2);
-                if (colon < 0) break;
-                int j = colon + 1, depth = 0;
-                bool inStr = false;
-                int vStart = j;
-                for (; j < n; j++)
-                {
-                    char c = s[j];
-                    if (inStr) { if (c == '"') inStr = false; continue; }
-                    if (c == '"') inStr = true;
-                    else if (c == '[' || c == '{') depth++;
-                    else if (c == ']' || c == '}') depth--;
-                    else if (c == ',' && depth == 0) break;
-                }
-                pairs.Add(new KeyValuePair<string, string>(key, s.Substring(vStart, j - vStart).Trim()));
-                i = j + 1;
-            }
-            return pairs;
-        }
-
-        private static string SerializeProps(List<KeyValuePair<string, string>> pairs)
-        {
-            var parts = new List<string>();
-            foreach (var kv in pairs) parts.Add("\"" + kv.Key + "\": " + kv.Value);
-            return string.Join(", ", parts) + " ";
-        }
-
-        private static string CurrentFilter(ADOFAI.LevelEvent evt)
-        {
-            try
-            {
-                var d = EditorEvents.EventData(evt);
-                if (d != null && d.TryGetValue("filter", out var v) && v != null) return v.ToString();
-            }
-            catch { }
-            return "";
-        }
-
-        private static void Apply(string fullName)
-        {
-            var ed = scnEditor.instance;
-            var evt = _target;
-            if (ed == null || evt == null) return;
-            try
-            {
-                object cur = null;
-                var d = EditorEvents.EventData(evt);
-                if (d != null) d.TryGetValue("filter", out cur);
-                using (new SaveStateScope(ed))
-                {
-                    // SetFilterAdvanced stores the filter as a string; stay type-faithful
-                    // if a future version switches to an enum.
-                    if (cur != null && cur.GetType().IsEnum)
-                        evt["filter"] = Enum.Parse(cur.GetType(), fullName);
-                    else
-                        evt["filter"] = fullName;
-                }
-                // refresh the open panel (same instance-index dance as elsewhere)
-                int idx = 0;
-                foreach (var e in ed.events)
-                {
-                    if (e == null || e.floor != evt.floor || e.eventType != evt.eventType) continue;
-                    if (ReferenceEquals(e, evt)) break;
-                    idx++;
-                }
-                ed.levelEventsPanel.ShowPanel(evt.eventType, idx);
-                RebuildGrid(); // keep open: re-highlight, keep auditioning
-                RebuildProps();
-            }
-            catch (Exception ex) { SapphireLog.Log("FilterPicker: apply failed: " + ex.Message); }
-        }
-
-        /* Canvas is shared by the browse button and the picker popup; keep it (and its
-           raycaster) live only while one of them is actually shown. */
-        private static void SyncCanvasActive()
-        {
-            if (_canvasGo == null) return;
-            bool need = (_browseBtnGo != null && _browseBtnGo.activeSelf) || _popupGo != null;
-            if (_canvasGo.activeSelf != need) _canvasGo.SetActive(need);
-        }
-
-        // ── browse chip riding the game panel ───────────────────────────────
-        private static void SyncBrowseButton(scnEditor ed, ADOFAI.LevelEvent evt)
-        {
-            bool want = evt != null;
-            if (!want)
-            {
-                if (_browseBtnGo != null && _browseBtnGo.activeSelf) _browseBtnGo.SetActive(false);
-                SyncCanvasActive();
-                return;
-            }
-            if (_canvasGo == null) BuildCanvas();
-            else if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
-            if (_browseBtnGo == null) BuildBrowseButton();
-            if (!_browseBtnGo.activeSelf) _browseBtnGo.SetActive(true);
-            // park at the panel's top-left corner, just outside it
-            try
-            {
-                var prt = (RectTransform)ed.levelEventsPanel.gameObject.transform;
-                var corners = new Vector3[4];
-                prt.GetWorldCorners(corners); // 1 = top-left
-                Vector2 screen = RectTransformUtility.WorldToScreenPoint(null, corners[1]);
-                Vector2 local;
-                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screen, null, out local))
-                {
-                    // above the panel's top-left corner — the instance chips own the space
-                    // hanging off its left edge
-                    var br = (RectTransform)_browseBtnGo.transform;
-                    br.pivot = new Vector2(1f, 0f);
-                    var half = _canvasRect.rect.size * 0.5f;
-                    float y = Mathf.Min(local.y + 6f, half.y - 36f);
-                    br.anchoredPosition = new Vector2(local.x - 8f, y);
-                }
-            }
-            catch { }
-        }
-
-        private static void BuildBrowseButton()
-        {
-            _browseBtnGo = new GameObject("FilterBrowseBtn", typeof(RectTransform));
-            _browseBtnGo.transform.SetParent(_canvasGo.transform, false);
-            var r = (RectTransform)_browseBtnGo.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
-            r.pivot = new Vector2(1f, 1f);
-            r.sizeDelta = new Vector2(120f, 30f);
-            var bg = _browseBtnGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 7f;
-            bg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.16f);
-            bg.raycastTarget = true;
-            var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(_browseBtnGo.transform, false);
-            var lr = (RectTransform)lGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = lr.offsetMax = Vector2.zero;
-            var lt = UIBuilder.Tmp(lGo, Loc.T("Filters…"), 13f, TextAnchor.MiddleCenter, Theme.Text);
-            lt.raycastTarget = false;
-            UI.ClickHandler.Attach(_browseBtnGo, () =>
-            {
-                var ed = scnEditor.instance;
-                ADOFAI.LevelEvent evt = null;
-                try { evt = ed?.levelEventsPanel?.selectedEvent; } catch { }
-                if (evt != null) Open(evt);
-            });
-        }
-
-        // ── browser popup ────────────────────────────────────────────────────
-        /* No filter event on this tile yet: make one so the manager has something to write to.
-           One SaveStateScope, so it's a single undo alongside whatever the user picks next. */
-        private static ADOFAI.LevelEvent CreateFilterEvent(scnEditor ed)
-        {
-            if (ed == null || _floor < 0) return null;
-            try
-            {
-                ADOFAI.LevelEvent made;
-                using (new SaveStateScope(ed))
-                {
-                    made = new ADOFAI.LevelEvent(_floor, ADOFAI.LevelEventType.SetFilterAdvanced);
-                    ed.events.Add(made);
-                    ed.ApplyEventsToFloors();
-                }
-                return made;
-            }
-            catch (System.Exception ex)
-            {
-                SapphireLog.Log("FilterPicker: could not add a filter event: " + ex.Message);
-                return null;
-            }
-        }
-
-        internal static void Open(ADOFAI.LevelEvent evt) => Open(evt, evt != null ? evt.floor : -1);
-
-        /* `floor` is what makes the manager openable on a tile with NO filter event yet — the
-           first pick creates one there. Without it the null-target path had nothing to adopt and
-           closed the window on its first frame. */
-        internal static void Open(ADOFAI.LevelEvent evt, int floor)
-        {
-            Close();
-            EnsureFilters();
-            _target = evt;
-            _floor = evt != null ? evt.floor : floor;
-            _legacyMode = evt != null && evt.eventType == ADOFAI.LevelEventType.SetFilter;
-            SyncCatNames();
-            _search = ""; _category = null; _scroll = 0f;
-            if (_canvasGo == null) BuildCanvas();
-            else if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
-
-            // Floating window (user request July 16): no dim blocker — the editor stays live
-            // behind it. Drag by the title row, resize from edges/corners; geometry persists
-            // for the session.
-            _popupGo = new GameObject("FilterPopup", typeof(RectTransform));
-            _popupGo.transform.SetParent(_canvasGo.transform, false);
-            var panelGo = _popupGo;
-            var panel = (RectTransform)_popupGo.transform;
-            panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 0.5f);
-            panel.pivot = new Vector2(0.5f, 0.5f);
-            panel.anchoredPosition = _mgrPos;
-            panel.sizeDelta = _mgrSize;
-            _lastPanelSize = _mgrSize;
-            var bg = panelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 12f;
-            bg.color = new Color(0.06f, 0.06f, 0.08f, 0.98f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
-            bg.raycastTarget = true;
-
-            // title + close
-            var titleGo = new GameObject("Title", typeof(RectTransform));
-            titleGo.transform.SetParent(panelGo.transform, false);
-            var tr = (RectTransform)titleGo.transform;
-            tr.anchorMin = new Vector2(0f, 1f); tr.anchorMax = new Vector2(1f, 1f);
-            tr.pivot = new Vector2(0.5f, 1f);
-            tr.sizeDelta = new Vector2(0f, 24f);
-            tr.anchoredPosition = new Vector2(0f, -10f);
-            var title = UIBuilder.Tmp(titleGo,
-                Loc.T(_legacyMode ? "Filter manager (legacy)" : "Filter manager") + " · #" + _floor,
-                14.5f, TextAnchor.MiddleCenter, Theme.Text);
-            title.raycastTarget = false;
-
-            var xGo = new GameObject("X", typeof(RectTransform));
-            xGo.transform.SetParent(panelGo.transform, false);
-            var xr = (RectTransform)xGo.transform;
-            xr.anchorMin = xr.anchorMax = new Vector2(1f, 1f);
-            xr.pivot = new Vector2(1f, 1f);
-            xr.anchoredPosition = new Vector2(-10f, -8f);
-            xr.sizeDelta = new Vector2(26f, 26f);
-            var xbg = xGo.AddComponent<RoundedRectGraphic>();
-            xbg.Radius = 6f;
-            xbg.color = new Color(1f, 1f, 1f, 0.07f);
-            xbg.raycastTarget = true;
-            var xlGo = new GameObject("L", typeof(RectTransform));
-            xlGo.transform.SetParent(xGo.transform, false);
-            var xlr = (RectTransform)xlGo.transform;
-            xlr.anchorMin = Vector2.zero; xlr.anchorMax = Vector2.one;
-            xlr.offsetMin = xlr.offsetMax = Vector2.zero;
-            var xl = UIBuilder.Tmp(xlGo, "×", 16f, TextAnchor.MiddleCenter, Theme.TextMuted);
-            xl.raycastTarget = false;
-            UI.ClickHandler.Attach(xGo, Close);
-
-            // Play-mode look: the filters play would have on at the selected tile. Stays on while
-            // the manager is open (it re-targets other filter events without closing).
-            var pvGo = new GameObject("Preview", typeof(RectTransform));
-            pvGo.transform.SetParent(panelGo.transform, false);
-            var pvr = (RectTransform)pvGo.transform;
-            pvr.anchorMin = pvr.anchorMax = new Vector2(0f, 1f);
-            pvr.pivot = new Vector2(0f, 1f);
-            pvr.anchoredPosition = new Vector2(10f, -8f);
-            pvr.sizeDelta = new Vector2(96f, 26f);
-            var pvbg = pvGo.AddComponent<RoundedRectGraphic>();
-            pvbg.Radius = 6f;
-            pvbg.raycastTarget = true;
-            var pvlGo = new GameObject("L", typeof(RectTransform));
-            pvlGo.transform.SetParent(pvGo.transform, false);
-            var pvlr = (RectTransform)pvlGo.transform;
-            pvlr.anchorMin = Vector2.zero; pvlr.anchorMax = Vector2.one;
-            pvlr.offsetMin = pvlr.offsetMax = Vector2.zero;
-            UIBuilder.Tmp(pvlGo, "◉ " + Loc.T("Preview"), 12f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-            Action paint = () => pvbg.color = FilterPreview.On
-                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.5f) : new Color(1f, 1f, 1f, 0.07f);
-            paint();
-            UI.ClickHandler.Attach(pvGo, () => { FilterPreview.Set(!FilterPreview.On); paint(); });
-            UI.HoverTip.Attach(pvGo, Loc.T("Show the filters as play mode would have them at the selected tile"));
-
-            // search field
-            var sGo = new GameObject("Search", typeof(RectTransform));
-            sGo.transform.SetParent(panelGo.transform, false);
-            var sr = (RectTransform)sGo.transform;
-            sr.anchorMin = new Vector2(0f, 1f); sr.anchorMax = new Vector2(1f, 1f);
-            sr.pivot = new Vector2(0.5f, 1f);
-            sr.offsetMin = new Vector2(14f, -74f); sr.offsetMax = new Vector2(-14f, -42f);
-            var sbg = sGo.AddComponent<RoundedRectGraphic>();
-            sbg.Radius = 7f;
-            sbg.color = new Color(1f, 1f, 1f, 0.07f);
-            sbg.BorderWidth = 1f;
-            sbg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            sbg.raycastTarget = true;
-            var stGo = new GameObject("T", typeof(RectTransform));
-            stGo.transform.SetParent(sGo.transform, false);
-            var str2 = (RectTransform)stGo.transform;
-            str2.anchorMin = Vector2.zero; str2.anchorMax = Vector2.one;
-            str2.offsetMin = new Vector2(10f, 0f); str2.offsetMax = new Vector2(-10f, 0f);
-            var stxt = UIBuilder.Tmp(stGo, "", 14f, TextAnchor.MiddleLeft, Theme.Text);
-            stxt.richText = false;
-            _searchField = UIBuilder.BuildInputField(sGo, stxt);
-            _searchField.lineType = TMP_InputField.LineType.SingleLine;
-            _searchField.onValueChanged.AddListener(sv => { _search = sv ?? ""; _scroll = 0f; RebuildGrid(); });
-            var phGo = new GameObject("PH", typeof(RectTransform));
-            phGo.transform.SetParent(sGo.transform, false);
-            var phr = (RectTransform)phGo.transform;
-            phr.anchorMin = Vector2.zero; phr.anchorMax = Vector2.one;
-            phr.offsetMin = new Vector2(10f, 0f); phr.offsetMax = new Vector2(-10f, 0f);
-            var ph = UIBuilder.Tmp(phGo, Loc.T("Search filters"), 14f, TextAnchor.MiddleLeft,
-                new Color(1f, 1f, 1f, 0.28f));
-            ph.raycastTarget = false;
-            _searchField.placeholder = ph;
-
-            // category rail: masked viewport (20+ categories overflowed the panel)
-            var railGo = new GameObject("Rail", typeof(RectTransform));
-            railGo.transform.SetParent(panelGo.transform, false);
-            _railView = (RectTransform)railGo.transform;
-            _railView.anchorMin = new Vector2(0f, 0f); _railView.anchorMax = new Vector2(0f, 1f);
-            _railView.pivot = new Vector2(0f, 0.5f);
-            _railView.offsetMin = new Vector2(14f, 14f); _railView.offsetMax = new Vector2(14f + RailW, -82f);
-            railGo.AddComponent<RectMask2D>();
-            var railImg = railGo.AddComponent<Image>();
-            railImg.color = new Color(0f, 0f, 0f, 0.01f);
-            railImg.raycastTarget = true; // wheel target
-            var railContentGo = new GameObject("Content", typeof(RectTransform));
-            railContentGo.transform.SetParent(railGo.transform, false);
-            _railContent = (RectTransform)railContentGo.transform;
-            _railContent.anchorMin = new Vector2(0f, 1f); _railContent.anchorMax = new Vector2(1f, 1f);
-            _railContent.pivot = new Vector2(0.5f, 1f);
-            _railContent.anchoredPosition = Vector2.zero;
-            _railScroll = 0f;
-            BuildRail(_railContent);
-            _railContent.sizeDelta = new Vector2(0f, (1 + _catNames.Count) * 30f);
-
-            // grid viewport (masked) + content
-            var viewGo = new GameObject("GridView", typeof(RectTransform));
-            viewGo.transform.SetParent(panelGo.transform, false);
-            _gridView = (RectTransform)viewGo.transform;
-            _gridView.anchorMin = new Vector2(0f, 0f); _gridView.anchorMax = new Vector2(1f, 1f);
-            _gridView.pivot = new Vector2(0.5f, 0.5f);
-            _gridView.offsetMin = new Vector2(14f + RailW + 12f, 44f);
-            _gridView.offsetMax = new Vector2(-14f - PropW - 12f, -82f);
-            var mask = viewGo.AddComponent<RectMask2D>();
-            var vImg = viewGo.AddComponent<Image>();
-            vImg.color = new Color(0f, 0f, 0f, 0.01f);
-            vImg.raycastTarget = true; // wheel target
-
-            var contentGo = new GameObject("Content", typeof(RectTransform));
-            contentGo.transform.SetParent(viewGo.transform, false);
-            _gridContent = (RectTransform)contentGo.transform;
-            _gridContent.anchorMin = new Vector2(0f, 1f); _gridContent.anchorMax = new Vector2(1f, 1f);
-            _gridContent.pivot = new Vector2(0.5f, 1f);
-            _gridContent.anchoredPosition = Vector2.zero;
-
-            // bottom info bar: the hovered filter's adjustable parameters
-            var infoGo = new GameObject("ParamInfo", typeof(RectTransform));
-            infoGo.transform.SetParent(panelGo.transform, false);
-            var ir = (RectTransform)infoGo.transform;
-            ir.anchorMin = new Vector2(0f, 0f); ir.anchorMax = new Vector2(1f, 0f);
-            ir.pivot = new Vector2(0.5f, 0f);
-            ir.offsetMin = new Vector2(14f + RailW + 12f, 10f);
-            ir.offsetMax = new Vector2(-14f, 38f);
-            _paramInfo = UIBuilder.Tmp(infoGo, "", 12f, TextAnchor.MiddleLeft, Theme.TextMuted);
-            _paramInfo.enableWordWrapping = false;
-            _paramInfo.overflowMode = TextOverflowModes.Ellipsis;
-            _paramInfo.raycastTarget = false;
-
-            // properties column: edit the ACTIVE filter's parameter values + delete
-            var propGo = new GameObject("Props", typeof(RectTransform));
-            propGo.transform.SetParent(panelGo.transform, false);
-            _propView = (RectTransform)propGo.transform;
-            _propView.anchorMin = new Vector2(1f, 0f); _propView.anchorMax = new Vector2(1f, 1f);
-            _propView.pivot = new Vector2(1f, 0.5f);
-            _propView.offsetMin = new Vector2(-14f - PropW, 14f);
-            _propView.offsetMax = new Vector2(-14f, -82f);
-            var pbg = propGo.AddComponent<RoundedRectGraphic>();
-            pbg.Radius = 8f;
-            pbg.color = new Color(1f, 1f, 1f, 0.03f);
-            pbg.raycastTarget = true; // wheel target
-            propGo.AddComponent<RectMask2D>();
-            var propContentGo = new GameObject("Content", typeof(RectTransform));
-            propContentGo.transform.SetParent(propGo.transform, false);
-            _propContent = (RectTransform)propContentGo.transform;
-            _propContent.anchorMin = new Vector2(0f, 1f); _propContent.anchorMax = new Vector2(1f, 1f);
-            _propContent.pivot = new Vector2(0.5f, 1f);
-            _propContent.anchoredPosition = Vector2.zero;
-            _propScroll = 0f;
-
-            // drag strip over the title row (added last so it wins the raycast) + resize
-            var dragGo = new GameObject("Drag", typeof(RectTransform));
-            dragGo.transform.SetParent(panelGo.transform, false);
-            var dr = (RectTransform)dragGo.transform;
-            dr.anchorMin = new Vector2(0f, 1f); dr.anchorMax = new Vector2(1f, 1f);
-            dr.pivot = new Vector2(0.5f, 1f);
-            dr.anchoredPosition = Vector2.zero;
-            dr.sizeDelta = new Vector2(-80f, 38f); // leaves the × corner clickable
-            var dImg = dragGo.AddComponent<Image>();
-            dImg.color = new Color(0f, 0f, 0f, 0.01f);
-            dImg.raycastTarget = true;
-            dragGo.AddComponent<DragHandle>();
-            ResizeHandle.AttachAll(panel, true);
-
-            RebuildGrid();
-            RebuildProps();
-        }
-
-        // floating-window geometry (session-scoped) + resize watch
-        private static Vector2 _mgrPos = Vector2.zero;
-        private static Vector2 _mgrSize = new Vector2(PanelW, PanelH);
-        private static Vector2 _lastPanelSize;
-        private static int _gridResizeCd;   // frames of size-stability left before the grid rebuild
-
-        // ── tile filter sections ─────────────────────────────────────────────
+        // ── tile filter events ─────────────────────────────────────────────────
         private static List<ADOFAI.LevelEvent> TileFilterEvents(scnEditor ed)
         {
             var list = new List<ADOFAI.LevelEvent>();
-            if (ed == null) return list;
+            if (ed == null || _floor < 0) return list;
             foreach (var e in ed.events)
             {
                 if (e == null || e.floor != _floor) continue;
@@ -719,128 +553,92 @@ namespace Sapphire
             return list.Count > 0 ? list[0] : null;
         }
 
-        // Expanding a section retargets the grid too (its list follows the event's type).
-        private static void SetTarget(ADOFAI.LevelEvent evt)
+        private static string CurrentFilter(ADOFAI.LevelEvent evt)
         {
-            _target = evt;
-            bool legacy = evt != null && evt.eventType == ADOFAI.LevelEventType.SetFilter;
-            if (legacy != _legacyMode)
+            try
             {
-                _legacyMode = legacy;
-                _category = null; _scroll = 0f;
-                SyncCatNames();
-                // rail categories changed → rebuild it
-                if (_railContent != null)
-                {
-                    for (int i = _railContent.childCount - 1; i >= 0; i--)
-                        UnityEngine.Object.Destroy(_railContent.GetChild(i).gameObject);
-                    BuildRail(_railContent);
-                    _railContent.sizeDelta = new Vector2(0f, (1 + _catNames.Count) * 30f);
-                    _railScroll = 0f;
-                    _railContent.anchoredPosition = Vector2.zero;
-                }
+                var d = EditorEvents.EventData(evt);
+                if (d != null && d.TryGetValue("filter", out var v) && v != null) return v.ToString();
             }
-            RebuildGrid();
-            RebuildProps();
+            catch { }
+            return "";
         }
 
-        /* The column lists EVERY filter event on the tile as an expandable section.
-           The expanded one is the grid's target; its parameters edit inline (empty
-           field = not overridden) and each section deletes independently — all through
-           SaveStateScope, so undo reverts each step. */
-        private static void RebuildProps()
+        // ── edits (each one undo step) ─────────────────────────────────────────
+        // The pick that finds no filter event on the tile adds one, in the same undo step.
+        private static void Apply(string fullName)
         {
-            if (_propContent == null) return;
             var ed = scnEditor.instance;
-            if (ed == null) return;
-            for (int i = _propContent.childCount - 1; i >= 0; i--)
-                UnityEngine.Object.Destroy(_propContent.GetChild(i).gameObject);
-
-            float y = -6f;
-            var events = TileFilterEvents(ed);
-            if (events.Count == 0)
+            if (ed == null || _floor < 0) return;
+            var evt = _target;
+            try
             {
-                MakePropLabel(Loc.T("(no filter events on this tile)"), y, 12f, Theme.TextMuted);
-                y -= 26f;
-            }
-            foreach (var evt in events)
-            {
-                var e = evt;
-                bool expanded = ReferenceEquals(e, _target);
-                bool legacy = e.eventType == ADOFAI.LevelEventType.SetFilter;
-                string cur = CurrentFilter(e);
-                string disp = cur;
-                foreach (var f in legacy ? _legacyFilters : _filters)
-                    if (f.full == cur) { disp = f.name; break; }
-                if (string.IsNullOrEmpty(disp)) disp = "—";
-
-                // section header: chevron + name (+ legacy tag), click toggles
-                MakeSectionHeader((expanded ? "− " : "+ ") + disp + (legacy ? "  ·  SetFilter" : ""),
-                    y, expanded, () => SetTarget(e));
-                y -= 30f;
-                if (!expanded) continue;
-
-                // event-level settings (enable, duration, ease, tags, …) — the manager
-                // should cover everything so the game's inspector isn't needed
-                y = BuildEventRows(e, y);
-
-                if (!legacy && cur.Length > 0)
+                using (new SaveStateScope(ed))
                 {
-                    var pairs = PropsPairsOf(e);
-                    var keys = new List<string>(ParamKeys(cur));
-                    foreach (var kv in pairs) if (!keys.Contains(kv.Key)) keys.Add(kv.Key);
-                    foreach (var key in keys)
+                    bool made = evt == null;
+                    if (made)
                     {
-                        string val = "";
-                        foreach (var kv in pairs) if (kv.Key == key) { val = kv.Value; break; }
-                        string k = key;
-                        string lbl = key.StartsWith("filter_") ? key.Substring(7) : key;
-                        try
-                        {
-                            bool ex2;
-                            var loc = GameCompat.StrCheck("editor.CameraFilterPackFields." + lbl, out ex2, null);
-                            if (ex2 && !string.IsNullOrEmpty(loc)) lbl = loc;
-                        }
-                        catch { }
-                        MakePropLabel(lbl, y, 12f, Theme.TextMuted);
-                        y -= 18f;
-                        MakePropField(val, y, sv => CommitProp(k, sv));
-                        y -= 32f;
+                        evt = new ADOFAI.LevelEvent(_floor, ADOFAI.LevelEventType.SetFilterAdvanced);
+                        ed.events.Add(evt);
                     }
+                    object cur = null;
+                    var d = EditorEvents.EventData(evt);
+                    if (d != null) d.TryGetValue("filter", out cur);
+                    // SetFilterAdvanced stores the filter as a string; stay type-faithful
+                    // if a future version switches to an enum.
+                    if (cur != null && cur.GetType().IsEnum)
+                        evt["filter"] = Enum.Parse(cur.GetType(), fullName);
+                    else
+                        evt["filter"] = fullName;
+                    if (made) ed.ApplyEventsToFloors();
                 }
-                MakePropButton(Loc.T("Delete event"), y, () => DeleteEvent(e));
-                y -= 40f;
+                if (!ReferenceEquals(evt, _target)) SetTarget(evt);
+                EditorEventPanel.EventAfterCommit(ed, evt, null);
             }
-            _propContent.sizeDelta = new Vector2(0f, -y + 8f);
-            _propScroll = Mathf.Clamp(_propScroll, 0f, Mathf.Max(0f, _propContent.sizeDelta.y - _propView.rect.height));
-            _propContent.anchoredPosition = new Vector2(0f, _propScroll);
+            catch (Exception ex) { SapphireLog.Log("FilterPicker: apply failed: " + ex.Message); }
+            _sig = long.MinValue;
         }
 
-        private static void MakeSectionHeader(string text, float y, bool active, Action onClick)
+        private static void AddEvent(scnEditor ed)
         {
-            var go = new GameObject("SH", typeof(RectTransform));
-            go.transform.SetParent(_propContent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f);
-            r.pivot = new Vector2(0.5f, 1f);
-            r.anchoredPosition = new Vector2(0f, y);
-            r.sizeDelta = new Vector2(-12f, 26f);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            var a = Theme.Accent;
-            bg.color = active ? new Color(a.r, a.g, a.b, 0.4f) : new Color(1f, 1f, 1f, 0.06f);
-            bg.raycastTarget = true;
-            var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = new Vector2(8f, 0f); lr.offsetMax = new Vector2(-6f, 0f);
-            var lt = UIBuilder.Tmp(lGo, text, 12.5f, TextAnchor.MiddleLeft,
-                active ? Theme.Text : Theme.TextMuted);
-            lt.enableWordWrapping = false;
-            lt.overflowMode = TextOverflowModes.Ellipsis;
-            lt.raycastTarget = false;
-            UI.ClickHandler.Attach(go, onClick);
+            if (ed == null || _floor < 0) return;
+            try
+            {
+                ADOFAI.LevelEvent made;
+                using (new SaveStateScope(ed))
+                {
+                    made = new ADOFAI.LevelEvent(_floor, ADOFAI.LevelEventType.SetFilterAdvanced);
+                    ed.events.Add(made);
+                    ed.ApplyEventsToFloors();
+                }
+                SetTarget(made);
+                _page = 0;
+                EditorEventPanel.EventAfterCommit(ed, made, null);
+            }
+            catch (Exception ex) { SapphireLog.Log("FilterPicker: could not add a filter event: " + ex.Message); }
+        }
+
+        private static void DeleteEvent(ADOFAI.LevelEvent evt)
+        {
+            var ed = scnEditor.instance;
+            if (ed == null || evt == null) return;
+            try
+            {
+                var type = evt.eventType;
+                using (new SaveStateScope(ed))
+                {
+                    ed.events.Remove(evt);
+                    ed.ApplyEventsToFloors();
+                }
+                int remaining = 0;
+                foreach (var e in ed.events)
+                    if (e != null && e.floor == _floor && e.eventType == type) remaining++;
+                if (remaining > 0) ed.levelEventsPanel.ShowPanel(type, 0);
+                else try { ed.levelEventsPanel.ShowInspector(false, true); } catch { }
+            }
+            catch (Exception ex) { SapphireLog.Log("FilterPicker: delete failed: " + ex.Message); }
+            if (ReferenceEquals(evt, _target)) SetTarget(FirstFilterEventOnTile(ed));
+            _sig = long.MinValue;
         }
 
         /* The decoder FLATTENS filterProperties into the event data as individual
@@ -950,513 +748,96 @@ namespace Sapphire
                         evt[key] = CoerceTo(raw, target);
                     }
                 }
-                int idx = 0;
-                foreach (var e in ed.events)
-                {
-                    if (e == null || e.floor != evt.floor || e.eventType != evt.eventType) continue;
-                    if (ReferenceEquals(e, evt)) break;
-                    idx++;
-                }
-                ed.levelEventsPanel.ShowPanel(evt.eventType, idx);
+                EditorEventPanel.EventAfterCommit(ed, evt, null);
             }
             catch (Exception ex) { SapphireLog.Log("FilterPicker: prop edit failed: " + ex.Message); }
+            _sig = long.MinValue;
         }
 
-        /* Generic event-level rows: every key of a fresh default event (∪ the live one),
-           minus the filter choice (that's the grid) and the flattened filter_* params.
-           Bools toggle, enums cycle (right-click backwards), Ease opens the shared curve
-           grid, everything else edits as text coerced to the default value's type. Being
-           key-driven keeps the manager complete across game updates. */
-        private static float BuildEventRows(ADOFAI.LevelEvent evt, float y)
+        // ── "Filters…" chip riding the vanilla game panel ─────────────────────
+        private static GameObject _canvasGo;
+        private static RectTransform _canvasRect;
+        private static GameObject _browseBtnGo;
+
+        // The vanilla panel's open filter event, while it is actually showing (selectedEvent
+        // lingers after close). The native inspector hides that panel and has its own button.
+        private static ADOFAI.LevelEvent ChipEvent(scnEditor ed)
         {
-            Dictionary<string, object> defaults = null;
-            try { defaults = EditorEvents.EventData(new ADOFAI.LevelEvent(evt.floor, evt.eventType)); } catch { }
-            var live = EditorEvents.EventData(evt);
-            var keys = new List<string>();
-            if (defaults != null) foreach (var k2 in defaults.Keys) keys.Add(k2);
-            if (live != null) foreach (var k2 in live.Keys) if (!keys.Contains(k2)) keys.Add(k2);
-
-            // the game's own property registry: exact localization keys, plus which
-            // properties are informational (Note — the warning banner) or invisible
-            ADOFAI.LevelEventInfo info = null;
-            try { GCS.levelEventsInfo.TryGetValue(evt.eventType.ToString(), out info); } catch { }
-
-            foreach (var key in keys)
-            {
-                if (key == "filter" || key == "filterProperties" || key.StartsWith("filter_")) continue;
-
-                ADOFAI.PropertyInfo pi = null;
-                try { if (info != null) info.propertiesInfo.TryGetValue(key, out pi); } catch { }
-                if (pi != null)
-                {
-                    try { if (pi.controlType.ToString() == "Note") continue; } catch { }
-                    try { if (pi.invisible) continue; } catch { }
-                }
-
-                object val = null;
-                if (live != null && live.TryGetValue(key, out var lv) && lv != null) val = lv;
-                if (val == null && defaults != null) defaults.TryGetValue(key, out val);
-                // valueless keys are informational banners (the "warning" Note) — nothing to edit
-                if (val == null) continue;
-
-                string lbl = key;
-                try
-                {
-                    string lockey = null;
-                    try { if (pi != null) lockey = pi.customLocalizationKey; } catch { }
-                    if (string.IsNullOrEmpty(lockey)) lockey = "editor." + key;
-                    bool ex2;
-                    var loc = GameCompat.StrCheck(lockey, out ex2, null);
-                    lbl = ex2 && !string.IsNullOrEmpty(loc) ? loc : Loc.T(key); // our table last
-                }
-                catch { }
-
-                string k = key;
-                var e2 = evt;
-                string[] strOpts = null; // enum-typed STRING properties (targetType, plane…) cycle
-                try
-                {
-                    if (val is string && pi != null && pi.enumType != null)
-                        strOpts = Enum.GetNames(pi.enumType);
-                }
-                catch { }
-                if (val is bool bv)
-                {
-                    MakePropToggle(lbl, bv, y, v => CommitEventValue(e2, k, v));
-                    y -= 32f;
-                }
-                else if (val is DG.Tweening.Ease ez)
-                {
-                    MakePropLabel(lbl, y, 12f, Theme.TextMuted);
-                    y -= 18f;
-                    MakePropCell(LocEnum("Ease", ez.ToString()), y, go =>
-                        EditorEasePicker.Open(Loc.T("Ease"), ez, (Vector2)go.transform.position,
-                            nv => CommitEventValue(e2, k, nv)), null);
-                    y -= 32f;
-                }
-                else if (val is Enum en)
-                {
-                    MakePropLabel(lbl, y, 12f, Theme.TextMuted);
-                    y -= 18f;
-                    MakePropCell(LocEnum(en.GetType().Name, en.ToString()), y,
-                        _ => CommitEventValue(e2, k, StepEnum(en, +1)),
-                        () => CommitEventValue(e2, k, StepEnum(en, -1)));
-                    y -= 32f;
-                }
-                else if (strOpts != null && strOpts.Length > 0)
-                {
-                    string sv2 = (string)val;
-                    string typeName = null;
-                    try { typeName = pi.enumType.Name; } catch { }
-                    int cur2 = Mathf.Max(0, Array.IndexOf(strOpts, sv2));
-                    var opts = strOpts;
-                    MakePropLabel(lbl, y, 12f, Theme.TextMuted);
-                    y -= 18f;
-                    MakePropCell(LocEnum(typeName, sv2), y,
-                        _ => CommitEventValue(e2, k, opts[(cur2 + 1) % opts.Length]),
-                        () => CommitEventValue(e2, k, opts[(cur2 - 1 + opts.Length) % opts.Length]));
-                    y -= 32f;
-                }
-                else
-                {
-                    MakePropLabel(lbl, y, 12f, Theme.TextMuted);
-                    y -= 18f;
-                    object defVal = null;
-                    if (defaults != null) defaults.TryGetValue(k, out defVal);
-                    var defType = (val ?? defVal) != null ? (val ?? defVal).GetType() : typeof(string);
-                    MakePropField(FormatVal(val), y, sv => CommitEventText(e2, k, sv, defType, defVal));
-                    y -= 32f;
-                }
-            }
-            y -= 4f;
-            return y;
-        }
-
-        // enum values shown the way the game shows them in dropdowns; raw name when unmapped
-        private static string LocEnum(string enumType, string value)
-        {
-            if (!string.IsNullOrEmpty(enumType))
-                try
-                {
-                    bool ex;
-                    var loc = GameCompat.StrCheck("enum." + enumType + "." + value, out ex, null);
-                    if (ex && !string.IsNullOrEmpty(loc)) return loc;
-                }
-                catch { }
-            return Loc.T(value); // our table covers the game's unmapped enum names
-        }
-
-        private static object StepEnum(Enum cur, int dir)
-        {
-            var vals = Enum.GetValues(cur.GetType());
-            int idx = Array.IndexOf(vals, cur);
-            return vals.GetValue(((idx + dir) % vals.Length + vals.Length) % vals.Length);
-        }
-
-        private static void CommitEventValue(ADOFAI.LevelEvent evt, string key, object v)
-        {
-            var ed = scnEditor.instance;
-            if (ed == null || evt == null) return;
             try
             {
-                using (new SaveStateScope(ed))
-                    evt[key] = v;
-                RefreshGamePanel(ed, evt);
+                var st = MainClass.Settings;
+                if (st != null && st.EditorNativeInspector) return null;
+                var p = ed.levelEventsPanel;
+                if (p != null && p.showInspector && p.gameObject.activeInHierarchy
+                    && (p.selectedEventType == ADOFAI.LevelEventType.SetFilterAdvanced
+                        || p.selectedEventType == ADOFAI.LevelEventType.SetFilter))
+                    return p.selectedEvent;
             }
-            catch (Exception ex) { SapphireLog.Log("FilterPicker: event edit failed: " + ex.Message); }
-            RebuildProps(); // toggles/enums show state — redraw
+            catch { }
+            return null;
         }
 
-        private static void CommitEventText(ADOFAI.LevelEvent evt, string key, string raw, Type defType, object defVal)
+        private static void SyncBrowseButton(scnEditor ed, ADOFAI.LevelEvent evt)
         {
-            var ed = scnEditor.instance;
-            if (ed == null || evt == null) return;
-            try
+            if (evt == null)
             {
-                using (new SaveStateScope(ed))
-                {
-                    if (string.IsNullOrWhiteSpace(raw) && defVal != null)
-                        evt[key] = defVal;                  // empty = back to the default
-                    else
-                        evt[key] = CoerceTo(raw, defType);
-                }
-                RefreshGamePanel(ed, evt);
-            }
-            catch (Exception ex) { SapphireLog.Log("FilterPicker: event edit failed: " + ex.Message); }
-        }
-
-        private static void RefreshGamePanel(scnEditor ed, ADOFAI.LevelEvent evt)
-        {
-            int idx = 0;
-            foreach (var e in ed.events)
-            {
-                if (e == null || e.floor != evt.floor || e.eventType != evt.eventType) continue;
-                if (ReferenceEquals(e, evt)) break;
-                idx++;
-            }
-            try { ed.levelEventsPanel.ShowPanel(evt.eventType, idx); } catch { }
-        }
-
-        // [label ......... On/Off] — full-width toggle cell, accent-tinted while on
-        private static void MakePropToggle(string label, bool on, float y, Action<bool> commit)
-        {
-            var go = new GameObject("PT", typeof(RectTransform));
-            go.transform.SetParent(_propContent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f);
-            r.pivot = new Vector2(0.5f, 1f);
-            r.anchoredPosition = new Vector2(0f, y);
-            r.sizeDelta = new Vector2(-20f, 26f);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            var a = Theme.Accent;
-            bg.color = on ? new Color(a.r, a.g, a.b, 0.35f) : new Color(1f, 1f, 1f, 0.06f);
-            bg.raycastTarget = true;
-            var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = new Vector2(8f, 0f); lr.offsetMax = new Vector2(-8f, 0f);
-            var lt = UIBuilder.Tmp(lGo, label, 12f, TextAnchor.MiddleLeft, Theme.Text);
-            lt.enableWordWrapping = false;
-            lt.overflowMode = TextOverflowModes.Ellipsis;
-            lt.raycastTarget = false;
-            var vGo = new GameObject("V", typeof(RectTransform));
-            vGo.transform.SetParent(go.transform, false);
-            var vr = (RectTransform)vGo.transform;
-            vr.anchorMin = Vector2.zero; vr.anchorMax = Vector2.one;
-            vr.offsetMin = new Vector2(8f, 0f); vr.offsetMax = new Vector2(-8f, 0f);
-            var vt = UIBuilder.Tmp(vGo, Loc.T(on ? "On" : "Off"), 12f, TextAnchor.MiddleRight,
-                on ? Theme.Text : Theme.TextMuted);
-            vt.raycastTarget = false;
-            UI.ClickHandler.Attach(go, () => commit(!on));
-        }
-
-        // value cell: left-click = primary action (cycle/open picker), right-click optional
-        private static void MakePropCell(string text, float y, Action<GameObject> onClick, Action onRight)
-        {
-            var go = new GameObject("PC", typeof(RectTransform));
-            go.transform.SetParent(_propContent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f);
-            r.pivot = new Vector2(0.5f, 1f);
-            r.anchoredPosition = new Vector2(0f, y);
-            r.sizeDelta = new Vector2(-20f, 26f);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.07f);
-            bg.raycastTarget = true;
-            var tGo = new GameObject("T", typeof(RectTransform));
-            tGo.transform.SetParent(go.transform, false);
-            var tr = (RectTransform)tGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(7f, 0f); tr.offsetMax = new Vector2(-7f, 0f);
-            var txt = UIBuilder.Tmp(tGo, text, 12.5f, TextAnchor.MiddleLeft, Theme.Text);
-            txt.enableWordWrapping = false;
-            txt.overflowMode = TextOverflowModes.Ellipsis;
-            txt.raycastTarget = false;
-            var ch = UI.ClickHandler.Attach(go, () => onClick(go));
-            if (onRight != null) ch.OnRightClick = onRight;
-        }
-
-        private static void DeleteEvent(ADOFAI.LevelEvent evt)
-        {
-            var ed = scnEditor.instance;
-            if (ed == null || evt == null) return;
-            try
-            {
-                var type = evt.eventType;
-                using (new SaveStateScope(ed))
-                {
-                    ed.events.Remove(evt);
-                    ed.ApplyEventsToFloors();
-                }
-                int remaining = 0;
-                foreach (var e in ed.events)
-                    if (e != null && e.floor == _floor && e.eventType == type) remaining++;
-                if (remaining > 0) ed.levelEventsPanel.ShowPanel(type, 0);
-                else try { ed.levelEventsPanel.ShowInspector(false, true); } catch { }
-            }
-            catch (Exception ex) { SapphireLog.Log("FilterPicker: delete failed: " + ex.Message); }
-            // stay open — retarget to another section if the active one just died
-            if (ReferenceEquals(evt, _target))
-            {
-                var next = FirstFilterEventOnTile(ed);
-                if (next != null) { SetTarget(next); return; }
-                Close();
+                if (_browseBtnGo != null && _browseBtnGo.activeSelf) _browseBtnGo.SetActive(false);
+                if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
                 return;
             }
-            RebuildProps();
+            if (_canvasGo == null) BuildCanvas();
+            else if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
+            if (_browseBtnGo == null) BuildBrowseButton();
+            if (!_browseBtnGo.activeSelf) _browseBtnGo.SetActive(true);
+            // park at the panel's top-left corner, just outside it
+            try
+            {
+                var prt = (RectTransform)ed.levelEventsPanel.gameObject.transform;
+                var corners = new Vector3[4];
+                prt.GetWorldCorners(corners); // 1 = top-left
+                Vector2 screen = RectTransformUtility.WorldToScreenPoint(null, corners[1]);
+                Vector2 local;
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screen, null, out local))
+                {
+                    // above the panel's top-left corner — the instance chips own the space
+                    // hanging off its left edge
+                    var br = (RectTransform)_browseBtnGo.transform;
+                    br.pivot = new Vector2(1f, 0f);
+                    var half = _canvasRect.rect.size * 0.5f;
+                    float y = Mathf.Min(local.y + 6f, half.y - 36f);
+                    br.anchoredPosition = new Vector2(local.x - 8f, y);
+                }
+            }
+            catch { }
         }
 
-        private static void MakePropLabel(string text, float y, float size, Color col)
+        private static void BuildBrowseButton()
         {
-            var go = new GameObject("PL", typeof(RectTransform));
-            go.transform.SetParent(_propContent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f);
-            r.pivot = new Vector2(0.5f, 1f);
-            r.anchoredPosition = new Vector2(0f, y);
-            r.sizeDelta = new Vector2(-20f, 18f);
-            var t = UIBuilder.Tmp(go, text, size, TextAnchor.MiddleLeft, col);
-            t.enableWordWrapping = false;
-            t.overflowMode = TextOverflowModes.Ellipsis;
-            t.raycastTarget = false;
-        }
-
-        private static void MakePropField(string value, float y, Action<string> commit)
-        {
-            var go = new GameObject("PF", typeof(RectTransform));
-            go.transform.SetParent(_propContent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f);
-            r.pivot = new Vector2(0.5f, 1f);
-            r.anchoredPosition = new Vector2(0f, y);
-            r.sizeDelta = new Vector2(-20f, 26f);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.07f);
-            bg.raycastTarget = true;
-            var tGo = new GameObject("T", typeof(RectTransform));
-            tGo.transform.SetParent(go.transform, false);
-            var tr = (RectTransform)tGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(7f, 0f); tr.offsetMax = new Vector2(-7f, 0f);
-            var txt = UIBuilder.Tmp(tGo, value, 12.5f, TextAnchor.MiddleLeft, Theme.Text);
-            txt.richText = false;
-            var field = UIBuilder.BuildInputField(go, txt);
-            field.lineType = TMP_InputField.LineType.SingleLine;
-            field.text = value;
-            field.onEndEdit.AddListener(sv => commit(sv));
-        }
-
-        private static void MakePropButton(string label, float y, Action onClick)
-        {
-            var go = new GameObject("PB", typeof(RectTransform));
-            go.transform.SetParent(_propContent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f);
-            r.pivot = new Vector2(0.5f, 1f);
-            r.anchoredPosition = new Vector2(0f, y);
-            r.sizeDelta = new Vector2(-20f, 30f);
-            var bg = go.AddComponent<RoundedRectGraphic>();
+            _browseBtnGo = new GameObject("FilterBrowseBtn", typeof(RectTransform));
+            _browseBtnGo.transform.SetParent(_canvasGo.transform, false);
+            var r = (RectTransform)_browseBtnGo.transform;
+            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
+            r.pivot = new Vector2(1f, 1f);
+            r.sizeDelta = new Vector2(120f, 30f);
+            var bg = _browseBtnGo.AddComponent<RoundedRectGraphic>();
             bg.Radius = 7f;
-            bg.color = new Color(0.85f, 0.28f, 0.3f, 0.35f);
+            bg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f);
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 0.45f, 0.45f, 0.5f);
+            bg.BorderColor = new Color(1f, 1f, 1f, 0.16f);
             bg.raycastTarget = true;
             var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(go.transform, false);
+            lGo.transform.SetParent(_browseBtnGo.transform, false);
             var lr = (RectTransform)lGo.transform;
             lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
             lr.offsetMin = lr.offsetMax = Vector2.zero;
-            var lt = UIBuilder.Tmp(lGo, label, 13f, TextAnchor.MiddleCenter, Theme.Text);
+            var lt = UIBuilder.Tmp(lGo, Loc.T("Filters…"), 13f, TextAnchor.MiddleCenter, Theme.Text);
             lt.raycastTarget = false;
-            UI.ClickHandler.Attach(go, onClick);
-        }
-
-        private static void BuildRail(Transform rail)
-        {
-            _catBgs.Clear();
-            float y = 0f;
-            _catBgs.Add(MakeRailRow(rail, Loc.T("All"), null, y)); y -= 30f;
-            foreach (var cat in _catNames)
+            ClickHandler.Attach(_browseBtnGo, () =>
             {
-                _catBgs.Add(MakeRailRow(rail, cat, cat, y));
-                y -= 30f;
-            }
-            SyncRail();
-        }
-
-        private static RoundedRectGraphic MakeRailRow(Transform rail, string label, string cat, float y)
-        {
-            var go = new GameObject("Cat_" + label, typeof(RectTransform));
-            go.transform.SetParent(rail, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f);
-            r.pivot = new Vector2(0.5f, 1f);
-            r.anchoredPosition = new Vector2(0f, y);
-            r.sizeDelta = new Vector2(0f, 27f);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(1f, 1f, 1f, 0.04f);
-            bg.raycastTarget = true;
-            var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = new Vector2(10f, 0f); lr.offsetMax = new Vector2(-6f, 0f);
-            var lt = UIBuilder.Tmp(lGo, label, 13f, TextAnchor.MiddleLeft, Theme.Text);
-            lt.enableWordWrapping = false;
-            lt.overflowMode = TextOverflowModes.Ellipsis;
-            lt.raycastTarget = false;
-            UI.ClickHandler.Attach(go, () => { _category = cat; _scroll = 0f; SyncRail(); RebuildGrid(); });
-            return bg;
-        }
-
-        private static void SyncRail()
-        {
-            for (int i = 0; i < _catBgs.Count; i++)
-            {
-                if (_catBgs[i] == null) continue;
-                bool sel = i == 0 ? _category == null : (i - 1 < _catNames.Count && _catNames[i - 1] == _category);
-                var a = Theme.Accent;
-                _catBgs[i].color = sel ? new Color(a.r, a.g, a.b, 0.45f) : new Color(1f, 1f, 1f, 0.04f);
-            }
-        }
-
-        private static float MaxScroll()
-        {
-            if (_gridContent == null || _gridView == null) return 0f;
-            return Mathf.Max(0f, _gridContent.sizeDelta.y - _gridView.rect.height);
-        }
-
-        private static void RebuildGrid()
-        {
-            if (_gridContent == null || _target == null) return;
-            for (int i = _gridContent.childCount - 1; i >= 0; i--)
-                UnityEngine.Object.Destroy(_gridContent.GetChild(i).gameObject);
-
-            string cur = CurrentFilter(_target);
-            string q = (_search ?? "").Trim();
-            float cellW = (_gridView.rect.width - GridPad * (GridCols - 1)) / GridCols;
-            int made = 0;
-            var shown = new List<KeyValuePair<int, (string full, string cat, string name)>>();
-            foreach (var f in Active)
-            {
-                if (_category != null && f.cat != _category) continue;
-                int sc = PrismBridge.ScoreAny(q, f.name, f.full);
-                if (sc >= 0) shown.Add(new KeyValuePair<int, (string, string, string)>(sc, f));
-            }
-            if (q.Length > 0) UI.SettingsSearch.StableSortByKey(shown);
-            foreach (var kv in shown)
-            {
-                var f = kv.Value;
-                int col = made % GridCols, row = made / GridCols;
-                MakeFilterCell(f, f.full == cur, col * (cellW + GridPad), -row * (CellH + 6f), cellW);
-                made++;
-            }
-            int rows = (made + GridCols - 1) / GridCols;
-            _gridContent.sizeDelta = new Vector2(0f, rows * (CellH + 6f));
-            _scroll = Mathf.Clamp(_scroll, 0f, MaxScroll());
-            _gridContent.anchoredPosition = new Vector2(0f, _scroll);
-        }
-
-        private static void MakeFilterCell((string full, string cat, string name) f, bool current,
-            float x, float y, float w)
-        {
-            var go = new GameObject("F_" + f.name, typeof(RectTransform));
-            go.transform.SetParent(_gridContent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y);
-            r.sizeDelta = new Vector2(w, CellH);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 8f;
-            var a = Theme.Accent;
-            bg.color = current ? new Color(a.r, a.g, a.b, 0.45f) : new Color(1f, 1f, 1f, 0.05f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = current ? new Color(a.r, a.g, a.b, 0.9f) : new Color(1f, 1f, 1f, 0.08f);
-            bg.raycastTarget = true;
-
-            var nGo = new GameObject("N", typeof(RectTransform));
-            nGo.transform.SetParent(go.transform, false);
-            var nr = (RectTransform)nGo.transform;
-            nr.anchorMin = new Vector2(0f, 0.5f); nr.anchorMax = new Vector2(1f, 1f);
-            nr.offsetMin = new Vector2(12f, 0f); nr.offsetMax = new Vector2(-8f, -4f);
-            var nt = UIBuilder.Tmp(nGo, f.name, 14.5f, TextAnchor.LowerLeft,
-                current ? Theme.Text : new Color(0.92f, 0.92f, 0.94f));
-            nt.enableWordWrapping = false;
-            nt.overflowMode = TextOverflowModes.Ellipsis;
-            nt.raycastTarget = false;
-
-            var cGo = new GameObject("C", typeof(RectTransform));
-            cGo.transform.SetParent(go.transform, false);
-            var cr = (RectTransform)cGo.transform;
-            cr.anchorMin = new Vector2(0f, 0f); cr.anchorMax = new Vector2(1f, 0.5f);
-            cr.offsetMin = new Vector2(12f, 5f); cr.offsetMax = new Vector2(-8f, 0f);
-            var ct = UIBuilder.Tmp(cGo, f.cat, 11.5f, TextAnchor.UpperLeft, Theme.TextMuted);
-            ct.enableWordWrapping = false;
-            ct.overflowMode = TextOverflowModes.Ellipsis;
-            ct.raycastTarget = false;
-
-            var hover = go.AddComponent<HoverHandler>();
-            hover.OnEnter = () =>
-            {
-                if (_paramInfo != null)
-                {
-                    var p = _legacyMode ? "intensity" : ParamsOf(f.full);
-                    _paramInfo.text = p.Length > 0 ? f.name + ":  " + p : f.name;
-                }
-                if (!current) bg.color = new Color(1f, 1f, 1f, 0.11f);
-            };
-            hover.OnExit = () =>
-            {
-                if (_paramInfo != null) _paramInfo.text = "";
-                if (!current) bg.color = new Color(1f, 1f, 1f, 0.05f);
-            };
-            UI.ClickHandler.Attach(go, () => Apply(f.full));
-        }
-
-        private static void Close()
-        {
-            if (_popupGo != null)
-            {
-                try
-                {
-                    var r = (RectTransform)_popupGo.transform;
-                    _mgrPos = r.anchoredPosition;
-                    _mgrSize = r.sizeDelta;
-                }
-                catch { }
-                UnityEngine.Object.Destroy(_popupGo);
-            }
-            _popupGo = null; _target = null; _gridContent = null; _gridView = null;
-            _railContent = null; _railView = null; _paramInfo = null;
-            _propView = null; _propContent = null;
-            _searchField = null; _catBgs.Clear();
-            SyncCanvasActive(); // idle the canvas unless the browse button is still up
+                ADOFAI.LevelEvent evt = null;
+                try { evt = scnEditor.instance?.levelEventsPanel?.selectedEvent; } catch { }
+                if (evt != null) Open(evt);
+            });
         }
 
         private static void BuildCanvas()
