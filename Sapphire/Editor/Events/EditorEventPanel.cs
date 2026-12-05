@@ -73,6 +73,8 @@ namespace Sapphire
         /* Detail view: a picked event's fields replace the list (Esc back, Up/Down step through
            the tile's events). Null = the list. */
         private static ADOFAI.LevelEvent _detail;
+        // A page opened on a selection of several edits them all, through _detail (MultiEdit).
+        private static readonly MultiEdit _multi = new MultiEdit();
 
         /* Finder-style browsing, as in the decoration browser: an icon grid (a type with several
            events is a stack, opened into its events) or the type list, and an event's settings on
@@ -774,6 +776,8 @@ namespace Sapphire
         {
             string s = "#" + _floor;
             var d = _detail;
+            if (d != null && _multi.Lead == d && _multi.Rest.Count > 0)
+                return s + FileBrowserKit.PathSep + (_multi.Rest.Count + 1) + " " + Loc.T("selected");
             int t = d != null ? (int)d.eventType : _vtype;
             if (t < 0) return s;
             int n = 0, idx = 0;
@@ -1045,6 +1049,9 @@ namespace Sapphire
             float pw = _size.x, w = pw - Pad * 2f;
             const float stepW = 26f;
             int at = _flat.IndexOf(evt);
+            var group = _sel.Count > 1 && _sel.Contains(evt) ? _flat.FindAll(_sel.Contains) : null;
+            _multi.Set(evt, group);
+            _multi.Snapshot();
             y = NavBar(y, false);
             EventRows.Cell(_content, "▲", Pad, y, stepW, RowH,
                 () => { if (at > 0) Focus(_flat[at - 1]); }, at > 0);
@@ -1054,6 +1061,11 @@ namespace Sapphire
             EventRows.Label(_content, (at + 1) + " / " + _flat.Count, tx, y, pw - Pad - DelW - ActGap - tx, RowH, Theme.TextMuted);
             UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () =>
             {
+                if (group != null)
+                {
+                    ConfirmBox.Ask(Loc.T("Delete selected events?") + "\n" + group.Count, Loc.T("Delete"), () => DeleteEvents(ed, group));
+                    return;
+                }
                 // Stay in the detail view on a neighbour, so deleting down a tile is one key-free walk.
                 var next = at + 1 < _flat.Count ? _flat[at + 1] : at - 1 >= 0 ? _flat[at - 1] : null;
                 DeleteEvent(ed, evt);
@@ -1061,10 +1073,17 @@ namespace Sapphire
             }).gameObject, Loc.T("Delete event"));
             y -= RowH + Gap;
 
-            var head = HeaderCell(EventTitle(evt) + TagSuffix(evt), Preview(evt), Pad, y, w, false,
+            string title = EventTitle(evt) + TagSuffix(evt), preview = Preview(evt);
+            if (group != null)
+            {
+                bool one = group.TrueForAll(e => e.eventType == evt.eventType);
+                title = (one ? EventTitle(evt) + " · " : "") + group.Count + " " + Loc.T("selected");
+                preview = null;
+            }
+            var head = HeaderCell(title, preview, Pad, y, w, false,
                 EditorEventSelector.TypeIcon((int)evt.eventType), () => { }, null);
             head.color = SelTint;
-            head.gameObject.AddComponent<EventDragSource>().Events = () => new List<ADOFAI.LevelEvent> { evt };
+            head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(new List<ADOFAI.LevelEvent> { evt });
             y -= RowH + Gap;
             return InstanceBody(ed, evt, y);
         }
@@ -1077,13 +1096,19 @@ namespace Sapphire
             float w = _size.x - Pad * 2f;
             if (_sel.Count > 0)
             {
-                float third = (w - Gap * 2f) / 3f;
+                float third = (w - Gap * 3f) / 4f;
                 var selected = new List<ADOFAI.LevelEvent>(_sel);
                 EventRows.Cell(_content, _sel.Count + " " + Loc.T("selected"), Pad, y, third, RowH,
                     () => { _sel.Clear(); _anchor = null; _sig = 0; }, false).color = SelTint;
-                EventRows.Cell(_content, Loc.T("Copy"), Pad + third + Gap, y, third, RowH,
+                // one settings page for the lot: an edit there goes to every selected event
+                UI.HoverTip.Attach(EventRows.Cell(_content, Loc.T("Edit"), Pad + third + Gap, y, third, RowH, () =>
+                {
+                    var lead = _gameSel != null && _sel.Contains(_gameSel) ? _gameSel : _flat.Find(_sel.Contains);
+                    if (lead != null) Open(lead);
+                }, true).gameObject, Loc.T("Edit the selected events' settings together"));
+                EventRows.Cell(_content, Loc.T("Copy"), Pad + (third + Gap) * 2f, y, third, RowH,
                     () => CopyEvents(selected), true);
-                EventRows.Cell(_content, Loc.T("Delete"), Pad + (third + Gap) * 2f, y, third, RowH,
+                EventRows.Cell(_content, Loc.T("Delete"), Pad + (third + Gap) * 3f, y, third, RowH,
                     () => ConfirmBox.Ask(Loc.T("Delete selected events?") + "\n" + selected.Count,
                         Loc.T("Delete"), () => DeleteEvents(ed, selected)), true);
                 y -= RowH + Gap;
@@ -1213,7 +1238,15 @@ namespace Sapphire
         {
             PanelW = PanelW,
             MarkDirty = () => _sig = 0,
-            AfterCommit = EventAfterCommit,
+            AfterCommit = (ed, evt, pi) =>
+            {
+                bool bulk = _multi.Lead == evt && _multi.Rest.Count > 0;
+                _multi.Spread(evt);
+                EventAfterCommit(ed, evt, pi);
+                if (bulk) _sig = 0;   // the mixed marks follow
+            },
+            Mixed = key => _multi.Mixed(key),
+            Has = key => _multi.Has(key),
         };
 
         internal static void EventAfterCommit(scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi)

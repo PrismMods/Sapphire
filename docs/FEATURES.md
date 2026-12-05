@@ -728,6 +728,12 @@ right sidebar works the same way; it just starts with no tabs on it.
   eventTag, and `AND` / `OR` / `NOT` (the buttons beside it insert them) and parentheses combine
   them; words side by side mean OR. While the panel is open, the tiles it will change get an
   amber ring, since the game's green selection covers every selected tile.
+  For the events on one tile, select them in the event panel (Shift / Cmd-click, or drag a
+  rectangle) and press `Edit` in its selection bar: one settings page edits them all, as the
+  decoration inspector does for several decorations. It shows the settings every selected event
+  has, marked `· mixed` where their values differ, and a change goes to each of them, only the part
+  changed (a position's X leaves every Y). One undo takes it back. The page's trash deletes the
+  whole selection.
 - **Tag autocomplete** — tag fields (a decoration's tag, `eventTag`, the tags RepeatEvents and
   conditional events point at), the bulk-edit filter and the decoration search suggest matching
   tags as you type. `Tab` takes the first suggestion, `Tab` again cycles; with nothing to

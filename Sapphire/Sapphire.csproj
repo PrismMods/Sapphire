@@ -207,6 +207,7 @@
         <Compile Include="Editor\ModTools\EditorDecoTools.cs" />
         <Compile Include="Editor\ModTools\ToolRun.cs" />
         <Compile Include="Editor\Events\EventRows.cs" />
+    <Compile Include="Editor\Events\MultiEdit.cs" />
         <Compile Include="Editor\Events\EventRowsParticle.cs" />
         <Compile Include="Editor\Charting\EditorQuickChart.cs" />
         <Compile Include="Editor\Charting\EditorQuickEdit.cs" />

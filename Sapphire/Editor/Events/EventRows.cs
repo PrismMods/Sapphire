@@ -29,6 +29,7 @@ namespace Sapphire
             // scope, or every keystroke on a scratch object pushes a level state nobody can use.
             public bool Scratch;
             public Func<string, bool> Mixed;  // the setting differs across what's being edited together
+            public Func<string, bool> Has;    // null or true: the row is shown
         }
 
         // render every visible property of `evt` (from its registry info), return ending y
@@ -48,6 +49,7 @@ namespace Sapphire
                 var pt = ADOFAI.PropertyType.NotAssigned;
                 try { pt = pi.type; } catch { }
                 if (pt == ADOFAI.PropertyType.Note || pt == ADOFAI.PropertyType.Export) continue;
+                if (c.Has != null && !c.Has(key)) continue;
                 if (pt == ADOFAI.PropertyType.ParticlePlayback)
                 {
                     y = EventRowsParticle.PlaybackRow(c, evt, Pad, c.PanelW - Pad * 2f, y);

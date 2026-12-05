@@ -1114,6 +1114,8 @@ namespace Sapphire
             ["Show"] = "보이기",
             ["mixed"] = "값이 다름",
             ["Edit settings"] = "설정 편집",
+            ["Edit"] = "편집",
+            ["Edit the selected events' settings together"] = "선택한 이벤트들의 설정을 한꺼번에 편집합니다",
             ["L: lock / unlock · H: hide / show · right-click: menu"] = "L: 잠그기 / 풀기 · H: 숨기기 / 보이기 · 우클릭: 메뉴",
             ["Compile"] = "컴파일",
             ["Help"] = "도움말",
