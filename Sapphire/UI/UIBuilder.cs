@@ -9,6 +9,23 @@ namespace Sapphire.UI
 {
     internal static class UIBuilder
     {
+        /* Keeps a row's (i) just past the title's RENDERED end. The build-time measure undercounts
+           glyphs that come from a fallback font (Korean), which put the icon on top of the words. */
+        private sealed class FollowTextEnd : MonoBehaviour
+        {
+            internal TMP_Text Text;
+            internal float Left;
+            private void LateUpdate()
+            {
+                if (Text == null || Text.textInfo == null || Text.textInfo.characterCount == 0) return;
+                float w = Text.GetRenderedValues(true).x;
+                if (!(w > 0f)) return;
+                var r = (RectTransform)transform;
+                float x = Left + Mathf.Min(w, Text.rectTransform.rect.width) + 6f;
+                if (Mathf.Abs(r.anchoredPosition.x - x) > 0.5f) r.anchoredPosition = new Vector2(x, r.anchoredPosition.y);
+            }
+        }
+
         public const float RowHeight = 32f;
         public const float SectionGap = 22f;
         public const float LabelFontSize = 15;
@@ -413,6 +430,8 @@ namespace Sapphire.UI
                 ir.anchorMin = ir.anchorMax = ir.pivot = new Vector2(0f, 0.5f);
                 ir.sizeDelta = new Vector2(16f, 16f);
                 ir.anchoredPosition = new Vector2(titleRect.offsetMin.x + titleTmp.GetPreferredValues(title).x + 6f, 0f);
+                var follow = iGo.AddComponent<FollowTextEnd>();
+                follow.Text = titleTmp; follow.Left = titleRect.offsetMin.x;
                 var ibg = iGo.AddComponent<RoundedRectGraphic>();
                 ibg.Radius = 8f;
                 ibg.AAFringe = 0.5f;
