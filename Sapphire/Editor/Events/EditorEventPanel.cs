@@ -1053,12 +1053,21 @@ namespace Sapphire
             _multi.Set(evt, group);
             _multi.Snapshot();
             y = NavBar(y, false);
-            EventRows.Cell(_content, "▲", Pad, y, stepW, RowH,
+            // "3 / 12": type a number to go to that event; then ▲ ▼ step
+            const float numW = 40f, ofW = 40f;
+            var num = EventRows.InputRow(_content, Pad, y, numW, (at + 1).ToString(), sv =>
+            {
+                int n;
+                if (int.TryParse(sv.Trim(), out n) && n >= 1 && n <= _flat.Count && n - 1 != at) Focus(_flat[n - 1]);
+                else _sig = 0;   // put the shown number back
+            });
+            num.contentType = TMP_InputField.ContentType.IntegerNumber;
+            EventRows.Label(_content, "/ " + _flat.Count, Pad + numW + 4f, y, ofW, RowH, Theme.TextMuted);
+            float sx = Pad + numW + 4f + ofW;
+            EventRows.Cell(_content, "▲", sx, y, stepW, RowH,
                 () => { if (at > 0) Focus(_flat[at - 1]); }, at > 0);
-            EventRows.Cell(_content, "▼", Pad + stepW + Gap, y, stepW, RowH,
+            EventRows.Cell(_content, "▼", sx + stepW + Gap, y, stepW, RowH,
                 () => { if (at < _flat.Count - 1) Focus(_flat[at + 1]); }, at < _flat.Count - 1);
-            float tx = Pad + stepW * 2f + Gap * 2f;
-            EventRows.Label(_content, (at + 1) + " / " + _flat.Count, tx, y, pw - Pad - DelW - ActGap - tx, RowH, Theme.TextMuted);
             UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () =>
             {
                 if (group != null)
@@ -1088,29 +1097,42 @@ namespace Sapphire
             return InstanceBody(ed, evt, y);
         }
 
-        /* Tile-wide actions + the batch bar for the current selection. Delete-all is always
-           offered (it is the reason this panel exists for a 40-event tile); copy/delete of a
-           selection only appear once something is selected. */
+        /* Tile-wide actions + the batch bar for the current selection. Both always show, so the
+           rows below never jump; the bar's buttons fade (and do nothing) with nothing selected. */
         private static float TopBar(scnEditor ed, List<ADOFAI.LevelEvent> events, float y)
         {
             float w = _size.x - Pad * 2f;
-            if (_sel.Count > 0)
             {
+                bool live = _sel.Count > 0;
                 float third = (w - Gap * 3f) / 4f;
-                var selected = new List<ADOFAI.LevelEvent>(_sel);
-                EventRows.Cell(_content, _sel.Count + " " + Loc.T("selected"), Pad, y, third, RowH,
-                    () => { _sel.Clear(); _anchor = null; _sig = 0; }, false).color = SelTint;
+                var selected = _flat.FindAll(_sel.Contains);
+                var count = EventRows.Cell(_content, _sel.Count + " " + Loc.T("selected"), Pad, y, third, RowH,
+                    () => { _sel.Clear(); _anchor = null; _sig = 0; }, false);
+                if (live) count.color = SelTint;
                 // one settings page for the lot: an edit there goes to every selected event
-                UI.HoverTip.Attach(EventRows.Cell(_content, Loc.T("Edit"), Pad + third + Gap, y, third, RowH, () =>
+                var edit = EventRows.Cell(_content, Loc.T("Edit"), Pad + third + Gap, y, third, RowH, () =>
                 {
                     var lead = _gameSel != null && _sel.Contains(_gameSel) ? _gameSel : _flat.Find(_sel.Contains);
                     if (lead != null) Open(lead);
-                }, true).gameObject, Loc.T("Edit the selected events' settings together"));
-                EventRows.Cell(_content, Loc.T("Copy"), Pad + (third + Gap) * 2f, y, third, RowH,
-                    () => CopyEvents(selected), true);
-                EventRows.Cell(_content, Loc.T("Delete"), Pad + (third + Gap) * 3f, y, third, RowH,
-                    () => ConfirmBox.Ask(Loc.T("Delete selected events?") + "\n" + selected.Count,
-                        Loc.T("Delete"), () => DeleteEvents(ed, selected)), true);
+                }, true);
+                UI.HoverTip.Attach(edit.gameObject, Loc.T("Edit the selected events' settings together"));
+                var copy = EventRows.Cell(_content, Loc.T("Copy"), Pad + (third + Gap) * 2f, y, third, RowH,
+                    () => { if (selected.Count > 0) CopyEvents(selected); }, true);
+                var del = EventRows.Cell(_content, Loc.T("Delete"), Pad + (third + Gap) * 3f, y, third, RowH, () =>
+                {
+                    if (selected.Count > 0)
+                        ConfirmBox.Ask(Loc.T("Delete selected events?") + "\n" + selected.Count, Loc.T("Delete"), () => DeleteEvents(ed, selected));
+                }, true);
+                // red like the decoration browser's Delete
+                del.color = live ? Theme.DangerHover : new Color(1f, 1f, 1f, 0.03f);
+                var delTxt = del.GetComponentInChildren<TMP_Text>();
+                if (delTxt != null) delTxt.color = live ? Theme.DangerText : new Color(1f, 0.48f, 0.48f, 0.35f);
+                if (!live)
+                    foreach (var c in new[] { edit, copy })
+                    {
+                        var t = c.GetComponentInChildren<TMP_Text>();
+                        if (t != null) t.color = new Color(t.color.r, t.color.g, t.color.b, 0.35f);
+                    }
                 y -= RowH + Gap;
             }
             var all = new List<ADOFAI.LevelEvent>(events);

@@ -91,7 +91,10 @@ namespace Sapphire.UI
         // wires contentType / events / initial text.
         /* Tall multi-line fields (EventRows' editor comments) take the wheel while the pointer is on
            them and they overflow: panels scroll by polling the wheel themselves, so a field never got
-           it and text scrolled down to the caret could not come back up. Panels ask here first. */
+           it. Panels ask here first. The position is read off the text itself, not the scrollbar:
+           TMP scrolls the text to the caret without moving the bar, which left the bar at the top and
+           a wheel-up a no-op. At either end the wheel goes back to the panel, so a field filling the
+           view can't trap it. */
         private static readonly List<TMP_InputField> _wheelFields = new List<TMP_InputField>();
         internal static void WheelField(TMP_InputField f) { if (!_wheelFields.Contains(f)) _wheelFields.Add(f); }
         internal static bool FieldTakesWheel(float wheel)
@@ -103,8 +106,15 @@ namespace Sapphire.UI
                 var sb = f.verticalScrollbar;
                 var r = (RectTransform)f.transform;
                 if (sb == null || !f.isActiveAndEnabled || !RectTransformUtility.RectangleContainsScreenPoint(r, Input.mousePosition, null)) continue;
-                float over = Mathf.Max(1f, f.textComponent.preferredHeight - r.rect.height);
-                sb.value = Mathf.Clamp01(sb.value + wheel * 60f / over);
+                // TMP_InputField places the text at (preferredHeight - viewport height) * position
+                var tr = f.textComponent.rectTransform;
+                float span = f.textComponent.preferredHeight - r.rect.height;
+                if (span <= 1f) return false;
+                float cur = Mathf.Clamp01(tr.anchoredPosition.y / span);
+                if ((wheel < 0f && cur <= 0.001f) || (wheel > 0f && cur >= 0.999f)) return false;
+                float v = Mathf.Clamp01(cur + wheel * 60f / span);
+                tr.anchoredPosition = new Vector2(tr.anchoredPosition.x, span * v);
+                sb.SetValueWithoutNotify(v);
                 return true;
             }
             return false;

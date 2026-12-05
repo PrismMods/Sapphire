@@ -59,7 +59,11 @@ Other QoL tools:
   ranges and more), a drag from empty space draws a selection rectangle, and a double-click on an
   event opens its settings on a page of their own. The path bar on top reads `#12 / Move Camera /
   2`: `←` / `→` step through the places visited and `↑` (or `Esc` on a page) goes up one level.
-  `↑` / `↓` step through the tile's events while no text field has the keyboard.
+  `↑` / `↓` step through the tile's events while no text field has the keyboard. A page starts
+  with `3 / 12`: type a number into it to go to that event, or step with `▲` / `▼` beside it.
+  The selection bar (`N selected · Edit · Copy · Delete`, Delete in red) always shows, its buttons
+  faded while nothing is selected. A long text field (an editor comment) scrolls with the wheel
+  while the pointer is on it, and past its top or bottom the wheel scrolls the panel again.
   `Alt+Backspace` deletes every event on the selected tile(s) and keeps the tiles. It is the
   **Event settings** tab on the right rail, grouped with the VFX window: one of the two shows at a
   time, and its tab reopens it after `×`.
