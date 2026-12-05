@@ -31,9 +31,12 @@ namespace Sapphire
             public Func<string, bool> Mixed;  // the setting differs across what's being edited together
             public Func<string, bool> Has;    // null or true: the row is shown
             public bool LabelBeside;          // label left, field right on one row, where the field still fits
-            // A number setting's Override / Add chip (null: none; true: Add), and its click.
-            public Func<string, bool?> AddMode;
-            public Action<string> ToggleAddMode;
+            // A number setting's Override / Operation chip (null: none; true: Operation) and its
+            // click; in Operation the field holds an operation ("*2") by formula key, not a value.
+            public Func<string, bool?> OpMode;
+            public Action<string> ToggleOpMode;
+            public Func<string, string> OpOf;
+            public Action<string, string> SetOp;
         }
 
         // render every visible property of `evt` (from its registry info), return ending y
@@ -74,6 +77,35 @@ namespace Sapphire
         }
 
         private const float ModeW = 64f;
+
+        // An operation field: kept by the context as typed, tinted red while it isn't one.
+        private static void OpField(Ctx c, RectTransform content, float x, float y, float w, string bind)
+        {
+            string text = c.OpOf != null ? c.OpOf(bind) : "";
+            var f = InputRow(content, x, y, w, text, sv => { c.SetOp?.Invoke(bind, sv); c.MarkDirty?.Invoke(); });
+            Placeholder(f, "+5  -5  *2  /2");
+            char op; double n;
+            if (text.Length > 0 && !MultiEdit.ParseOp(text, out op, out n))
+            {
+                var bg = f.GetComponent<RoundedRectGraphic>();
+                if (bg != null) bg.color = new Color(Theme.DangerText.r, Theme.DangerText.g, Theme.DangerText.b, 0.25f);
+            }
+        }
+
+        // Grey text in an empty field.
+        internal static void Placeholder(TMP_InputField f, string text)
+        {
+            var ph = UIBuilder.Tmp(new GameObject("PH", typeof(RectTransform)), text, 12f, TextAnchor.MiddleLeft, new Color(0.5f, 0.5f, 0.55f, 1f));
+            var pr = ph.rectTransform;
+            pr.SetParent(f.transform, false);
+            pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one;
+            pr.offsetMin = new Vector2(7f, 0f); pr.offsetMax = new Vector2(-7f, 0f);
+            ph.raycastTarget = false;
+            ph.enableWordWrapping = false;
+            ph.overflowMode = TextOverflowModes.Ellipsis;
+            ph.enabled = string.IsNullOrEmpty(f.text);
+            f.placeholder = ph;
+        }
         private const float ListenW = 28f;
 
         // ▶ beside a hitsound picker: one shot at the event's own volume, so a choice is heard
@@ -211,9 +243,9 @@ namespace Sapphire
                fields needs more) keep the label above. */
             // one label column for the page, a row's radio inside it, so every field starts at one x
             float lw = Mathf.Clamp((panelW - Pad * 2f) * 0.4f, 100f, 170f) - (x - Pad);
-            bool? addMode = c.AddMode != null && (val is int || val is long || val is float || val is double || val is Vector2)
-                ? c.AddMode(key) : null;
-            float chipW = addMode != null ? ModeW + Gap : 0f;
+            bool? opMode = c.OpMode != null && (val is int || val is long || val is float || val is double || val is Vector2)
+                ? c.OpMode(key) : null;
+            float chipW = opMode != null ? ModeW + Gap : 0f;
             bool beside = c.LabelBeside && !longText && !(val is bool)
                 && !(val is Tuple<float, float>) && !(val is Tuple<Vector2, Vector2>)
                 && !(val is ADOFAI.Editor.Models.SerializedMinMaxGradient)
@@ -233,19 +265,31 @@ namespace Sapphire
                 ModeChip();
                 return go;
             }
-            // Override / Add, at the end of the field's row
+            // Override / Operation, at the end of the field's row
             void ModeChip()
             {
-                if (addMode == null) return;
-                bool add = addMode.Value;
-                var chip = Cell(content, Loc.T(add ? "Add" : "Override"), x + w - ModeW, y, ModeW, RowH, () =>
+                if (opMode == null) return;
+                bool on = opMode.Value;
+                var chip = Cell(content, Loc.T(on ? "Operation" : "Override"), x + w - ModeW, y, ModeW, RowH, () =>
                 {
-                    c.ToggleAddMode?.Invoke(key);
+                    c.ToggleOpMode?.Invoke(key);
                     c.MarkDirty?.Invoke();
                 }, true);
-                chip.color = PanelKit.Tint(add);
-                UI.HoverTip.Attach(chip.gameObject, Loc.T("Override: every selected event gets this value. Add: the number is added to each one's own value. Click to switch."));
+                chip.color = PanelKit.Tint(on);
+                UI.HoverTip.Attach(chip.gameObject, Loc.T("Override: every selected event gets this value. Operation: +5, -5, *2 or /2 is worked on each one's own value. Click to switch."));
                 w -= ModeW + Gap;
+            }
+            if (opMode == true)
+            {
+                Head();
+                if (val is Vector2)
+                {
+                    float hw = (w - Gap) * 0.5f;
+                    OpField(c, content, x, y, hw, key + ".x");
+                    OpField(c, content, x + hw + Gap, y, hw, key + ".y");
+                }
+                else OpField(c, content, x, y, w, key);
+                return y - (RowH + Gap);
             }
             string k = key;
             var e2 = evt;

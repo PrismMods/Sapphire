@@ -756,13 +756,13 @@ right sidebar works the same way; it just starts with no tabs on it.
   For the events on one tile, select them in the event panel (Shift / Cmd-click, or drag a
   rectangle) and press `Edit` in its selection bar: one settings page edits them all. It shows
   the settings every selected event has, marked `· mixed` in yellow where their values differ.
-  Changes wait on the page until **Apply edits** (in the page's top row and at its bottom, with
+  Changes wait on the page until **Apply edits** (the blue button under the page's title, with
   the number of settings changed) writes them into every selected event as one undo step, shows
   a notice of what was edited and closes the page; leaving the page without it drops them. A
   change goes in only where it was made (a position's X leaves every Y). A number setting marked
-  `· mixed` has an **Override / Add** switch beside its field: Override gives every event the
-  value typed; Add starts the field at 0 and adds the number typed to each event's own value
-  (`10` moves each one 10 further, `-5` takes 5 off). The page's trash deletes the
+  `· mixed` has an **Override / Operation** switch beside its field: Override gives every event
+  the value typed; Operation works what is typed on each event's own value — `+10` or `10` adds
+  10, `-5` takes 5 off, `*2` doubles, `/2` halves (a position: per box). The page's trash deletes the
   whole selection. On every settings page here a field sits beside its label, not under it.
 - **Tag autocomplete** — tag fields (a decoration's tag, `eventTag`, the tags RepeatEvents and
   conditional events point at), the bulk-edit filter and the decoration search suggest matching

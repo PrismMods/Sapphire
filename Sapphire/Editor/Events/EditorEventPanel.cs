@@ -1164,28 +1164,29 @@ namespace Sapphire
                 title = (one ? EventTitle(evt) + " · " : "") + group.Count + " " + Loc.T("selected");
                 preview = null;
             }
-            float hw = bulk ? w - ApplyW - Gap : w;
-            var head = HeaderCell(title, preview, Pad, y, hw, false,
+            var head = HeaderCell(title, preview, Pad, y, w, false,
                 EditorEventSelector.TypeIcon((int)evt.eventType), () => { }, null);
             head.color = SelTint;
             head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(new List<ADOFAI.LevelEvent> { evt });
-            if (bulk) ApplyButton(ed, Pad + hw + Gap, y, ApplyW, changes);
             y -= RowH + Gap;
             if (!bulk) return InstanceBody(ed, evt, y, _ctx);
-            // the bulk page edits a draft; Apply edits (top or bottom) writes it to all of them
-            y = InstanceBody(ed, _multi.Draft, y, _bulkCtx);
-            ApplyButton(ed, Pad, y, w, changes);
-            return y - (RowH + Gap);
+            // the bulk page edits a draft; Apply edits, under the title, writes it to all of them
+            y = ApplyButton(ed, y, w, changes);
+            return InstanceBody(ed, _multi.Draft, y, _bulkCtx);
         }
 
-        private const float ApplyW = 104f;
+        private static readonly Color ApplyBlue = new Color(0.17f, 0.42f, 0.95f, 1f);
 
-        private static void ApplyButton(scnEditor ed, float x, float y, float w, int changes)
+        // Full width and blue (user call), faded until something changed.
+        private static float ApplyButton(scnEditor ed, float y, float w, int changes)
         {
-            var b = EventRows.Cell(_content, Loc.T("Apply edits") + (changes > 0 ? " (" + changes + ")" : ""), x, y, w, RowH,
+            var b = EventRows.Cell(_content, Loc.T("Apply edits") + (changes > 0 ? " (" + changes + ")" : ""), Pad, y, w, RowH + 4f,
                 () => ApplyBulk(ed), changes > 0);
-            b.color = PanelKit.Tint(changes > 0);
+            b.color = changes > 0 ? ApplyBlue : new Color(ApplyBlue.r, ApplyBlue.g, ApplyBlue.b, 0.3f);
+            var t = b.GetComponentInChildren<TextMeshProUGUI>();
+            if (t != null) { t.color = changes > 0 ? Color.white : new Color(1f, 1f, 1f, 0.5f); t.fontStyle = FontStyles.Bold; }
             UI.HoverTip.Attach(b.gameObject, Loc.T("Write these settings into every selected event (one undo step) and close this page"));
+            return y - (RowH + 4f + Gap);
         }
 
         // The bulk page's draft into every selected event, a notice of what changed, back up a level.
@@ -1282,15 +1283,7 @@ namespace Sapphire
             Action<string> commit = sv => { sv = (sv ?? "").Trim(); if (sv != _search) { _search = sv; _vtype = -1; _sig = 0; } };
             var sf = EventRows.InputRow(_content, Pad, y, _size.x - Pad * 2f, _search, commit);
             UI.TagComplete.Bind(sf, UI.TagComplete.LevelTags, commit, false);
-            var ph = UIBuilder.Tmp(new GameObject("PH", typeof(RectTransform)), Loc.T("Search events"),
-                12f, TextAnchor.MiddleLeft, new Color(0.5f, 0.5f, 0.55f, 1f));
-            var pr = ph.rectTransform;
-            pr.SetParent(sf.transform, false);
-            pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one;
-            pr.offsetMin = new Vector2(7f, 0f); pr.offsetMax = new Vector2(-7f, 0f);
-            ph.raycastTarget = false;
-            ph.enabled = string.IsNullOrEmpty(sf.text);
-            sf.placeholder = ph;
+            EventRows.Placeholder(sf, Loc.T("Search events"));
             return y - RowH - Gap;
         }
 
@@ -1558,8 +1551,10 @@ namespace Sapphire
             AfterCommit = (ed, evt, pi) => _sig = 0,   // the Apply button's count follows
             Mixed = key => _multi.Mixed(key),
             Has = key => _multi.Has(key),
-            AddMode = key => _multi.AddMode(key),
-            ToggleAddMode = key => _multi.ToggleAdd(key),
+            OpMode = key => _multi.OpMode(key),
+            ToggleOpMode = key => _multi.ToggleOp(key),
+            OpOf = bind => _multi.OpOf(bind),
+            SetOp = (bind, text) => _multi.SetOp(bind, text),
             LabelBeside = true,
         };
 

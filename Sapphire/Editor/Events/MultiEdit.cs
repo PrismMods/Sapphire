@@ -11,8 +11,8 @@ namespace Sapphire
        SaveStateScope, which snapshots the level before it, so one undo takes back every change.
        Used by the decoration inspector and the event panel's settings page.
        Staged (the event panel): edits go to a Draft, a copy of the lead, and nothing reaches the
-       level until ApplyDraft. A setting that differs across them can then add an amount to each
-       one's own value instead of overriding it. */
+       level until ApplyDraft. A number setting that differs across them can then take an
+       operation (+5, -5, *2, /2) worked on each one's own value instead of overriding it. */
     internal sealed class MultiEdit
     {
         internal ADOFAI.LevelEvent Lead;
@@ -36,7 +36,8 @@ namespace Sapphire
 
         internal ADOFAI.LevelEvent Draft;
         private readonly HashSet<ADOFAI.LevelEvent> _draftFor = new HashSet<ADOFAI.LevelEvent>();
-        private readonly HashSet<string> _add = new HashSet<string>();   // settings in Add mode
+        private readonly HashSet<string> _opMode = new HashSet<string>();   // settings in Operation mode
+        private readonly Dictionary<string, string> _ops = new Dictionary<string, string>();   // by formula key: "*2"
         private static readonly string[] Sfx = { "", ".x", ".y" };       // a setting's formula keys
 
         // After Set: a draft for Lead + Rest, kept while they stay the same events.
@@ -54,26 +55,59 @@ namespace Sapphire
             _draftFor.UnionWith(Rest);
         }
 
-        internal void Unstage() { Draft = null; _draftFor.Clear(); _add.Clear(); }
+        internal void Unstage() { Draft = null; _draftFor.Clear(); _opMode.Clear(); _ops.Clear(); }
 
-        // null: no choice (one value, or not a number); else whether it adds rather than overrides
-        internal bool? AddMode(string key)
+        // null: no choice (one value, or not a number); else whether it takes an operation
+        internal bool? OpMode(string key)
         {
             if (Draft == null || !_mixed.Contains(key)) return null;
             var d = EditorEvents.EventData(Lead);
             object v;
             if (d == null || !d.TryGetValue(key, out v) || !Numeric(v)) return null;
-            return _add.Contains(key);
+            return _opMode.Contains(key);
         }
 
-        // Add mode starts the field at 0, the amount; back to Override puts the lead's value back.
-        internal void ToggleAdd(string key)
+        // Either way the draft goes back to the lead's value; an operation starts empty.
+        internal void ToggleOp(string key)
         {
             var d = Lead != null ? EditorEvents.EventData(Lead) : null;
             object lv;
             if (Draft == null || d == null || !d.TryGetValue(key, out lv)) return;
-            if (_add.Add(key)) { Draft[key] = Zero(lv); foreach (var s in Sfx) LevelVars.SetFormula(Draft, key + s, null); }
-            else { _add.Remove(key); Draft[key] = lv; CopyFormulas(Lead, Draft, key); }
+            if (!_opMode.Add(key)) _opMode.Remove(key);
+            foreach (var s in Sfx) _ops.Remove(key + s);
+            Draft[key] = lv;
+            CopyFormulas(Lead, Draft, key);
+        }
+
+        // bind: key, or key.x / key.y for one axis of a Vector2
+        internal string OpOf(string bind) { string t; return _ops.TryGetValue(bind, out t) ? t : ""; }
+        internal void SetOp(string bind, string text) { _ops[bind] = (text ?? "").Trim(); }
+
+        /* "+5", "-5" (a bare number adds too), "*2" / "x2", "/2"; the number may be an expression.
+           False when it isn't one, or divides by 0. */
+        internal static bool ParseOp(string s, out char op, out double n)
+        {
+            op = '+'; n = 0;
+            s = (s ?? "").Trim().Replace('×', '*').Replace('÷', '/');
+            if (s.Length == 0) return false;
+            if (s[0] == '*' || s[0] == '/' || s[0] == '+') { op = s[0]; s = s.Substring(1); }
+            else if (s[0] == 'x' || s[0] == 'X') { op = '*'; s = s.Substring(1); }
+            if (!ExprEval.TryEval(s, out n) || double.IsNaN(n) || double.IsInfinity(n)) return false;
+            return op != '/' || n != 0;
+        }
+
+        // an operation that changes something: not +0, *1, /1
+        private static bool Live(string text)
+        {
+            char op; double n;
+            return ParseOp(text, out op, out n) && !(op == '+' ? n == 0 : n == 1);
+        }
+
+        private static double Work(double v, string text)
+        {
+            char op; double n;
+            if (!ParseOp(text, out op, out n)) return v;
+            return op == '*' ? v * n : op == '/' ? v / n : v + n;
         }
 
         // The settings the draft changes: a value, a formula, an amount to add, the on/off toggle.
@@ -87,15 +121,17 @@ namespace Sapphire
             {
                 object lv;
                 if (!ld.TryGetValue(kv.Key, out lv)) continue;
-                bool changed = _add.Contains(kv.Key) ? !Same(kv.Value, Zero(lv)) : !Same(kv.Value, lv) || FormulaChanged(kv.Key);
+                bool changed = _opMode.Contains(kv.Key)
+                    ? Live(OpOf(kv.Key)) || Live(OpOf(kv.Key + ".x")) || Live(OpOf(kv.Key + ".y"))
+                    : !Same(kv.Value, lv) || FormulaChanged(kv.Key);
                 if (changed || Off(Draft, kv.Key) != Off(Lead, kv.Key)) r.Add(kv.Key);
             }
             return r;
         }
 
         /* Writes the draft's changes into Lead and Rest as one undo step and drops the draft.
-           Override sets the changed part (one axis, one half of a pair) and its formula; Add adds
-           the amount to each one's own value, which then stands as a plain number. Returns the
+           Override sets the changed part (one axis, one half of a pair) and its formula; an
+           operation works on each one's own value, which then stands as a plain number. Returns the
            settings written; count: the events. */
         internal List<string> ApplyDraft(scnEditor ed, out int count)
         {
@@ -112,7 +148,7 @@ namespace Sapphire
                     // the lead is a member too: read what it held before this setting is written
                     object old, nv;
                     if (!ld.TryGetValue(k, out old) || !dd.TryGetValue(k, out nv)) continue;
-                    bool add = _add.Contains(k), off = Off(Draft, k), offChanged = off != Off(Lead, k);
+                    bool opMode = _opMode.Contains(k), off = Off(Draft, k), offChanged = off != Off(Lead, k);
                     var fx = new string[Sfx.Length];
                     var fc = new bool[Sfx.Length];
                     for (int i = 0; i < Sfx.Length; i++)
@@ -127,12 +163,20 @@ namespace Sapphire
                         if (gd == null || !gd.TryGetValue(k, out theirs)) continue;
                         try
                         {
-                            if (add)
+                            if (opMode)
                             {
-                                if (!Same(nv, Zero(old)))
+                                if (theirs is Vector2 tv)
                                 {
-                                    g[k] = Plus(theirs, nv);
-                                    foreach (var s in Sfx) LevelVars.SetFormula(g, k + s, null);
+                                    string ox = OpOf(k + ".x"), oy = OpOf(k + ".y");
+                                    bool lx = Live(ox), ly = Live(oy);
+                                    if (lx || ly) g[k] = new Vector2(lx ? (float)Work(tv.x, ox) : tv.x, ly ? (float)Work(tv.y, oy) : tv.y);
+                                    if (lx) LevelVars.SetFormula(g, k + ".x", null);
+                                    if (ly) LevelVars.SetFormula(g, k + ".y", null);
+                                }
+                                else if (Live(OpOf(k)))
+                                {
+                                    g[k] = AsLike(Work(Convert.ToDouble(theirs), OpOf(k)), theirs);
+                                    LevelVars.SetFormula(g, k, null);
                                 }
                             }
                             else if (nv is Vector2 n && old is Vector2 o && theirs is Vector2 t)
@@ -170,17 +214,12 @@ namespace Sapphire
 
         private static bool Numeric(object v) => v is int || v is long || v is float || v is double || v is Vector2;
 
-        private static object Zero(object v) =>
-            v is Vector2 ? (object)Vector2.zero : v is int ? (object)0 : v is long ? (object)0L : v is double ? (object)0d : 0f;
-
-        private static object Plus(object v, object amt)
+        private static object AsLike(double d, object like)
         {
-            if (v is Vector2 a && amt is Vector2 b) return a + b;
-            double s = Convert.ToDouble(v) + Convert.ToDouble(amt);
-            if (v is int) return (int)Math.Round(s);
-            if (v is long) return (long)Math.Round(s);
-            if (v is double) return s;
-            return (float)s;
+            if (like is int) return (int)Math.Round(d);
+            if (like is long) return (long)Math.Round(d);
+            if (like is double) return d;
+            return (float)d;
         }
 
         // boxed values: Equals for numbers/strings/enums/Vector2, ToString for the reference pairs
