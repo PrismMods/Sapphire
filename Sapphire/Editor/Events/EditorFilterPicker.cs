@@ -343,6 +343,7 @@ namespace Sapphire
 
         private static float LayGrid()
         {
+            FilterPreview.Unhover();   // the hovered cell is about to go without a pointer-exit
             foreach (var go in _gridCells) if (go != null) UnityEngine.Object.Destroy(go);
             _gridCells.Clear();
             if (K.PanelGo == null) return _gridTop;
@@ -374,6 +375,9 @@ namespace Sapphire
                     string p = _legacyMode ? "intensity" : ParamsOf(full);
                     return tipName + (_legacyMode ? "" : "  ·  " + cat) + (p.Length > 0 ? "\n" + p : "");
                 });
+                var hover = cell.gameObject.AddComponent<HoverHandler>();
+                hover.OnEnter = () => { if (FilterPreview.On) FilterPreview.Hover(full, HoverEvent(full)); };
+                hover.OnExit = () => FilterPreview.Unhover(full);
                 _gridCells.Add(cell.gameObject);
                 if (i % cols == cols - 1 || i == shown.Count - 1) y -= RowH + Gap;
             }
@@ -609,15 +613,7 @@ namespace Sapphire
                         evt = new ADOFAI.LevelEvent(_floor, ADOFAI.LevelEventType.SetFilterAdvanced);
                         ed.events.Add(evt);
                     }
-                    object cur = null;
-                    var d = EditorEvents.EventData(evt);
-                    if (d != null) d.TryGetValue("filter", out cur);
-                    // SetFilterAdvanced stores the filter as a string; stay type-faithful
-                    // if a future version switches to an enum.
-                    if (cur != null && cur.GetType().IsEnum)
-                        evt["filter"] = Enum.Parse(cur.GetType(), fullName);
-                    else
-                        evt["filter"] = fullName;
+                    SetFilterValue(evt, fullName);
                     if (made) ed.ApplyEventsToFloors();
                 }
                 if (!ReferenceEquals(evt, _target)) SetTarget(evt);
@@ -625,6 +621,31 @@ namespace Sapphire
             }
             catch (Exception ex) { SapphireLog.Log("FilterPicker: apply failed: " + ex.Message); }
             _sig = long.MinValue;
+        }
+
+        // SetFilterAdvanced stores the filter as a string, SetFilter as an enum: stay type-faithful.
+        private static void SetFilterValue(ADOFAI.LevelEvent evt, string fullName)
+        {
+            object cur = null;
+            var d = EditorEvents.EventData(evt);
+            if (d != null) d.TryGetValue("filter", out cur);
+            evt["filter"] = cur != null && cur.GetType().IsEnum ? Enum.Parse(cur.GetType(), fullName) : (object)fullName;
+        }
+
+        // What hovering `fullName` previews: the highlighted event's settings (not its filter's
+        // parameters, which belong to another filter) with the hovered filter switched on.
+        private static ADOFAI.LevelEvent HoverEvent(string fullName)
+        {
+            var type = _legacyMode ? ADOFAI.LevelEventType.SetFilter : ADOFAI.LevelEventType.SetFilterAdvanced;
+            var evt = new ADOFAI.LevelEvent(Math.Max(0, _floor), type);
+            var src = _target != null && _target.eventType == type ? EditorEvents.EventData(_target) : null;
+            if (src != null)
+                foreach (var kv in src)
+                    if (!kv.Key.StartsWith("filter", StringComparison.Ordinal)) evt[kv.Key] = kv.Value;
+            SetFilterValue(evt, fullName);
+            var d = EditorEvents.EventData(evt);
+            if (d != null && d.ContainsKey("enabled")) evt["enabled"] = true;
+            return evt;
         }
 
         private static void AddEvent(scnEditor ed)

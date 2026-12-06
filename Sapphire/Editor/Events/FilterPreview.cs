@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using DG.Tweening;
+using UnityEngine;
 
 namespace Sapphire
 {
@@ -16,19 +17,29 @@ namespace Sapphire
        The floors' effects are decoded only when something calls ApplyEventsToFloors, and the
        game's inspector skips it for filter settings (they don't affect floors): an edit left the
        decoded effect on its old filter, so the preview kept showing the old look. A change in any
-       filter event's data therefore re-decodes first. */
+       filter event's data therefore re-decodes first.
+
+       Hovering a filter in the manager shows that filter alone, built the game's way (Decode,
+       StartEffect) from a scratch event on a host object of Sapphire's own, never a floor, so
+       nothing level-side ever sees it. Scratch effects are kept, one per filter, and die with the
+       scene: destroying one runs the game's OnDestroy, which strips static state that real
+       effects of the same filter share. */
     internal static class FilterPreview
     {
         internal static bool On { get; private set; }
         private static int _sig = int.MinValue, _cd;
         private static long _dataSig = long.MinValue;
         private static MethodInfo _tweens;   // ffxPlusBase.eventTweens is protected
+        private static GameObject _hoverHost;
+        // ponytail: one component per filter hovered this scene, bounded by the ~300 filters.
+        private static readonly Dictionary<string, ffxPlusBase> _hoverFx = new Dictionary<string, ffxPlusBase>();
+        private static string _hover;
 
         internal static void Set(bool on)
         {
             if (on == On) return;
             On = on;
-            _sig = int.MinValue; _dataSig = long.MinValue; _cd = 0;
+            _sig = int.MinValue; _dataSig = long.MinValue; _cd = 0; _hover = null;
             SapphireLog.Log("FilterPreview: " + (on ? "on" : "off"));
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
@@ -39,8 +50,8 @@ namespace Sapphire
         internal static void Tick(scnEditor ed)
         {
             if (!On) return;
-            if (ed == null || ed.playMode) { On = false; return; }
-            if (--_cd > 0) return;
+            if (ed == null || ed.playMode) { On = false; _hover = null; return; }
+            if (_hover != null || --_cd > 0) return;
             _cd = 10;
             long data = DataSig(ed);
             if (data != _dataSig)
@@ -79,6 +90,44 @@ namespace Sapphire
                 catch (Exception ex) { SapphireLog.Log("FilterPreview: " + e.GetType().Name + " on #" + e.floorID + ": " + ex.Message); }
             }
             SapphireLog.Debug("FilterPreview: #" + sel + ", " + ok + "/" + fx.Count + " filter effects applied");
+        }
+
+        // `evt` is a scratch event (never in the level) carrying the filter to show; `key` names it for Unhover.
+        internal static void Hover(string key, ADOFAI.LevelEvent evt)
+        {
+            if (!On || evt == null || scnEditor.instance == null || scnEditor.instance.playMode) return;
+            var floors = ADOBase.lm != null ? ADOBase.lm.listFloors : null;
+            if (floors == null || floors.Count == 0) return;
+            try
+            {
+                if (_hoverHost == null) { _hoverHost = new GameObject("SapphireFilterHover"); _hoverFx.Clear(); }
+                bool legacy = evt.eventType == ADOFAI.LevelEventType.SetFilter;
+                string k = (legacy ? "L:" : "A:") + key;
+                ffxPlusBase fx;
+                if (!_hoverFx.TryGetValue(k, out fx) || fx == null)
+                {
+                    fx = legacy ? (ffxPlusBase)_hoverHost.AddComponent<ffxSetFilterPlus>()
+                                : _hoverHost.AddComponent<ffxSetFilterAdvancedPlus>();
+                    _hoverFx[k] = fx;
+                }
+                fx.floorID = Math.Max(0, Math.Min(evt.floor, floors.Count - 1));
+                fx.floors = floors;
+                fx.crotchet = 1f;   // any length: the tween is snapped to its end
+                fx.Decode(evt);
+                Clear();
+                fx.StartEffect(null);
+                Finish(fx);
+                _hover = key;
+            }
+            catch (Exception ex) { SapphireLog.Log("FilterPreview: hover " + key + ": " + ex.Message); }
+        }
+
+        // Back to the selected tile's filters (the next Tick reapplies them); null = whatever is hovered.
+        internal static void Unhover(string key = null)
+        {
+            if (_hover == null || (key != null && key != _hover)) return;
+            _hover = null;
+            _sig = int.MinValue; _cd = 0;
         }
 
         // Every filter event's settings, by value (reference-typed values by their text).

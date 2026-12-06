@@ -104,7 +104,8 @@ Other QoL tools:
   on the right edits the highlighted event's fields and the filter's parameters (empty = not overridden). **◉ Preview** shows,
   in the editor, the filters play mode would have on at the selected tile (every filter event up
   to that hit, at its end value); it follows the selection and edits, and turns off when the
-  manager closes.
+  manager closes. While it is on, hovering a filter in the list shows that filter alone, with the
+  highlighted event's settings, like the VFX window's hover previews; moving off the list goes back.
 - **Event presets** — save named bundles of events and stamp them back: the **Saved presets** half
   of the Inspector window (see *Inspector window* below).
 - **Track tools · Deco tools · Magic Shape** (ports of MappingHelper and MagicShapeMultiply) — a line
