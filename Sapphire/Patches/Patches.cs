@@ -303,10 +303,15 @@ namespace Sapphire
            for the Sapphire tile menu. The predicate falls back to the real right button
            when the feature is off, so toggling it restores vanilla behavior. Fails safe:
            if the `ldc.i4.1 → GetMouseButton` feeding `freeAngleMode` isn't found, nothing
-           changes and right-drag free-angle stays vanilla. */
+           changes and right-drag free-angle stays vanilla.
+           Runs FIRST: PrismGate's transpiler (installed by whichever Prism mod claims the input gate)
+           turns every Input.GetMouseButton into InputGate.MouseButton, and once it ran ahead of this
+           one (any time Sapphire patched after it, e.g. after a Ctrl+F10 reload) the match failed and
+           free angle silently died. */
         [HarmonyPatch(typeof(scnEditor), "HandleMouseActions")]
         private static class FreeAngleRebindPatch
         {
+            [HarmonyPriority(Priority.First)]
             private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
             {
                 var codes = new List<CodeInstruction>(instructions);
@@ -325,10 +330,11 @@ namespace Sapphire
                         if (!feedsFreeAngle) continue;
                         codes[i].opcode = OpCodes.Nop; codes[i].operand = null; // drop the button-index arg
                         codes[i + 1].opcode = OpCodes.Call; codes[i + 1].operand = repl;
-                        break;
+                        return codes;
                     }
+                    SapphireLog.Log("[patch] FreeAngleRebind: GetMouseButton(1) feeding freeAngleMode not found; free angle stays on right-drag");
                 }
-                catch { }
+                catch (Exception e) { SapphireLog.Log("[patch] FreeAngleRebind failed: " + e.Message); }
                 return codes;
             }
         }
