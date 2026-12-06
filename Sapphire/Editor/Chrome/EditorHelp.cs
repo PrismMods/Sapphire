@@ -816,10 +816,10 @@ While an event or Inspector tool is active, right-click belongs to that tool ins
 Manages the selected tile's filter events in the left sidebar column: the tile's filter events, a searchable list of the ~300 advanced filters by category (legacy SetFilter events get the game's localized filter list instead), the event's settings and the filter's parameters. Nothing else needs to be open.
 
 <b>How to use</b>
-It belongs to the timeline's FILTER mode: entering FILTER opens it in the left column's place, and leaving FILTER (or ×) gives the column back; other modes never touch it. The Filter manager chip beside the mode chip reopens it after ×; the Events palette's Filter manager row, a filter event's page in the event panel and the Filters… chip by the game's panel open it too, switching the timeline to FILTER. It follows the tile selection. Opening adds nothing: clicking a filter applies it to the highlighted event (undo works), and on a tile with no filter event it adds one first. + New filter event adds another; × on a row deletes it. Settings edits the event's fields and the filter's parameters (empty field = not overridden). ◉ Preview shows the filters play mode would have on at the selected tile.
+It belongs to the timeline's FILTER mode: entering FILTER pins it to the left sidebar as its only tab and hides the event palette, the decoration panel and the event settings panel; leaving FILTER closes it and brings them all back as they were. Other modes never touch the layout. The Events palette's Filter manager row, a filter event's page in the event panel and the Filters… chip by the game's panel open it too, switching the timeline to FILTER. It follows the tile selection. Opening adds nothing: clicking a filter applies it to the highlighted event (undo works), and on a tile with no filter event it adds one first. + New filter event adds another; × on a row deletes it. Settings edits the event's fields and the filter's parameters (empty field = not overridden). ◉ Preview shows the filters play mode would have on at the selected tile.
 
 <b>Keys</b>
-× closes; ESC also closes it while it floats as a window.");
+None: switch the timeline out of FILTER mode to close it.");
 
             Add(d, "SapphirePopup", "Message box",
 @"<b>What it does</b>

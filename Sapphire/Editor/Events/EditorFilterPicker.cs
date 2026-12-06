@@ -9,22 +9,23 @@ using Sapphire.UI;
 namespace Sapphire
 {
     /* The filter manager: SetFilterAdvanced's ~300-entry dropdown as a searchable, category-split
-       list, plus the tile's filter events and their settings, in ONE panel that borrows the left
-       sidebar column while the timeline is in FILTER mode (whatever left tab was showing comes back
-       when it closes or the mode changes; other modes never touch the column). It follows the
-       selected tile and needs no other panel: events are added, picked, edited and deleted here.
-       Opening it adds nothing; the first filter picked on a tile without a filter event adds one.
+       list, plus the tile's filter events and their settings, in ONE panel pinned to the left
+       sidebar for as long as the timeline is in FILTER mode. That mode is its layout: the left
+       column's other tabs, the event palette, the decoration panel and the event settings panel
+       are hidden (PanelKit.Hide), not closed, so leaving FILTER shows them exactly as they were.
+       It follows the selected tile and needs no other panel: events are added, picked, edited and
+       deleted here. Opening it adds nothing; the first filter picked on a tile without a filter
+       event adds one.
 
        A "Filters…" chip still rides the game's inspector when the vanilla panel shows a filter
        event. The filter list is enumerated from the game assembly at runtime (every
        CameraFilterPack_* MonoBehaviour), so game updates that add filters need nothing. */
     internal static class EditorFilterPicker
     {
-        private static readonly PanelKit K = new PanelKit("SapphireFilterManager", 906, PanelKit.PaletteW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireFilterManager", 906, PanelKit.PaletteW, focusable: true) { Pinned = true };
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
-        private static bool _open, _tabReg, _dockInited, _filterMode;
-        private static PanelKit.DockTab _handBack;  // the left tab the manager took the column from
+        private static bool _open, _tabReg, _filterMode;
         private static ADOFAI.LevelEvent _target;   // event the list applies to; null until one exists
         private static int _targetCheckCd;          // frames until the next _target liveness check
         private static int _floor = -1;             // tile whose filter events are listed
@@ -60,22 +61,23 @@ namespace Sapphire
         internal static bool IsOpen => _open;
         internal static PanelKit Kit => K;
 
-        // The rail's own close (another left tab clicked, or this tab folded) keeps that choice.
+        // Pinned: the rail can't close it; only leaving FILTER mode does (Close).
         internal static void SetOpen(bool v)
         {
-            if (v == _open) return;
-            _open = v;
-            _sig = long.MinValue;
-            if (!v) { _handBack = null; FilterPreview.Set(false); }
+            if (v && !_open) { _open = true; _sig = long.MinValue; }
         }
 
-        // × and Esc give the column back to the tab the manager replaced.
         private static void Close()
         {
-            var back = _handBack;
-            SetOpen(false);
-            PanelKit.HandBack(back);
+            _open = false;
+            _sig = long.MinValue;
+            FilterPreview.Set(false);
         }
+
+        // FILTER mode's layout: the manager alone on the left, no palette, decorations or event settings.
+        private static bool HideInFilterMode(PanelKit k, int side) =>
+            _open && _filterMode && k != K
+            && (side == 1 || k == EditorEventSelector.Kit || k == EditorDecoMenu.Kit || k == EditorEventPanel.Kit);
 
         private static bool Available()
         {
@@ -83,14 +85,13 @@ namespace Sapphire
             try { var ed = scnEditor.instance; return ed != null && !ed.playMode; } catch { return false; }
         }
 
-        /* A left-rail tab only while open: it stands in for the tab it replaced. Registered on the
-           first Open, after MainClass's tabs, so when a module opens its own left tab the rail's
-           tie-break (earlier tab wins) lets that one take the column. */
+        // A left-rail tab only while open, the one tab left there in FILTER mode.
         private static void EnsureTab()
         {
             if (_tabReg) return;
             _tabReg = true;
             PanelKit.RegisterTabbable(K, "Filter manager", () => _open && Available(), () => _open, SetOpen, true, 1);
+            PanelKit.Hide = HideInFilterMode;
         }
 
         internal static void Tick()
@@ -145,7 +146,6 @@ namespace Sapphire
                 if (!K.Built || s != _sig) { _sig = s; Build(ed); }
             }
             K.Show(true);
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
             K.TickScroll();
             FilterPreview.Tick(ed);
         }
@@ -155,10 +155,8 @@ namespace Sapphire
             if (FilterPreview.On) FilterPreview.Set(false);
             K.Dispose();
             _gridCells.Clear();
-            var back = _handBack;
-            _open = false; _handBack = null; _target = null; _sig = long.MinValue;
+            _open = false; _target = null; _sig = long.MinValue;
             _filterMode = false;   // still in FILTER mode after a rebuild: reopens on the next tick
-            PanelKit.HandBack(back);
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
             _canvasGo = null; _canvasRect = null; _browseBtnGo = null;
         }
@@ -178,8 +176,7 @@ namespace Sapphire
             _selSeen = SelectedSeq(scnEditor.instance);
             _search = ""; _category = null; _page = 0;
             SetTarget(evt);
-            if (!_open) _handBack = PanelKit.ShowOnRail(K);
-            if (!_open) _open = true;   // off the rails (torn into a window): no tab to click
+            _open = true;
             _sig = long.MinValue;
             K.BringToFront();
         }
@@ -232,10 +229,9 @@ namespace Sapphire
             K.DefaultH = 560f;
             string title = Loc.T(_legacyMode ? "Filter manager (legacy)" : "Filter manager")
                          + (_floor >= 0 ? " · #" + _floor : "");
-            K.Rebuild(title, Close, new Vector2(80f, -120f));
+            K.Rebuild(title, null, new Vector2(80f, -120f));
             ResizeHandle.AttachAll((RectTransform)K.PanelGo.transform, true, PanelKit.PaletteMinW, PanelKit.PaletteMinH);
-            K.OnDragEnd = () => K.SnapDockOnDragEnd();
-            if (!_dockInited) { _dockInited = true; K.SetDock(1); }
+            if (K.DockSide != 1) K.SetDock(1);
             _gridCells.Clear();
 
             float y = -34f, w = K.W - Pad * 2f;

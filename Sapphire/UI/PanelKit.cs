@@ -104,6 +104,9 @@ namespace Sapphire.UI
 
         internal bool HeaderDragging => _drag != null && _drag.Dragging;
 
+        // Holds its sidebar outright: no title-bar drag, no ×, no tear-off, its tab won't fold.
+        internal bool Pinned;
+
         internal void SnapDockOnDragEnd(float threshold = 28f)
         {
             if (PanelGo == null || CanvasGo == null) return;
@@ -347,39 +350,16 @@ namespace Sapphire.UI
             return true;
         }
 
-        /* Open a rail panel the way its tab click would (the side's other tabs close) and return
-           the tab that was showing there, so a panel that only borrows the column can give it back
-           with HandBack. Null when the panel is off the rails or the side was folded. */
-        internal static DockTab ShowOnRail(PanelKit kit)
-        {
-            var t = TabFor(kit);
-            if (t == null || t.Side == 0) return null;
-            DockTab was = null;
-            for (int i = 0; i < _tabbable.Count && was == null; i++)
-            {
-                var o = _tabbable[i];
-                if (o == t || o.Side != t.Side) continue;
-                bool on = false;
-                try { on = o.IsOpen(); } catch { }
-                if (on) was = o;
-            }
-            SelectTab(t, t.Side);
-            return was;
-        }
+        /* A layout that takes panels off screen for a while (the filter manager's FILTER mode).
+           Asked with the side a panel is docked or listed on: a hidden panel draws nothing and
+           its tab leaves the rail, but its module's open flag is untouched, so clearing the
+           predicate puts everything back exactly as it was. */
+        internal static System.Func<PanelKit, int, bool> Hide;
 
-        // Reopens `tab` unless something else already took its side meanwhile.
-        internal static void HandBack(DockTab tab)
+        private static bool Hidden(PanelKit kit, int side)
         {
-            if (tab == null || tab.Side == 0) return;
-            for (int i = 0; i < _tabbable.Count; i++)
-            {
-                var o = _tabbable[i];
-                if (o.Side != tab.Side) continue;
-                bool on = false;
-                try { on = o.IsOpen(); } catch { }
-                if (on) return;
-            }
-            try { tab.SetOpen(true); } catch { }
+            if (Hide == null || kit == null) return false;
+            try { return Hide(kit, side); } catch { return false; }
         }
 
         /* Tear-off. The panel may not be built yet (a closed tab is just a roster entry), so this
@@ -412,7 +392,7 @@ namespace Sapphire.UI
             var list = _tabs[Ix(side)];
             if (slot < 0 || slot >= list.Count) return;
             var t = list[slot];
-            if (t.Kit == null) return;
+            if (t.Kit == null || t.Kit.Pinned) return;
             try { t.SetOpen(true); } catch { }
             t.Side = 0;
             t.Kit.SetDock(0);
@@ -490,6 +470,7 @@ namespace Sapphire.UI
             if (Time.frameCount - TabDragFrame <= 1) return;
             var list = _tabs[Ix(side)];
             if (slot < 0 || slot >= list.Count) return;
+            if (list[slot].Kit != null && list[slot].Kit.Pinned) return;   // can't fold away
             _selecting = true;
             SelectTab(list[slot], side);
             _selecting = false;
@@ -510,7 +491,7 @@ namespace Sapphire.UI
             for (int i = 0; i < _tabbable.Count; i++)
             {
                 var t = _tabbable[i];
-                if (t.Side != side) continue;
+                if (t.Side != side || Hidden(t.Kit, side)) continue;
                 bool ok = false;
                 try { ok = t.Available == null || t.Available(); } catch { }
                 if (!ok) continue;
@@ -1151,6 +1132,7 @@ namespace Sapphire.UI
         internal void Show(bool on)
         {
             if (PanelGo == null) return;
+            if (on && Hidden(this, DockSide)) on = false;
             bool was = PanelGo.activeSelf;
             if (!on || HeaderDragging || DockSide != 0 || CanvasGo == null) _clearFrames = 0;
             else if (_clearFrames > 0) { _clearFrames--; ClearFrom(); }
@@ -1286,10 +1268,10 @@ namespace Sapphire.UI
             headBg.color = new Color(1f, 1f, 1f, 0.04f);
             headBg.raycastTarget = true;
             _headBg = headBg;
-            _drag = headGo.AddComponent<DragHandle>();
+            _drag = Pinned ? null : headGo.AddComponent<DragHandle>();
             // focusable windows are dockable by default: releasing a header drag near an edge docks
             if (Focusable && OnDragEnd == null) OnDragEnd = () => SnapDockOnDragEnd();
-            _drag.DragEnd = () => OnDragEnd?.Invoke();
+            if (_drag != null) _drag.DragEnd = () => OnDragEnd?.Invoke();
             var titleGo = new GameObject("T", typeof(RectTransform));
             titleGo.transform.SetParent(headGo.transform, false);
             var tr = (RectTransform)titleGo.transform;
@@ -1298,7 +1280,7 @@ namespace Sapphire.UI
             var titleTmp = UIBuilder.Tmp(titleGo, title, 13.5f, TextAnchor.MiddleLeft, Theme.Text);
             titleTmp.raycastTarget = false;
 
-            HeadBtn(headGo, 2f, "×", null, Loc.T("Close"), onClose, close: true);
+            if (!Pinned) HeadBtn(headGo, 2f, "×", null, Loc.T("Close"), onClose, close: true);
 
             if (Scrollable) BuildViewport();
         }

@@ -93,11 +93,11 @@ Other QoL tools:
   the pasted one, and Sapphire's tools fold their speed change into the tile's own.
 - **Filter manager** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable list
   with a category menu, plus the tile's filter events and their settings, in one panel. It belongs to
-  the timeline's FILTER mode: entering FILTER opens it in the left sidebar column's place, and
-  leaving FILTER (or `×`) brings back the tab it replaced; other modes never touch the column. The
-  **Filter manager** chip beside the mode chip reopens it after `×`; the Events palette and a filter
-  event's page in the event panel open it too, switching the timeline to FILTER. No other panel needs
-  to be open. It follows the tile selection. Opening it adds
+  the timeline's FILTER mode: entering FILTER pins it to the left sidebar as the only tab there (no
+  `×`, no dragging it out), and hides the event palette, the decoration panel and the event settings
+  panel. Leaving FILTER closes it and brings every one of them back as it was; other modes never
+  touch the layout. The Events palette and a filter event's page in the event panel open it too,
+  switching the timeline to FILTER. It follows the tile selection. Opening it adds
   nothing: a click on a filter applies it to the highlighted event, and on a tile with no filter event
   adds one first. **+ New filter event** adds another, **×** on a row deletes it, and **Settings**
   edits the event's fields and the filter's parameters (empty = not overridden). **◉ Preview** shows,
@@ -174,8 +174,8 @@ mode cluster.
 
 - **Transport / mode cluster** — play/scrub; the timeline's mode dropdown (**EVENTS / CAM / DECO /
   FILTER**) is the first chip of the mode cluster, so it stays reachable with the strip folded away
-  or in quick chart. Entering FILTER mode opens the filter manager in the left sidebar column on the
-  selected tile, and a **Filter manager** chip beside the mode chip reopens it after `×`.
+  or in quick chart. Entering FILTER mode pins the filter manager to the left sidebar on the
+  selected tile and hides the event palette, decorations and event settings until you leave it.
   While Sapphire is on, the game's own round play and rewind buttons are hidden (Space still plays).
 - **Camera keyframe timeline (CAM)** — a proper workspace for `MoveCamera`:
   - Property lanes: **Position / Rotation / Zoom**; tween bars from start+duration beats.

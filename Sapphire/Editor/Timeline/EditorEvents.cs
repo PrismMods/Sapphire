@@ -265,7 +265,6 @@ namespace Sapphire
         internal static bool KeyframeMode => TlMode >= 1; // bar rendering + span hit + tall lanes
         // EVENTS, not NORMAL: the chip now sits beside the difficulty chip, which reads NORMAL too
         private static readonly string[] TlModeNames = { "EVENTS", "CAM", "DECO", "FILTER" };
-        private static GameObject _filterMgrChip;   // beside the mode chip in FILTER mode
         private static GameObject _modeMenuGo;
         private static TextMeshProUGUI _modeBtnLabel;
         // string-keyed lanes for deco (tags) / filter (filter names)
@@ -633,7 +632,7 @@ namespace Sapphire
             _transportGo = null; _playGlyph = null; _pauseBars = null; _clockText = null; _bpmText = null;
             _autoBg = null; _autoLabel = null; _autoShown = false; _diffMenuGo = null;
             _transportOn = false;
-            _modeCluster = null; _filterMgrChip = null; _emBg = null; _emIcon = null; _diffLabel = null; _diffRect = null;
+            _modeCluster = null; _emBg = null; _emIcon = null; _diffLabel = null; _diffRect = null;
             _pmShown = null;
             _nfBg = null; _nfLabel = null; _nfShown = false; _diffShown = -1;
             _hitBg = null; _hitIcon = null; _hitShown = null;
@@ -3086,10 +3085,9 @@ namespace Sapphire
 
             /* The timeline's mode (EVENTS / CAM / DECO / FILTER) rides here, not on the strip, so
                it can be switched with the strip folded away (user call). The object keeps the
-               name the help overlay maps. FILTER adds the filter manager beside it. */
+               name the help overlay maps. FILTER pins the filter manager to the left sidebar. */
             _camBtnBg = MakeModeChip(0f, 76f, "EVENTS", out _modeBtnLabel, ToggleModeMenu);
             _camBtnBg.gameObject.name = "CamMode";
-            _filterMgrChip = MakeModeChip(-104f, 98f, Loc.T("Filter manager"), out _, OpenFilterManager).gameObject;
 
             /* One chip, not two. EDIT and PLAY are the only modes and they are mutually
                exclusive, so a pair of switches could express a third state — neither — that
@@ -3123,26 +3121,6 @@ namespace Sapphire
             _autoShown = false;
             SyncCamButton();
             _modeCluster.gameObject.SetActive(false);
-        }
-
-        // On the selected tile's filter event if it has one; the first pick adds one there.
-        private static void OpenFilterManager()
-        {
-            scnEditor ed = null;
-            try { ed = scnEditor.instance; } catch { }
-            if (ed == null) return;
-            int floor = -1;
-            try { if (ed.selectedFloors.Count > 0) floor = ed.selectedFloors[0].seqID; } catch { }
-            if (floor < 0)
-            {
-                try { ed.ShowNotification(Loc.T("Select a tile first"), null, 1.5f); } catch { }
-                return;
-            }
-            LevelEvent filt = null;
-            foreach (var e in ed.events)
-                if (e != null && e.floor == floor && (e.eventType == LevelEventType.SetFilterAdvanced
-                    || e.eventType == LevelEventType.SetFilter)) { filt = e; break; }
-            EditorFilterPicker.Open(filt, floor);
         }
 
         // Small dropdown above the difficulty chip; picking a row sets GCS.difficulty.
@@ -3623,7 +3601,6 @@ namespace Sapphire
             var a = UI.Theme.Accent;
             _camBtnBg.color = TlMode > 0 ? new Color(a.r, a.g, a.b, 0.5f) : new Color(0.08f, 0.08f, 0.1f, 0.85f);
             if (_modeBtnLabel != null) _modeBtnLabel.text = TlModeNames[Mathf.Clamp(TlMode, 0, 3)] + " ▾";
-            if (_filterMgrChip != null && _filterMgrChip.activeSelf != (TlMode == 3)) _filterMgrChip.SetActive(TlMode == 3);
             if (_graphBtnGo != null && _graphBtnGo.activeSelf != CamMode) _graphBtnGo.SetActive(CamMode);
             // (the GRAPH chip's open-state accent is synced per frame in Tick)
         }
