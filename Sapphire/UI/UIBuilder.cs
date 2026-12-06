@@ -9,7 +9,7 @@ namespace Sapphire.UI
 {
     internal static class UIBuilder
     {
-        /* Keeps a row's (i) just past the title's RENDERED end. The build-time measure undercounts
+        /* Keeps a row's '?' just past the title's RENDERED end. The build-time measure undercounts
            glyphs that come from a fallback font (Korean), which put the icon on top of the words. */
         private sealed class FollowTextEnd : MonoBehaviour
         {
@@ -233,12 +233,20 @@ namespace Sapphire.UI
             var labelT = Tmp(labelGo, text.ToUpperInvariant(), (int)SmallCapsFontSize, TextAnchor.MiddleLeft, Theme.TextMuted);
             labelT.fontStyle = FontStyles.Bold;
 
-            var qGo = Rect("Q", go.transform);
-            var qLe = qGo.AddComponent<LayoutElement>();
+            var qLe = HelpIcon(go.transform, helpText).AddComponent<LayoutElement>();
             qLe.preferredWidth = 14f;
             qLe.preferredHeight = 14f;
             qLe.minWidth = 14f;
             qLe.minHeight = 14f;
+
+            return go;
+        }
+
+        /* The '?' badge: hovering shows helpText in a card just under it. The card lives on the
+           settings canvas itself; HoverTip's own canvas (970) draws under this one (32000). */
+        private static GameObject HelpIcon(Transform parent, string helpText)
+        {
+            var qGo = Rect("Q", parent);
             var qBg = qGo.AddComponent<RoundedRectGraphic>();
             qBg.Radius = 7f;
             qBg.AAFringe = 0.5f;
@@ -267,8 +275,7 @@ namespace Sapphire.UI
             {
                 if (popup != null) popup.SetActive(false);
             };
-
-            return go;
+            return qGo;
         }
 
         // Floating help tooltip parented to the canvas root. Auto-sizes both axes to fit
@@ -431,24 +438,16 @@ namespace Sapphire.UI
             titleBg.raycastTarget = true;
             var titleTmp = labelChild(titleGo.transform, title, (int)LabelFontSize, TextAnchor.MiddleLeft, Theme.Text);
 
-            // (i) right after the title: hovering shows the description as a wrapped floating tip,
-            // instead of a dropdown whose one-line body ran off the panel.
+            // '?' right after the title, the same badge as a section header's.
             if (!string.IsNullOrEmpty(info))
             {
-                var iGo = Rect("Info", header.transform);
+                var iGo = HelpIcon(header.transform, info);
                 var ir = (RectTransform)iGo.transform;
                 ir.anchorMin = ir.anchorMax = ir.pivot = new Vector2(0f, 0.5f);
-                ir.sizeDelta = new Vector2(16f, 16f);
+                ir.sizeDelta = new Vector2(14f, 14f);
                 ir.anchoredPosition = new Vector2(titleRect.offsetMin.x + titleTmp.GetPreferredValues(title).x + 6f, 0f);
                 var follow = iGo.AddComponent<FollowTextEnd>();
                 follow.Text = titleTmp; follow.Left = titleRect.offsetMin.x;
-                var ibg = iGo.AddComponent<RoundedRectGraphic>();
-                ibg.Radius = 8f;
-                ibg.AAFringe = 0.5f;
-                ibg.color = new Color(1f, 1f, 1f, 0.08f);
-                ibg.raycastTarget = true;
-                Label(iGo.transform, "i", (int)SmallCapsFontSize, TextAnchor.MiddleCenter, Theme.TextMuted).fontStyle = FontStyles.Bold;
-                HoverTip.Attach(iGo, info);
                 ClickHandler.Attach(iGo, () => { });   // a click here must not toggle the row
             }
 
