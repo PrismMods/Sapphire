@@ -9,9 +9,9 @@ using Sapphire.UI;
 namespace Sapphire
 {
     /* The filter manager: SetFilterAdvanced's ~300-entry dropdown as a searchable, category-split
-       list, plus the tile's filter events and their settings, in ONE panel pinned to the left
-       sidebar for as long as the timeline is in FILTER mode. That mode is its layout: the left
-       column's other tabs, the event palette, the decoration panel and the event settings panel
+       list, plus the tile's filter events, pinned to the left sidebar for as long as the timeline
+       is in FILTER mode; the highlighted event's settings are pinned to the right sidebar. That
+       mode is its layout: both columns' other tabs, the event palette and the decoration panel
        are hidden (PanelKit.Hide), not closed, so leaving FILTER shows them exactly as they were.
        It follows the selected tile and needs no other panel: events are added, picked, edited and
        deleted here. Opening it adds nothing; the first filter picked on a tile without a filter
@@ -23,6 +23,7 @@ namespace Sapphire
     internal static class EditorFilterPicker
     {
         private static readonly PanelKit K = new PanelKit("SapphireFilterManager", 906, PanelKit.PaletteW, focusable: true) { Pinned = true };
+        private static readonly PanelKit KS = new PanelKit("SapphireFilterSettings", 906, PanelKit.PaletteW, focusable: true) { Pinned = true };
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
         private static bool _open, _tabReg, _filterMode;
@@ -30,7 +31,6 @@ namespace Sapphire
         private static int _targetCheckCd;          // frames until the next _target liveness check
         private static int _floor = -1;             // tile whose filter events are listed
         private static int _selSeen = int.MinValue; // last selected tile seen, to follow the selection
-        private static int _page;                   // 0 = filter list, 1 = settings
         private static string _search = "";
         private static string _category;            // null = All
         private static long _sig = long.MinValue;
@@ -74,10 +74,11 @@ namespace Sapphire
             FilterPreview.Set(false);
         }
 
-        // FILTER mode's layout: the manager alone on the left, no palette, decorations or event settings.
+        // FILTER mode's layout: the manager alone on the left, its settings alone on the right,
+        // and no palette, decorations or event settings floating either.
         private static bool HideInFilterMode(PanelKit k, int side) =>
-            _open && _filterMode && k != K
-            && (side == 1 || k == EditorEventSelector.Kit || k == EditorDecoMenu.Kit || k == EditorEventPanel.Kit);
+            _open && _filterMode && k != K && k != KS
+            && (side != 0 || k == EditorEventSelector.Kit || k == EditorDecoMenu.Kit || k == EditorEventPanel.Kit);
 
         private static bool Available()
         {
@@ -85,12 +86,13 @@ namespace Sapphire
             try { var ed = scnEditor.instance; return ed != null && !ed.playMode; } catch { return false; }
         }
 
-        // A left-rail tab only while open, the one tab left there in FILTER mode.
+        // Rail tabs only while open, the one tab left on each side in FILTER mode.
         private static void EnsureTab()
         {
             if (_tabReg) return;
             _tabReg = true;
             PanelKit.RegisterTabbable(K, "Filter manager", () => _open && Available(), () => _open, SetOpen, true, 1);
+            PanelKit.RegisterTabbable(KS, "Filter settings", () => _open && Available(), () => _open, SetOpen, true, 2);
             PanelKit.Hide = HideInFilterMode;
         }
 
@@ -123,6 +125,7 @@ namespace Sapphire
             {
                 if (FilterPreview.On) FilterPreview.Set(false);
                 K.Show(false);
+                KS.Show(false);
                 return;
             }
             EnsureFilters();
@@ -138,15 +141,17 @@ namespace Sapphire
                 if (!ed.events.Contains(_target)) SetTarget(FirstFilterEventOnTile(ed));
             }
 
-            if (K.SyncWidth()) _sig = long.MinValue;
+            if (K.SyncWidth() | KS.SyncWidth()) _sig = long.MinValue;
             if (_sig == long.MinValue || !K.Built || --_sigCd <= 0)
             {
                 _sigCd = 10;
                 long s = Sig(ed);
-                if (!K.Built || s != _sig) { _sig = s; Build(ed); }
+                if (!K.Built || !KS.Built || s != _sig) { _sig = s; Build(ed); BuildSettings(ed); }
             }
             K.Show(true);
+            KS.Show(true);
             K.TickScroll();
+            KS.TickScroll();
             FilterPreview.Tick(ed);
         }
 
@@ -154,6 +159,7 @@ namespace Sapphire
         {
             if (FilterPreview.On) FilterPreview.Set(false);
             K.Dispose();
+            KS.Dispose();
             _gridCells.Clear();
             _open = false; _target = null; _sig = long.MinValue;
             _filterMode = false;   // still in FILTER mode after a rebuild: reopens on the next tick
@@ -174,7 +180,7 @@ namespace Sapphire
             _filterMode = true;
             _floor = evt != null ? evt.floor : floor;
             _selSeen = SelectedSeq(scnEditor.instance);
-            _search = ""; _category = null; _page = 0;
+            _search = ""; _category = null;
             SetTarget(evt);
             _open = true;
             _sig = long.MinValue;
@@ -211,8 +217,8 @@ namespace Sapphire
         {
             long s = 17;
             s = s * 31 + Mathf.RoundToInt(K.W);
+            s = s * 31 + Mathf.RoundToInt(KS.W);
             s = s * 31 + _floor;
-            s = s * 31 + _page;
             s = s * 31 + (_category != null ? _category.GetHashCode() : 0);
             s = s * 31 + (FilterPreview.On ? 1 : 0);
             s = s * 31 + (_target != null ? RuntimeHelpers.GetHashCode(_target) : 0);
@@ -255,10 +261,23 @@ namespace Sapphire
             }
 
             y = EventList(ed, y, w);
-            y = K.TabRow(y, new[] { Loc.T("Filters"), Loc.T("Settings") }, _page,
-                i => { _page = i; _sig = long.MinValue; });
-            y = _page == 1 ? SettingsRows(ed, y, w) : FilterList(y, w);
+            y = FilterList(y, w);
             K.SetHeight(y);
+        }
+
+        // The right sidebar: the highlighted filter event's fields and the filter's parameters.
+        private static void BuildSettings(scnEditor ed)
+        {
+            KS.LblW = PanelKit.PaletteLblW;
+            KS.Scrollable = true;
+            KS.DefaultH = 560f;
+            KS.Rebuild(Loc.T("Filter settings") + (_floor >= 0 ? " · #" + _floor : ""), null, new Vector2(80f, -120f));
+            ResizeHandle.AttachAll((RectTransform)KS.PanelGo.transform, true, PanelKit.PaletteMinW, PanelKit.PaletteMinH);
+            if (KS.DockSide != 2) KS.SetDock(2);
+            float y = -34f;
+            if (_floor < 0) { KS.Status(Loc.T("Select a tile first"), y); y -= 30f; }
+            else y = SettingsRows(ed, y, KS.W - Pad * 2f);
+            KS.SetHeight(y);
         }
 
         // One row per filter event on the tile (click = edit that one, × = delete) and an add row.
@@ -382,17 +401,17 @@ namespace Sapphire
         {
             if (_target == null)
             {
-                K.Status(Loc.T("Pick a filter to add a filter event to this tile"), y);
+                KS.Status(Loc.T("Pick a filter to add a filter event to this tile"), y);
                 return y - 30f;
             }
-            _ctx.Content = (RectTransform)K.RowParent;
-            _ctx.PanelW = K.W;
+            _ctx.Content = (RectTransform)KS.RowParent;
+            _ctx.PanelW = KS.W;
             y = EventRows.Render(_ctx, ed, EditorEventPanel.InfoOf(_target), _target, y);
 
             string cur = CurrentFilter(_target);
             if (_legacyMode || cur.Length == 0) return y;
             y -= Gap;
-            K.Label(Loc.T("Filter parameters"), Pad, y, w, 18f, Theme.TextMuted);
+            KS.Label(Loc.T("Filter parameters"), Pad, y, w, 18f, Theme.TextMuted);
             y -= 18f + Gap;
             var pairs = PropsPairsOf(_target);
             var keys = new List<string>(ParamKeys(cur));
@@ -410,7 +429,7 @@ namespace Sapphire
                     if (ex2 && !string.IsNullOrEmpty(loc)) lbl = loc;
                 }
                 catch { }
-                y = K.FieldRow(y, lbl, val, sv => CommitProp(k, sv));
+                y = KS.FieldRow(y, lbl, val, sv => CommitProp(k, sv));
             }
             return y;
         }
@@ -621,7 +640,6 @@ namespace Sapphire
                     ed.ApplyEventsToFloors();
                 }
                 SetTarget(made);
-                _page = 0;
                 EditorEventPanel.EventAfterCommit(ed, made, null);
             }
             catch (Exception ex) { SapphireLog.Log("FilterPicker: could not add a filter event: " + ex.Message); }
