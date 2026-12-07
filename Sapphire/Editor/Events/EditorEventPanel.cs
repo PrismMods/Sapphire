@@ -716,7 +716,7 @@ namespace Sapphire
             return y;
         }
 
-        private static readonly Color SelTint = new Color(0.35f, 0.76f, 1f, 0.45f);
+        internal static readonly Color SelTint = new Color(0.35f, 0.76f, 1f, 0.45f);
 
         // ── expand/collapse motion ─────────────────────────────────────────────
 
@@ -1510,7 +1510,7 @@ namespace Sapphire
         }
 
         // tag / filter-name shown beside the node — the tree stays scannable while collapsed
-        private static string Preview(ADOFAI.LevelEvent evt)
+        internal static string Preview(ADOFAI.LevelEvent evt)
         {
             try
             {
@@ -1664,8 +1664,13 @@ namespace Sapphire
 
         private static RoundedRectGraphic HeaderCell(string title, string preview, float x, float y,
             float w, bool expanded, Sprite icon, Action onSelect, Action onToggle)
+            => HeaderCell(_content, title, preview, x, y, w, expanded, icon, onSelect, onToggle);
+
+        // Shared with the VFX window, whose effect events list and open the same way.
+        internal static RoundedRectGraphic HeaderCell(RectTransform parent, string title, string preview, float x, float y,
+            float w, bool expanded, Sprite icon, Action onSelect, Action onToggle)
         {
-            var bg = EventRows.Cell(_content, title, x, y, w, RowH, onSelect, false, TextAnchor.MiddleLeft);
+            var bg = EventRows.Cell(parent, title, x, y, w, RowH, onSelect, false, TextAnchor.MiddleLeft);
             bool disclose = onToggle != null;   // nothing to open in place: the icon alone, no button
             float dw = disclose ? (icon != null ? DiscIconW : DiscW) : (icon != null ? IconSz + 6f : 0f);
             var lbl = bg.transform.Find("L") as RectTransform;

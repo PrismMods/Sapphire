@@ -1293,6 +1293,13 @@ namespace Sapphire.UI
         private RectTransform _view, _content;
         private float _scroll;
 
+        // Set before a rebuild to open a page at its top, or to return to where a list was left.
+        internal float Scroll
+        {
+            get => _scroll;
+            set { _scroll = Mathf.Max(0f, value); if (_content != null) _content.anchoredPosition = new Vector2(0f, 28f + _scroll); }
+        }
+
         // Rows parent here, so the same row helpers serve scrolling and content-sized panels.
         internal Transform RowParent => _content != null ? (Transform)_content : PanelGo.transform;
 

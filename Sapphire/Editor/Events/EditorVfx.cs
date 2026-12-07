@@ -8,9 +8,11 @@ namespace Sapphire
 {
     /* The stock effects' own window, a tab on the RIGHT rail by default. Hovering an effect plays
        it (StockPreview); a click loads it into the Inspector buffer (the Presets path), so a
-       right-click stamps it on each tile, and opens its events below it as editable rows on scratch
-       copies: every edit is saved as that effect's defaults (StockPresets.Save), for the preview and
-       each stamp, until Reset to stock. The whole-chart 200% switch writes its one event directly. */
+       right-click stamps it on each tile, and lists its events below it the way the event panel
+       does: a click opens one event's settings page (↑ / Esc back, ▲ ▼ to the next). The pages edit
+       scratch copies: every edit is saved as that effect's defaults (StockPresets.Save), for the
+       preview and each stamp, until Reset to stock. The whole-chart 200% switch writes its one event
+       directly. */
     internal static class EditorVfx
     {
         private static readonly PanelKit K = new PanelKit("SapphireVfx", 907, PanelKit.PaletteW, focusable: true);
@@ -26,6 +28,8 @@ namespace Sapphire
         private static TextMeshProUGUI _status;
         private static StockPresets.Stock _editing;             // the effect open for editing
         private static List<ADOFAI.LevelEvent> _edit;            // its scratch events
+        private static ADOFAI.LevelEvent _detail;                // the one whose settings page is open
+        private static float _listScroll;
         private static readonly EventRows.Ctx _ctx = new EventRows.Ctx
         {
             Scratch = true,   // stock events aren't in the chart: no undo step per edit
@@ -65,7 +69,7 @@ namespace Sapphire
             if (K.SyncWidth()) _sig = long.MinValue;
             if (!K.Built || sig != _sig) { _sig = sig; Build(); }
             K.Show(true);
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { if (_detail != null) Up(); else Close(); return; }
             K.TickScroll();
             StockPreview.Tick();
         }
@@ -74,7 +78,7 @@ namespace Sapphire
         {
             StockPreview.Dispose();
             K.Dispose();
-            _status = null; _sig = long.MinValue; _open = false; _loaded = null; _editing = null; _edit = null;
+            _status = null; _sig = long.MinValue; _open = false; _loaded = null; _editing = null; _edit = null; _detail = null;
         }
 
         private static void Build()
@@ -88,6 +92,13 @@ namespace Sapphire
             K.OnDragEnd = () => K.SnapDockOnDragEnd();
 
             float y = -34f, w = K.W - Pad * 2f;
+            if (_detail != null && _edit != null && _edit.Contains(_detail))
+            {
+                y = DetailPage(y, w);
+                K.SetHeight(y);
+                return;
+            }
+            _detail = null;
             y = K.ToggleRow(y, Loc.T("Whole chart at 200% opacity"), _bright, v => ToggleBright());
             string group = null;
             foreach (var sp in StockPresets.All)
@@ -107,7 +118,7 @@ namespace Sapphire
                 hover.OnEnter = () => StockPreview.Hover(s);
                 hover.OnExit = () => StockPreview.Unhover(s);
                 y -= RowH + Gap;
-                if (sp == _editing && _edit != null) y = EditRows(y, w);
+                if (sp == _editing && _edit != null) y = EventList(y, w);
             }
             _status = K.Status(Loc.T("Hover an effect to preview it; click it to edit its values, then right-click tiles to stamp it."), y);
             y -= 30f;
@@ -120,52 +131,91 @@ namespace Sapphire
             bool open = _editing != sp;
             _editing = open ? sp : null;
             _edit = open ? StockPresets.Events(sp) : null;
+            _detail = null;
+            // an effect of one event shows its settings straight away, as a tile of one does
+            var evs = Editable();
+            if (evs.Count == 1) OpenDetail(evs[0]);
             _sig = long.MinValue;
         }
 
-        private static float EditRows(float y, float w)
+        private static List<ADOFAI.LevelEvent> Editable() =>
+            _edit == null ? new List<ADOFAI.LevelEvent>() : _edit.FindAll(e => e != null && EditorEventPanel.InfoOf(e) != null);
+
+        private static void OpenDetail(ADOFAI.LevelEvent e)
+        {
+            if (_detail == null) _listScroll = K.Scroll;
+            _detail = e;
+            K.Scroll = 0f;
+            _sig = long.MinValue;
+        }
+
+        private static void Up()
+        {
+            _detail = null;
+            K.Scroll = _listScroll;
+            _sig = long.MinValue;
+        }
+
+        private static float EventList(float y, float w)
+        {
+            var parent = (RectTransform)K.RowParent;
+            foreach (var e in Editable())
+            {
+                var ev = e;
+                EditorEventPanel.HeaderCell(parent, EditorEventPanel.EventTitle(e), EditorEventPanel.Preview(e), Pad + 12f, y, w - 12f,
+                    false, EditorEventSelector.TypeIcon((int)e.eventType), () => OpenDetail(ev), null);
+                y -= RowH + Gap;
+            }
+            return ResetRow(y, w) - Gap;
+        }
+
+        // The event panel's settings page: path bar, "2 / 5" ▲ ▼, the event's header, its fields.
+        private static float DetailPage(float y, float w)
         {
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
-            _ctx.Content = (RectTransform)K.RowParent;
-            _ctx.PanelW = K.W;
-            bool first = true;
-            foreach (var e in _edit)
+            var parent = (RectTransform)K.RowParent;
+            var list = Editable();
+            int at = list.IndexOf(_detail);
+            FileBrowserKit.PathBar(parent, Pad, y, w, true, false, true, Up, () => { }, Up,
+                Loc.T(_editing.Name) + " › " + EditorEventPanel.EventTitle(_detail), null, Loc.T("Up one level") + " (Esc)");
+            y -= RowH + Gap;
+            if (list.Count > 1)
             {
-                var info = e != null ? EditorEventPanel.InfoOf(e) : null;
-                if (info == null) continue;
-                // A rule and an accent title per event: a muted title read as one more field label.
-                if (!first) { y -= Gap; Rule(y, w); y -= 1f + Gap * 2f; }
-                first = false;
-                K.Label("<b>" + EditorEventPanel.EventTitle(e) + "</b>", Pad, y, w, 18f, Theme.Accent, 13f);
-                y -= 18f + Gap;
-                y = EventRows.Render(_ctx, ed, info, e, y) - Gap;
-            }
-            if (StockPresets.EditOf(_editing) != null)
-            {
-                var sp = _editing;
-                K.Cell(Loc.T("Reset to stock"), Pad, y, w, RowH, () =>
-                {
-                    StockPresets.Reset(sp);
-                    if (_editing == sp) _edit = StockPresets.Events(sp);
-                    _sig = long.MinValue;
-                }, true);
+                const float numW = 48f, stepW = 26f;
+                EventRows.Label(parent, (at + 1) + " / " + list.Count, Pad, y, numW, RowH, Theme.TextMuted);
+                EventRows.Cell(parent, "▲", Pad + numW, y, stepW, RowH, () => { if (at > 0) OpenDetail(list[at - 1]); }, at > 0);
+                EventRows.Cell(parent, "▼", Pad + numW + stepW + Gap, y, stepW, RowH,
+                    () => { if (at < list.Count - 1) OpenDetail(list[at + 1]); }, at < list.Count - 1);
                 y -= RowH + Gap;
             }
-            return y - Gap;
+            var head = EditorEventPanel.HeaderCell(parent, EditorEventPanel.EventTitle(_detail), EditorEventPanel.Preview(_detail), Pad, y, w,
+                false, EditorEventSelector.TypeIcon((int)_detail.eventType), () => { }, null);
+            head.color = EditorEventPanel.SelTint;
+            y -= RowH + Gap;
+            _ctx.Content = parent;
+            _ctx.PanelW = K.W;
+            y = EventRows.Render(_ctx, ed, EditorEventPanel.InfoOf(_detail), _detail, y) - Gap;
+            return ResetRow(y, w) - Gap;
         }
 
-        private static void Rule(float y, float w)
+        private static float ResetRow(float y, float w)
         {
-            var go = new GameObject("Rule", typeof(RectTransform));
-            go.transform.SetParent(K.RowParent, false);
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(Pad, y);
-            rt.sizeDelta = new Vector2(w, 1f);
-            var img = go.AddComponent<UnityEngine.UI.Image>();
-            img.color = new Color(1f, 1f, 1f, 0.16f);
-            img.raycastTarget = false;
+            if (StockPresets.EditOf(_editing) == null) return y;
+            var sp = _editing;
+            K.Cell(Loc.T("Reset to stock"), Pad, y, w, RowH, () =>
+            {
+                int at = Editable().IndexOf(_detail);
+                StockPresets.Reset(sp);
+                if (_editing == sp)
+                {
+                    _edit = StockPresets.Events(sp);
+                    var evs = Editable();
+                    _detail = _detail != null && at >= 0 && at < evs.Count ? evs[at] : null;   // the page stays on the same event
+                }
+                _sig = long.MinValue;
+            }, true);
+            return y - RowH - Gap;
         }
 
         private static void Load(StockPresets.Stock sp)
