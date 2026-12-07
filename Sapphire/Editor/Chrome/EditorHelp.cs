@@ -562,10 +562,11 @@ ESC — exit help mode.");
 
             Add(d, "ToolCircle", "Circular path",
 @"<b>What it does</b>
-Generates stars, circles and midspin-circles after the selected tile (Star Calculator parameters).
+Builds a curved path after the selected tile. Shape: Circle (evenly bent tiles), Star (Star Calculator: pseudo points around a circle, optionally as mid-spins) or Pseudo circle (a circle made only of 2-hit pseudos).
 
 <b>How to use</b>
-Select a tile, open the tool, set Pseudo per round / interval / angle, optional Reverse, Keep BPM, mid-spin. Apply builds in one undo.
+Select a tile, open the tool, pick a Shape and set its values. Generate builds it in one undo.
+Pseudo circle: Pseudo per round is how many pairs close a full circle, Pseudo angle the gap inside each pair; the dialog shows each pair's angles and beats. Pair spacing puts ScaleRadius on every pair so they don't fold onto each other (100% = none). Keep BPM adds the SetSpeed that makes one pair per beat. Twirl the selected tile first to curve the other way.
 
 <b>Keys</b>
 1 — open (no tile selected).");

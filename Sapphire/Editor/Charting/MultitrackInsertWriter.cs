@@ -535,7 +535,7 @@ namespace Sapphire
         }
 
         // The orbit radius (percent) in effect on a floor: its last ScaleRadius at or before it, else 100.
-        private static float RadiusAt(scnEditor ed, int floor)
+        internal static float RadiusAt(scnEditor ed, int floor)
         {
             LevelEvent best = null;
             foreach (var e in ed.events)

@@ -67,6 +67,9 @@ namespace Sapphire
         // dialog state
         private static TMP_InputField _fPerRound, _fInterval, _fPseudoAngle; // star fields
         private static TMP_InputField _fDegrees, _fTileCount;                // circle fields
+        private static TMP_InputField _fPairs, _fSpacing;                    // pseudo-circle fields
+        // Pseudo-circle values outlive a rebuild of the dialog (switching shape keeps them).
+        private static string _pcPerRound = "16", _pcPairs = "16", _pcAngle = "22.5", _pcSpacing = "200";
         private static TMP_InputField _fPseudoBatchInterval;                 // multi-tile pseudo
         private static int _pseudoBatchStyle;   // 0 = Upwards, 1 = Sideways, 2 = Flat
         private static int _pseudoSidewaysVariant; // 0 = up staircase, 1 = inline, 2 = downwards
@@ -74,7 +77,8 @@ namespace Sapphire
         private static string _pseudoBatchIntervalStr = "4"; // survives a rebuild
         private static bool _wasPlayMode; // swallow the ESC that exited play mode
         private static long _lastMultiSig;       // dedups the auto-opened batch dialog
-        private static bool _pseudoMode = true;  // Pseudo checkbox: true = star UI, false = circle
+        private const int KindCircle = 0, KindStar = 1, KindPseudoCircle = 2;
+        private static int _circleKind = KindStar;   // the Curved path dialog's Shape picker
         private static bool _midspinPseudos;
         private static bool _keepBpm = true;
         private static bool _innerAngle;         // Reverse: pseudos point inward vs outward
@@ -2548,12 +2552,35 @@ namespace Sapphire
             title.fontStyle = FontStyles.Bold;
             y -= 34f;
 
-            // Pseudo checkbox: on = star generator UI, off = plain circle-path fields.
-            MakeCheckbox(card, Loc.T("Pseudo (star)"), padX, y, w,
-                () => _pseudoMode, v => { _pseudoMode = v; RebuildDialog(); });
-            y -= 32f;
+            MakeSegmented3(card, Loc.T("Shape"), Loc.T("Circle"), Loc.T("Star"), Loc.T("Pseudo circle"), padX, y, w,
+                () => _circleKind, v => { if (v != _circleKind) { _circleKind = v; RebuildDialog(); } });
+            y -= 60f;
 
-            if (_pseudoMode)
+            if (_circleKind == KindPseudoCircle)
+            {
+                TextMeshProUGUI info = null;
+                Action upd = () => { if (info != null) info.text = PseudoCircleInfo(); };
+                Func<string, string, Action<string>, TMP_InputField> field = (label, val, keep) =>
+                {
+                    var f = MakeLabeledField(card, label, y, val, w, padX);
+                    f.onValueChanged.AddListener(t => { keep(t); upd(); });
+                    y -= 34f;
+                    return f;
+                };
+                _fPerRound = field(Loc.T("Pseudo per round"), _pcPerRound, t => _pcPerRound = t);
+                _fPairs = field(Loc.T("Pair count"), _pcPairs, t => _pcPairs = t);
+                _fPseudoAngle = field(Loc.T("Pseudo angle"), _pcAngle, t => _pcAngle = t);
+                _fSpacing = field(Loc.T("Pair spacing (radius %)"), _pcSpacing, t => _pcSpacing = t);
+                y -= 4f;
+                MakeCheckbox(card, Loc.T("Keep BPM"), padX, y, w, () => _keepBpm, v => { _keepBpm = v; upd(); });
+                y -= 30f;
+                info = MakeLabel(card, "", padX, y, 12f, Theme.TextMuted, TextAnchor.UpperLeft);
+                info.rectTransform.sizeDelta = new Vector2(w - padX * 2f, 34f);
+                info.enableWordWrapping = true;
+                upd();
+                y -= 44f;
+            }
+            else if (_circleKind == KindStar)
             {
                 _fPerRound = MakeLabeledField(card, Loc.T("Pseudo per round"), y, "6", w, padX);
                 y -= 34f;
@@ -2614,7 +2641,7 @@ namespace Sapphire
                 UnityEngine.Object.Destroy(_dialogGo);
             }
             _dialogGo = null;
-            _fPerRound = _fInterval = _fPseudoAngle = _fDegrees = _fTileCount = null;
+            _fPerRound = _fInterval = _fPseudoAngle = _fDegrees = _fTileCount = _fPairs = _fSpacing = null;
             _fPseudoBatchInterval = null;
         }
 
@@ -3070,7 +3097,10 @@ namespace Sapphire
 
         private static void Generate()
         {
-            if (_pseudoMode)
+            if (_circleKind == KindPseudoCircle)
+                GeneratePseudoCircle(ParseInt(_fPerRound, 16), ParseInt(_fPairs, 16), ParseDouble(_fPseudoAngle, 22.5),
+                    ParseDouble(_fSpacing, 200.0), _keepBpm);
+            else if (_circleKind == KindStar)
             {
                 int perRound = ParseInt(_fPerRound, 6);
                 int interval = ParseInt(_fInterval, 4);
@@ -3126,6 +3156,89 @@ namespace Sapphire
                 }
             }
             catch (Exception ex) { SapphireLog.Log("Toolbar: generate circle failed: " + ex); }
+        }
+
+        /* Pseudo circle: a circle made only of 2-hit pseudos. A pair is [a, S − a] with S = 360 − 360/N,
+           so it turns 360/N and N pairs close the round. A small a folds each pair back over the one
+           before (the pseudo sweep nearly reverses the path), so ScaleRadius stretches the jump into
+           each pair's first tile to `spacing`% of the radius in effect and puts that radius back on its
+           second tile: the pair's own two tiles stay a tile apart (IL 3.4.0, ApplyEventsToFloors: a
+           floor's radiusScale lengthens the segment INTO it by (scale − 1) × tileSize). Keep BPM: a
+           pair is S/180 beats, so SetSpeed ×S/180 on the anchor makes each one beat. */
+        private static bool PseudoCirclePair(int perRound, double a, out double b, out double S)
+        {
+            S = 360.0 - 360.0 / Mathf.Clamp(perRound, 2, 720);
+            b = S - a;
+            return a >= 0.5 && b >= 0.5;
+        }
+
+        private static string PseudoCircleInfo()
+        {
+            int n = ParseInt(_fPerRound, 16);
+            double a = ParseDouble(_fPseudoAngle, 22.5);
+            if (!PseudoCirclePair(n, a, out double b, out double S))
+                return string.Format(Loc.T("The pseudo angle must be between 0.5° and {0}°"), Num(S - 0.5));
+            string s = string.Format(Loc.T("Each pair: {0}° + {1}° = {2}° ({3} beats)"), Num(a), Num(b), Num(S), Num(S / 180.0));
+            if (_keepBpm) s += "\n" + string.Format(Loc.T("Keep BPM: SetSpeed ×{0}, one pair per beat"), Num(S / 180.0));
+            return s;
+        }
+
+        private static string Num(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+        private static void GeneratePseudoCircle(int perRound, int pairs, double a, double spacing, bool keepBpm)
+        {
+            scnEditor ed = null;
+            try { ed = scnEditor.instance; } catch { }
+            if (ed == null) return;
+            int buildSeq;
+            try
+            {
+                if (ed.lockPathEditing) { SapphireLog.Log("Toolbar: path editing is locked"); return; }
+                if (!ed.SelectionIsSingle())
+                { SapphireLog.Log("Toolbar: select exactly one tile to build the shape from"); return; }
+                buildSeq = ed.selectedFloors[0].seqID;
+            }
+            catch { return; }
+            if (!PseudoCirclePair(perRound, a, out double b, out double S))
+            {
+                try { ed.ShowNotification(PseudoCircleInfo(), null, 2f); } catch { }
+                return;
+            }
+            pairs = Mathf.Clamp(pairs, 1, 2000);
+            double dir; try { dir = ed.selectedFloors[0].floatDirection; } catch { dir = 0.0; }
+
+            try
+            {
+                using (new SaveStateScope(ed))
+                {
+                    // The anchor takes the first pseudo sweep (appending sets the selected tile's exit).
+                    for (int j = 0; j < pairs; j++) { dir = AppendRel(ed, a, dir); dir = AppendRel(ed, b, dir); }
+                    int lastSeq = ed.selectedFloors.Count > 0 ? ed.selectedFloors[0].seqID : buildSeq + 2 * pairs;
+                    float r0 = MultitrackInsertWriter.RadiusAt(ed, buildSeq);
+                    if (Math.Abs(spacing - 100.0) > 0.01)
+                        for (int j = 1; j < pairs; j++)
+                        {
+                            SetRadius(ed, buildSeq + 2 * j, r0 * (float)(spacing / 100.0));   // the jump into pair j
+                            SetRadius(ed, buildSeq + 2 * j + 1, r0);                           // its partner a tile away
+                        }
+                    if (keepBpm)
+                    {
+                        double m = S / 180.0;
+                        AddSetSpeed(ed, buildSeq, m);
+                        if (lastSeq > buildSeq) AddSetSpeed(ed, lastSeq, 1.0 / m);
+                    }
+                    try { ed.RemakePath(true, true); } catch { }
+                }
+            }
+            catch (Exception ex) { SapphireLog.Log("Toolbar: generate pseudo circle failed: " + ex); }
+        }
+
+        private static void SetRadius(scnEditor ed, int floor, float scale)
+        {
+            ed.events.RemoveAll(e => e != null && e.floor == floor && e.eventType == ADOFAI.LevelEventType.ScaleRadius);
+            var ev = new ADOFAI.LevelEvent(floor, ADOFAI.LevelEventType.ScaleRadius);
+            ev["scale"] = scale;
+            ed.events.Add(ev);
         }
 
         // ── generation ──────────────────────────────────────────────────────
