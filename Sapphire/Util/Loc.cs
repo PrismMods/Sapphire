@@ -1006,6 +1006,8 @@ namespace Sapphire
             ["View: List"] = "보기: 목록",
             ["View: Icons"] = "보기: 아이콘",
             ["Group by tags: on"] = "태그별 묶기: 켬",
+            ["Names: file"] = "이름: 파일명",
+            ["Names: tag"] = "이름: 태그",
             ["Group by tags: off"] = "태그별 묶기: 끔",
             ["Delete folder"] = "폴더 삭제",
             ["Move to"] = "옮기기",

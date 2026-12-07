@@ -129,11 +129,15 @@ namespace Sapphire
             try { ed = scnEditor.instance; } catch { }
             _ctx.Content = (RectTransform)K.RowParent;
             _ctx.PanelW = K.W;
+            bool first = true;
             foreach (var e in _edit)
             {
                 var info = e != null ? EditorEventPanel.InfoOf(e) : null;
                 if (info == null) continue;
-                K.Label(EditorEventPanel.EventTitle(e), Pad, y, w, 18f, Theme.TextMuted);
+                // A rule and an accent title per event: a muted title read as one more field label.
+                if (!first) { y -= Gap; Rule(y, w); y -= 1f + Gap * 2f; }
+                first = false;
+                K.Label("<b>" + EditorEventPanel.EventTitle(e) + "</b>", Pad, y, w, 18f, Theme.Accent, 13f);
                 y -= 18f + Gap;
                 y = EventRows.Render(_ctx, ed, info, e, y) - Gap;
             }
@@ -149,6 +153,19 @@ namespace Sapphire
                 y -= RowH + Gap;
             }
             return y - Gap;
+        }
+
+        private static void Rule(float y, float w)
+        {
+            var go = new GameObject("Rule", typeof(RectTransform));
+            go.transform.SetParent(K.RowParent, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(Pad, y);
+            rt.sizeDelta = new Vector2(w, 1f);
+            var img = go.AddComponent<UnityEngine.UI.Image>();
+            img.color = new Color(1f, 1f, 1f, 0.16f);
+            img.raycastTarget = false;
         }
 
         private static void Load(StockPresets.Stock sp)

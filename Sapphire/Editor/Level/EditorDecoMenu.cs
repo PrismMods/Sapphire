@@ -208,6 +208,7 @@ namespace Sapphire
         private static object _reveal;   // a row to scroll into view once its cell is built
         private static bool _icons = true;   // false = grouped list, true = Finder icon grid (the default)
         private static bool _byTag = true;   // false: plain decorations in level order (Sapphire's folders stay)
+        private static bool _nameTag;        // cells named by tag (the file name when untagged), not by file
         // Icon view shows one level: user folder _cwd (0 = top), or a built-in group (_vdir: a tag,
         // Multitracks, one track) inside it. _selFolder is the user folder last clicked, the one
         // Rename / Delete folder / Move to act on; _renaming has its name field open.
@@ -315,7 +316,8 @@ namespace Sapphire
             string name;
             string img = DecoDataStr(evt, "decorationImage");
             string txt = DecoDataStr(evt, "decText");
-            if (!string.IsNullOrEmpty(img)) name = System.IO.Path.GetFileName(img);
+            if (_nameTag && DecoTag(evt).Length > 0) name = "#" + DecoTag(evt);
+            else if (!string.IsNullOrEmpty(img)) name = System.IO.Path.GetFileName(img);
             else if (!string.IsNullOrEmpty(txt)) name = "“" + (txt.Length > 16 ? txt.Substring(0, 16) : txt) + "”";
             else name = "#" + i;
             int? tile = DecoTile(evt);
@@ -523,11 +525,12 @@ namespace Sapphire
             var delTxt = delBg.GetComponentInChildren<TMPro.TMP_Text>();
             if (delTxt != null) delTxt.color = live ? Theme.DangerText : new Color(1f, 0.48f, 0.48f, 0.35f);
             y -= RowH + Gap;
-            float hw = (w - Gap) / 2f;
-            EventRows.Cell(_content, _icons ? Loc.T("View: Icons") : Loc.T("View: List"), Pad, y, hw, RowH,
+            EventRows.Cell(_content, _icons ? Loc.T("View: Icons") : Loc.T("View: List"), Pad, y, bw, RowH,
                 () => { _icons = !_icons; Go(_cwd, null); _sig = 0; }, true);
-            EventRows.Cell(_content, _byTag ? Loc.T("Group by tags: on") : Loc.T("Group by tags: off"), Pad + hw + Gap, y, hw, RowH,
+            EventRows.Cell(_content, _byTag ? Loc.T("Group by tags: on") : Loc.T("Group by tags: off"), Pad + bw + Gap, y, bw, RowH,
                 () => { _byTag = !_byTag; Go(_cwd, null); _sig = 0; }, true);
+            EventRows.Cell(_content, _nameTag ? Loc.T("Names: tag") : Loc.T("Names: file"), Pad + (bw + Gap) * 2f, y, bw, RowH,
+                () => { _nameTag = !_nameTag; _sig = 0; }, true);
             y -= RowH + Gap;
             EventRows.Cell(_content, Loc.T("New folder"), Pad, y, bw, RowH, () => NewFolder(ed), true);
             RoundedRectGraphic moveBg = null;
@@ -902,6 +905,7 @@ namespace Sapphire
         private static string DecoName(LevelEvent evt, int i)
         {
             string img = DecoDataStr(evt, "decorationImage"), txt = DecoDataStr(evt, "decText");
+            if (_nameTag && DecoTag(evt).Length > 0) return DecoTag(evt);
             if (img.Length > 0) { try { return System.IO.Path.GetFileName(img); } catch { return img; } }
             if (txt.Length > 0) return "“" + txt.Replace('\n', ' ') + "”";
             string tag = DecoTag(evt);
