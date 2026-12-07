@@ -101,11 +101,10 @@
 - Window edges and docked panel dividers show a resize cursor, and `Enter` confirms a confirmation popup.
 - Fixes: the mouse wheel scrolls Sapphire's own lists the same way as the game's panels; they ran backwards on a plain wheel. Right-click menus open at the cursor the first time, and right-clicking another item moves the open menu to it. The decoration inspector's corner grip works.
 
-### Experimental tools (off by default)
+### Multitrack
 
-Turn on **Experimental tools** on the Features tab.
-
-- **Multitrack** has a **track editor** (**Edit multitrack**): the track swaps in as the level, so every game and Sapphire tool works on it, with the main track dimmed behind. **Back to main** writes it back as one undo step.
+- **Multitrack is no longer experimental**: it works with **Experimental tools** off. Its **Multitrack: edit as track / back** key ships unbound (Keybinds → Tools).
+- A **track editor** (**Edit multitrack**): the track swaps in as the level, so every game and Sapphire tool works on it, with the main track dimmed behind. **Back to main** writes it back as one undo step.
 - **Press its hits on the main track** (on for new tracks): the track's beats become real presses, splitting main tiles with invisible midspins so nothing moves. Sapphire keeps them in sync when you press Play.
 - **Create multitrack from selection** (or **from picked tiles**) moves the chosen main tiles onto a new track.
 - Tracks get a hitsound, a position relative to the host tile or the camera, a tile animation (**Like the main track**, or custom **Start** / **End animation** presets), and layers above or below the main track. Flip, rotate and the tempo map carry hosted tracks along.
@@ -436,11 +435,10 @@ Turn on **Experimental tools** on the Features tab. Their keybinds ship unbound.
 - 창 가장자리와 도킹된 패널의 경계선에 크기 조절 커서가 표시되며, 확인 창은 `Enter`로 확인합니다.
 - 수정: 마우스 휠로 Sapphire 목록을 스크롤하는 방향이 게임 패널과 같아졌습니다. 일반 휠에서는 반대로 움직였습니다. 우클릭 메뉴가 처음에도 커서 위치에 열리고, 메뉴가 열린 상태에서 다른 항목을 우클릭하면 그 항목의 메뉴로 옮겨 갑니다. 장식 인스펙터의 모서리 크기 조절이 동작합니다.
 
-### 실험 기능 도구 (기본값 꺼짐)
+### 멀티트랙
 
-기능 탭에서 **실험 기능 도구**를 켜십시오.
-
-- **멀티트랙**에 **트랙 편집기**(**멀티트랙 편집**)가 생겼습니다. 트랙을 레벨 자체로 바꿔 넣으므로 게임과 Sapphire의 모든 도구가 그대로 동작하며, 메인 트랙은 뒤에 흐리게 남습니다. **메인으로 돌아가기**는 실행 취소 한 번으로 트랙을 다시 써 넣습니다.
+- **멀티트랙이 더 이상 실험 기능이 아닙니다**. **실험 기능 도구**를 꺼 두어도 동작하며, **멀티트랙: 트랙으로 편집 / 돌아가기** 단축키는 지정되지 않은 상태로 제공됩니다(단축키 → 도구).
+- **트랙 편집기**(**멀티트랙 편집**)가 생겼습니다. 트랙을 레벨 자체로 바꿔 넣으므로 게임과 Sapphire의 모든 도구가 그대로 동작하며, 메인 트랙은 뒤에 흐리게 남습니다. **메인으로 돌아가기**는 실행 취소 한 번으로 트랙을 다시 써 넣습니다.
 - **메인 트랙에서 히트 누르기**(새 트랙은 켜짐): 트랙의 박이 메인 트랙에서 실제로 누르는 입력이 됩니다. 보이지 않는 미드스핀으로 메인 타일을 나누므로 아무것도 움직이지 않으며, 재생을 누를 때 Sapphire가 동기화합니다.
 - **선택한 타일로 멀티트랙 만들기**(또는 **고른 타일로 멀티트랙 만들기**)는 고른 메인 타일을 새 트랙으로 옮깁니다.
 - 트랙마다 히트사운드, 호스트 타일이나 카메라 기준 위치, 타일 애니메이션(**메인 트랙과 같게**, 또는 **시작 애니메이션** / **끝 애니메이션** 프리셋을 쓰는 커스텀), 메인 트랙 위아래 레이어를 정할 수 있습니다. 뒤집기, 회전, 템포 맵 적용이 호스트에 붙은 트랙도 함께 옮깁니다.

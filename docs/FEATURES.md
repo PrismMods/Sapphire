@@ -932,8 +932,8 @@ Everything below writes ordinary game events, one undo per write.
     holds, pauses and free-roam in the range are refused.
 - **Tile menu** (right-click) — *Hide / show tile* (PositionTrack opacity 0 on just that tile;
   hidden tiles get a dotted ring while editing), *Place track segment* (move the mouse, click to
-  drop; snaps to ½ tile, Alt for free, Esc cancels), and on a multi-selection *Create multitrack
-  from selection*, *Retime…* / *Patterns…*. Right-clicking a midspin, or a selection or picks
+  drop; snaps to ½ tile, Alt for free, Esc cancels), and on a multi-selection *Retime…* /
+  *Patterns…* (*Create multitrack from selection* sits there too, outside Experimental). Right-clicking a midspin, or a selection or picks
   holding midspins, adds *Hide midspin(s)* at the bottom: the midspin goes in the editor and in
   play, as if it was never there. A chord's midspin takes its ~0° pseudo tile with it (the tile
   before, when it turns under 5°), the way chord levels hide them: a clear just-this-tile
@@ -952,6 +952,13 @@ Everything below writes ordinary game events, one undo per write.
   tint is Sapphire's alone and never reaches play or the saved level.
   *Show midspin(s)* takes back exactly what was added, and every hide or show redraws the
   stand-ins for the whole level.
+- Keybinds for both ship **unbound** (Keybinds tab → Experimental).
+
+## Multitrack
+
+No longer behind **Experimental tools** (since 1.0.0-a11): it works whenever the editor suite is on.
+Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → Tools).
+
 - **Multitrack** (tile menu · *Create multitrack here*, then *Edit multitrack*). A decorative
   second track. Creating or editing one, or clicking any of its objects (a fake tile or planet),
   opens it in the track editor (below); picked from the decorations menu instead, an object stays
@@ -1045,7 +1052,6 @@ Everything below writes ordinary game events, one undo per write.
   free-roam tile are counted and skipped. Switching every track off puts the main track back. A
   RecolorTrack or MoveTrack opacity over the range
   can show the hidden floors.
-- Keybinds for all three ship **unbound** (Keybinds tab → Experimental).
 
 ## Playback & misc tweaks
 

@@ -233,7 +233,7 @@ ESC로 닫기."),
 <b>참고</b>
 기능 탭에서 실험 기능 도구를 켜야 합니다. 타일 메뉴에 타일 숨기기 / 보이기와 트랙 구간 배치가 추가됩니다."),
 
-            ["SapphireMultitrack"] = new KeyValuePair<string, string>("멀티트랙 (실험 기능)",
+            ["SapphireMultitrack"] = new KeyValuePair<string, string>("멀티트랙",
 @"<b>기능</b>
 가짜 행성 두 개가 자체 BPM으로 연주하는 장식용 두 번째 트랙입니다. 결과는 모두 일반 장식과 이벤트이므로 모드 없이도 레벨이 재생됩니다.
 

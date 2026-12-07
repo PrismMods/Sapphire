@@ -770,7 +770,7 @@ Build the events on a tile with the game's inspector, select that tile, Capture.
 <b>Note</b>
 Needs Experimental tools on (Features tab). The tile menu adds Hide / show tile and Place track segment.");
 
-            Add(d, "SapphireMultitrack", "Multitrack (experimental)",
+            Add(d, "SapphireMultitrack", "Multitrack",
 @"<b>What it does</b>
 A second, decorative track that two fake planets play at their own BPM. Everything it writes is ordinary decorations and events, so the level plays without the mod.
 

@@ -259,23 +259,29 @@ namespace Sapphire
             if (!picks && !multi && SelectionOps.HasStash)
                 entries.Add(new KeyValuePair<string, Action>(Loc.T("Restore deleted tiles…"),
                     () => Open(Input.mousePosition, SelectionOps.RestoreRows())));
-            if (!picks && EditorPatterns.TabAvailable())
+            // Multitrack is out of Experimental; the track kit and Patterns rows are still behind it.
+            bool exp = EditorPatterns.TabAvailable(), mt = EditorMultitrack.Available(scnEditor.instance);
+            if (!picks)
             {
-                entries.Add(Row(Loc.T("Hide / show tile"), EditorTrackKit.ToggleHideSelection));
+                if (exp) entries.Add(Row(Loc.T("Hide / show tile"), EditorTrackKit.ToggleHideSelection));
                 if (!multi)
                 {
-                    entries.Add(Row(Loc.T("Place track segment"), EditorTrackKit.ArmPlace));
-                    entries.Add(Row(Loc.T("Create multitrack here"), EditorMultitrack.CreateHere));
-                    if (EditorMultitrack.HostHasOne(scnEditor.instance))
+                    if (exp) entries.Add(Row(Loc.T("Place track segment"), EditorTrackKit.ArmPlace));
+                    if (mt)
                     {
-                        entries.Add(Row(Loc.T("Edit multitrack"), EditorMultitrack.EditHere));
+                        entries.Add(Row(Loc.T("Create multitrack here"), EditorMultitrack.CreateHere));
+                        if (EditorMultitrack.HostHasOne(scnEditor.instance))
+                            entries.Add(Row(Loc.T("Edit multitrack"), EditorMultitrack.EditHere));
                     }
                 }
                 else
                 {
-                    entries.Add(Row(Loc.T("Create multitrack from selection"), ed => EditorMultitrack.CreateFrom(ed, EditorPicks.Targets(ed))));
-                    entries.Add(Row(Loc.T("Retime…"), _ => EditorPatterns.OpenTab(3)));
-                    entries.Add(Row(Loc.T("Patterns…"), _ => EditorPatterns.OpenTab(0)));
+                    if (mt) entries.Add(Row(Loc.T("Create multitrack from selection"), ed => EditorMultitrack.CreateFrom(ed, EditorPicks.Targets(ed))));
+                    if (exp)
+                    {
+                        entries.Add(Row(Loc.T("Retime…"), _ => EditorPatterns.OpenTab(3)));
+                        entries.Add(Row(Loc.T("Patterns…"), _ => EditorPatterns.OpenTab(0)));
+                    }
                 }
             }
             if (multi)

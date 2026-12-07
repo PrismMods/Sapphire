@@ -92,7 +92,7 @@ namespace Sapphire
             // Appended last: Down() indexes by enum value, so the enum and this table share order.
             // U is not a tile key and the game binds only Ctrl+U, so Shift+U is clear.
             new Def(Bind.ChartHelper,    "Tools",        "Chart helper",            KeyCode.U, true),
-            new Def(Bind.MtSwap,         "Experimental", "Multitrack: edit as track / back", KeyCode.None, false),
+            new Def(Bind.MtSwap,         "Tools",        "Multitrack: edit as track / back", KeyCode.None, false),
             // Alt+M: no Prism mod or game chord uses it, and Option+M is no macOS dead key.
             new Def(Bind.ModeToggle,     "Playback",     "Edit / play mode",        KeyCode.M, false, true),
         };

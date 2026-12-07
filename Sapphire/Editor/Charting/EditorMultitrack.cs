@@ -31,7 +31,8 @@ namespace Sapphire
         internal static int Cursor => _cursor;
         internal static int CurrentId => _id;
 
-        internal static bool Available(scnEditor ed) => ed != null && !ed.playMode && EditorPatterns.TabAvailable();
+        // Not behind Experimental tools any more: on whenever the editor suite is.
+        internal static bool Available(scnEditor ed) => ed != null && !ed.playMode && MainClass.EditorSuiteOn;
 
         internal static MultitrackModel Current(out int host)
         {
@@ -272,7 +273,7 @@ namespace Sapphire
                 return;
             }
             if (ed.playMode || MultitrackSwap.Active) return;
-            if (!EditorPatterns.TabAvailable()) { ShowAll(); return; }
+            if (!MainClass.EditorSuiteOn) { ShowAll(); return; }
             if (--_spanCd <= 0) { _spanCd = 60; _spans = Spans(ed); }
             if (_spans == null) return;
 
