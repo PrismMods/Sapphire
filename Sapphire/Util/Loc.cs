@@ -236,6 +236,7 @@ namespace Sapphire
             ["Pseudo circle"] = "동타 원",
             ["Pair count"] = "동타 개수",
             ["Pair spacing (radius %)"] = "동타 간격 (행성 반경 %)",
+            ["Curve the other way (Twirls)"] = "반대로 휘기 (소용돌이)",
             ["Each pair: {0}° + {1}° = {2}° ({3} beats)"] = "동타 하나: {0}° + {1}° = {2}° ({3}박)",
             ["Keep BPM: SetSpeed ×{0}, one pair per beat"] = "BPM 유지: 속도 변경 ×{0}, 한 박에 동타 하나",
             ["The pseudo angle must be between 0.5° and {0}°"] = "동타 각도는 0.5°에서 {0}° 사이여야 합니다",

@@ -68,6 +68,11 @@ namespace Sapphire
         private static TMP_InputField _fPerRound, _fInterval, _fPseudoAngle; // star fields
         private static TMP_InputField _fDegrees, _fTileCount;                // circle fields
         private static TMP_InputField _fPairs, _fSpacing;                    // pseudo-circle fields
+        private static bool _pcOtherWay;
+        // A pseudo circle ending the level leaves its exit gap's radius in effect: the first tile
+        // appended after its last tile (seq) gets the old radius back (AfterFloorInserted).
+        private static int _radiusRestoreAt = -1;
+        private static float _radiusRestoreScale;
         // Pseudo-circle values outlive a rebuild of the dialog (switching shape keeps them).
         private static string _pcPerRound = "16", _pcPairs = "16", _pcAngle = "22.5", _pcSpacing = "200";
         private static TMP_InputField _fPseudoBatchInterval;                 // multi-tile pseudo
@@ -2573,6 +2578,8 @@ namespace Sapphire
                 _fSpacing = field(Loc.T("Pair spacing (radius %)"), _pcSpacing, t => _pcSpacing = t);
                 y -= 4f;
                 MakeCheckbox(card, Loc.T("Keep BPM"), padX, y, w, () => _keepBpm, v => { _keepBpm = v; upd(); });
+                y -= 28f;
+                MakeCheckbox(card, Loc.T("Curve the other way (Twirls)"), padX, y, w, () => _pcOtherWay, v => _pcOtherWay = v);
                 y -= 30f;
                 info = MakeLabel(card, "", padX, y, 12f, Theme.TextMuted, TextAnchor.UpperLeft);
                 info.rectTransform.sizeDelta = new Vector2(w - padX * 2f, 34f);
@@ -3099,7 +3106,7 @@ namespace Sapphire
         {
             if (_circleKind == KindPseudoCircle)
                 GeneratePseudoCircle(ParseInt(_fPerRound, 16), ParseInt(_fPairs, 16), ParseDouble(_fPseudoAngle, 22.5),
-                    ParseDouble(_fSpacing, 200.0), _keepBpm);
+                    ParseDouble(_fSpacing, 200.0), _keepBpm, _pcOtherWay);
             else if (_circleKind == KindStar)
             {
                 int perRound = ParseInt(_fPerRound, 6);
@@ -3163,8 +3170,12 @@ namespace Sapphire
            before (the pseudo sweep nearly reverses the path), so ScaleRadius stretches the jump into
            each pair's first tile to `spacing`% of the radius in effect and puts that radius back on its
            second tile: the pair's own two tiles stay a tile apart (IL 3.4.0, ApplyEventsToFloors: a
-           floor's radiusScale lengthens the segment INTO it by (scale − 1) × tileSize). Keep BPM: a
-           pair is S/180 beats, so SetSpeed ×S/180 on the anchor makes each one beat. */
+           floor's radiusScale lengthens the segment INTO it by (scale − 1) × tileSize, and the planet
+           orbits at its next floor's radiusScale). The anchor is pair 0's first tile and the tile
+           after the last pair is the next pair's would-be start, so both get the wide radius too, and
+           the old one comes back on the tile after that. Keep BPM: a pair is S/180 beats, so SetSpeed
+           ×S/180 on the anchor makes each one beat. The way it curves follows the planet's spin, so
+           the other way is a Twirl on the anchor and one on the last tile (same spin after it). */
         private static bool PseudoCirclePair(int perRound, double a, out double b, out double S)
         {
             S = 360.0 - 360.0 / Mathf.Clamp(perRound, 2, 720);
@@ -3185,7 +3196,7 @@ namespace Sapphire
 
         private static string Num(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
-        private static void GeneratePseudoCircle(int perRound, int pairs, double a, double spacing, bool keepBpm)
+        private static void GeneratePseudoCircle(int perRound, int pairs, double a, double spacing, bool keepBpm, bool otherWay)
         {
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
@@ -3206,21 +3217,39 @@ namespace Sapphire
             }
             pairs = Mathf.Clamp(pairs, 1, 2000);
             double dir; try { dir = ed.selectedFloors[0].floatDirection; } catch { dir = 0.0; }
+            _radiusRestoreAt = -1;   // chaining from a circle's last tile: this circle spaces and restores it
 
             try
             {
                 using (new SaveStateScope(ed))
                 {
+                    // The radius in effect before the anchor: the anchor's own ScaleRadius (a previous
+                    // circle's exit gap, when chaining) is replaced below.
+                    float r0 = MultitrackInsertWriter.RadiusAt(ed, Math.Max(buildSeq - 1, 0));
+                    if (otherWay)
+                    {
+                        ToggleTwirl(ed, buildSeq);
+                        ed.RemakePath(true, true);   // AppendRel reads the anchor's isCCW
+                        ed.DeselectFloors();
+                        ed.SelectFloor(ed.floors[buildSeq], false);
+                    }
                     // The anchor takes the first pseudo sweep (appending sets the selected tile's exit).
                     for (int j = 0; j < pairs; j++) { dir = AppendRel(ed, a, dir); dir = AppendRel(ed, b, dir); }
                     int lastSeq = ed.selectedFloors.Count > 0 ? ed.selectedFloors[0].seqID : buildSeq + 2 * pairs;
-                    float r0 = MultitrackInsertWriter.RadiusAt(ed, buildSeq);
+                    if (otherWay) ToggleTwirl(ed, lastSeq);
                     if (Math.Abs(spacing - 100.0) > 0.01)
-                        for (int j = 1; j < pairs; j++)
+                    {
+                        float wide = r0 * (float)(spacing / 100.0);
+                        for (int j = 0; j < pairs; j++)
                         {
-                            SetRadius(ed, buildSeq + 2 * j, r0 * (float)(spacing / 100.0));   // the jump into pair j
-                            SetRadius(ed, buildSeq + 2 * j + 1, r0);                           // its partner a tile away
+                            SetRadius(ed, buildSeq + 2 * j, wide);     // the jump into pair j
+                            SetRadius(ed, buildSeq + 2 * j + 1, r0);   // its partner a tile away
                         }
+                        SetRadius(ed, lastSeq, wide);                  // the jump out of the last pair
+                        if (lastSeq + 1 >= ed.floors.Count) { _radiusRestoreAt = lastSeq; _radiusRestoreScale = r0; }
+                        else if (!ed.events.Exists(e => e != null && e.floor == lastSeq + 1 && e.eventType == ADOFAI.LevelEventType.ScaleRadius))
+                            SetRadius(ed, lastSeq + 1, r0);
+                    }
                     if (keepBpm)
                     {
                         double m = S / 180.0;
@@ -3231,6 +3260,29 @@ namespace Sapphire
                 }
             }
             catch (Exception ex) { SapphireLog.Log("Toolbar: generate pseudo circle failed: " + ex); }
+        }
+
+        // InsertFloatFloor/InsertCharFloor postfix: angleData.Insert(seq) creates floor seq + 1, so an
+        // append right after the circle's last tile is seq == that tile. Anything else drops the restore.
+        internal static void AfterFloorInserted(scnEditor ed, int sequenceID)
+        {
+            int t = _radiusRestoreAt;
+            if (t < 0) return;
+            _radiusRestoreAt = -1;
+            if (sequenceID != t || ed == null) return;
+            try
+            {
+                if (ed.events.Exists(e => e != null && e.floor == t + 1 && e.eventType == ADOFAI.LevelEventType.ScaleRadius)) return;
+                SetRadius(ed, t + 1, _radiusRestoreScale);
+                ed.RemakePath(true, true);
+            }
+            catch (Exception ex) { SapphireLog.Log("Toolbar: radius restore failed: " + ex.Message); }
+        }
+
+        private static void ToggleTwirl(scnEditor ed, int floor)
+        {
+            if (ed.events.RemoveAll(e => e != null && e.floor == floor && e.eventType == ADOFAI.LevelEventType.Twirl) == 0)
+                AddTwirl(ed, floor);
         }
 
         private static void SetRadius(scnEditor ed, int floor, float scale)

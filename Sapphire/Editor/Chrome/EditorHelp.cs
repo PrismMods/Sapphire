@@ -566,7 +566,7 @@ Builds a curved path after the selected tile. Shape: Circle (evenly bent tiles),
 
 <b>How to use</b>
 Select a tile, open the tool, pick a Shape and set its values. Generate builds it in one undo.
-Pseudo circle: Pseudo per round is how many pairs close a full circle, Pseudo angle the gap inside each pair; the dialog shows each pair's angles and beats. Pair spacing puts ScaleRadius on every pair so they don't fold onto each other (100% = none). Keep BPM adds the SetSpeed that makes one pair per beat. Twirl the selected tile first to curve the other way.
+Pseudo circle: Pseudo per round is how many pairs close a full circle, Pseudo angle the gap inside each pair; the dialog shows each pair's angles and beats. Pair spacing puts ScaleRadius on every pair so they don't fold onto each other (100% = none); the tile after the circle is spaced too, and the next tile you add after it gets the old radius back. Keep BPM adds the SetSpeed that makes one pair per beat. Curve the other way adds a Twirl on the selected tile and on the circle's last tile, so the planet spins the same way after it.
 
 <b>Keys</b>
 1 — open (no tile selected).");

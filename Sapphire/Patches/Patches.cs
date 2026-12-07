@@ -790,6 +790,18 @@ namespace Sapphire
             }
         }
 
+        [HarmonyPatch(typeof(scnEditor), "InsertFloatFloor")]
+        private static class CircleRadiusRestoreFloatPatch
+        {
+            private static void Postfix(scnEditor __instance, int sequenceID) => EditorToolbar.AfterFloorInserted(__instance, sequenceID);
+        }
+
+        [HarmonyPatch(typeof(scnEditor), "InsertCharFloor")]
+        private static class CircleRadiusRestoreCharPatch
+        {
+            private static void Postfix(scnEditor __instance, int sequenceID) => EditorToolbar.AfterFloorInserted(__instance, sequenceID);
+        }
+
         // The ring's ⊗ button deletes through here, not through the delete key action.
         [HarmonyPatch(typeof(scnEditor), "DeleteSingleSelection")]
         private static class MultitrackDeleteSinglePatch
