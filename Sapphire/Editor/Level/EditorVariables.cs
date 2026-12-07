@@ -201,7 +201,7 @@ namespace Sapphire
             float wheel = MainClass.WheelY;
             if (Mathf.Abs(wheel) < 0.01f) return;
             if (!RectTransformUtility.RectangleContainsScreenPoint(_viewport, Input.mousePosition, null)) return;
-            _scroll += wheel * 60f;
+            _scroll -= wheel * 60f;
             ClampScroll();
         }
 

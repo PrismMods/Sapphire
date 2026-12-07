@@ -1329,7 +1329,9 @@ namespace Sapphire.UI
             if (Mathf.Abs(wheel) < 0.01f) return;
             if (!RectTransformUtility.RectangleContainsScreenPoint(_view, Input.mousePosition, null)) return;
             if (UIBuilder.FieldTakesWheel(wheel)) return;
-            _scroll = Mathf.Clamp(_scroll + wheel * 60f, 0f, MaxScroll());
+            // Wheel up (+) reveals what is above, as ScrollRect does: every hand-rolled list scroller
+            // subtracts. Adding it read right only on a natural-scrolling Mac with Invert scroll on.
+            _scroll = Mathf.Clamp(_scroll - wheel * 60f, 0f, MaxScroll());
             _content.anchoredPosition = new Vector2(0f, 28f + _scroll);
         }
 

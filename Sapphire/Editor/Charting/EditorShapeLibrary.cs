@@ -715,9 +715,9 @@ namespace Sapphire
             float wheel = MainClass.WheelY;
             if (Mathf.Abs(wheel) < 0.01f) return;
             if (!_stacked && _railHost != null && RectTransformUtility.RectangleContainsScreenPoint(_railHost, Input.mousePosition, null))
-            { ScrollRail(wheel * 60f); return; }
+            { ScrollRail(-wheel * 60f); return; }
             if (!RectTransformUtility.RectangleContainsScreenPoint(_viewport, Input.mousePosition, null)) return;
-            _scroll = Mathf.Clamp(_scroll + wheel * 60f, 0f, Mathf.Max(0f, _content.sizeDelta.y - _viewport.rect.height));
+            _scroll = Mathf.Clamp(_scroll - wheel * 60f, 0f, Mathf.Max(0f, _content.sizeDelta.y - _viewport.rect.height));
             _content.anchoredPosition = new Vector2(0f, _scroll);
         }
 

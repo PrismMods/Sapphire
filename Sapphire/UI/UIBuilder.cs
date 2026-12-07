@@ -111,8 +111,9 @@ namespace Sapphire.UI
                 float span = f.textComponent.preferredHeight - r.rect.height;
                 if (span <= 1f) return false;
                 float cur = Mathf.Clamp01(tr.anchoredPosition.y / span);
-                if ((wheel < 0f && cur <= 0.001f) || (wheel > 0f && cur >= 0.999f)) return false;
-                float v = Mathf.Clamp01(cur + wheel * 60f / span);
+                // Wheel up (+) reveals the lines above: cur falls (ScrollRect's direction).
+                if ((wheel > 0f && cur <= 0.001f) || (wheel < 0f && cur >= 0.999f)) return false;
+                float v = Mathf.Clamp01(cur - wheel * 60f / span);
                 tr.anchoredPosition = new Vector2(tr.anchoredPosition.x, span * v);
                 sb.SetValueWithoutNotify(v);
                 return true;
