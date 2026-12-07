@@ -66,6 +66,14 @@ reads 56.25, and the next curve tile reads 202.5 until that tile gets its own Tw
   pair's first tile (the forward jump into it), the old radius back on its partner, and every pair
   stays one tile across with ≥ 1.1 tiles to the next. The curved-path tool's **Pseudo circle**
   shape writes that: pairs `[a, S − a]`, `S = 360 − 360/N`, SetSpeed ×S/180 for one pair per beat.
+  The planet orbits at its NEXT floor's radiusScale (`scrPlanet.Update` reads
+  `currfloor.nextfloor.radiusScale`), so a wide jump is smooth, but the radius after a wide floor
+  stays wide until the next floor carries its own event: a wide gap into the tile after a run needs
+  a restore on the tile after THAT (the tool sets it on the next appended tile through an
+  `InsertFloatFloor`/`InsertCharFloor` postfix; `angleData.Insert(seq)` creates floor seq + 1).
+  A PositionTrack gap would leave the orbit short, so the planet would snap across it (read from IL, not tried).
+  The way a pseudo run curves follows the planet's spin (clockwise: left), and a mirrored sweep
+  changes the rhythm, so the other way is a Twirl on the anchor plus one on the last tile.
 - **Forward run (전진, 2:59).** On a near-straight curve (179, so r = ±1) with 15° pseudos, the
   pairs are 15 and 15 ± 1 and march almost straight. The video spaces them with ScaleRadius 200%.
   Unscaled, such a run is very fast: one 15° tile at 100 BPM plays at 1200 BPM. The SetSpeed above
