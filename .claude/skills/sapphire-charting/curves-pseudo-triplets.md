@@ -59,6 +59,13 @@ reads 56.25, and the next curve tile reads 202.5 until that tile gets its own Tw
   circle. Without the toggle you get the same run mirrored.
 - **Pseudo angle.** The video recommends 30°. Small pseudos (15°) fold each pair back over the
   last one. The video spreads them with ScaleRadius ("행성 반경 범위", 200%) along the run.
+- **ScaleRadius spaces floors** (IL 3.4.0, `ApplyEventsToFloors`): a floor's `radiusScale` (set by a
+  ScaleRadius ON that floor, then persisting) lengthens the segment INTO it by `(scale − 1) ×
+  tileSize`; tileSize is the planet radius, the normal floor spacing. A uniform 200% only scales
+  the folded run up (pairs still 0.78 tile apart at 16 pairs, 22.5°). Alternate it: 200% on each
+  pair's first tile (the forward jump into it), the old radius back on its partner, and every pair
+  stays one tile across with ≥ 1.1 tiles to the next. The curved-path tool's **Pseudo circle**
+  shape writes that: pairs `[a, S − a]`, `S = 360 − 360/N`, SetSpeed ×S/180 for one pair per beat.
 - **Forward run (전진, 2:59).** On a near-straight curve (179, so r = ±1) with 15° pseudos, the
   pairs are 15 and 15 ± 1 and march almost straight. The video spaces them with ScaleRadius 200%.
   Unscaled, such a run is very fast: one 15° tile at 100 BPM plays at 1200 BPM. The SetSpeed above
