@@ -265,8 +265,9 @@ namespace Sapphire
         internal static bool KeyframeMode => TlMode >= 1; // bar rendering + span hit + tall lanes
         // EVENTS, not NORMAL: the chip now sits beside the difficulty chip, which reads NORMAL too
         private static readonly string[] TlModeNames = { "EVENTS", "CAM", "DECO", "FILTER" };
-        private static GameObject _modeMenuGo;
-        private static TextMeshProUGUI _modeBtnLabel;
+        private static RectTransform _tabBar;
+        private static readonly RoundedRectGraphic[] _tabBg = new RoundedRectGraphic[4];
+        private static readonly TextMeshProUGUI[] _tabLbl = new TextMeshProUGUI[4];
         // string-keyed lanes for deco (tags) / filter (filter names)
         private static readonly List<string> _strLanes = new List<string>();
         // Shared with EditorGraph (same view window + tempo mapping).
@@ -277,7 +278,6 @@ namespace Sapphire
         internal static float GraphFracEnd(LevelEvent e, float startFrac) => CamDurationFracEnd(e, startFrac);
         internal static float GraphStripTop => BottomStripTop;
         internal static double GraphBeatAtFrac(float frac) => BeatAtTime(frac * _totalTime) - _beatOffset;
-        private static RoundedRectGraphic _camBtnBg;
         private static GameObject _graphBtnGo;
         private static RoundedRectGraphic _graphBtnBg;
         private static RoundedRectGraphic _waveBtnBg;
@@ -462,7 +462,7 @@ namespace Sapphire
                     if (_diffMenuGo != null) return true;
                     var mouse = Input.mousePosition;
                     return HoverRect(_stripRect, mouse) || HoverRect(_modeCluster, mouse)
-                        || HoverRect(_tooltipRect, mouse);
+                        || HoverRect(_tabBar, mouse) || HoverRect(_tooltipRect, mouse);
                 }
                 catch { return false; }
             }
@@ -473,11 +473,12 @@ namespace Sapphire
            stays usable; leaving re-hides it — but only if we were the ones who showed it. */
         private static void TickCursor(bool playing, Vector3 mouse)
         {
-            // An open dropdown (difficulty / timeline mode) counts wherever the pointer is — its
-            // blocker owns the screen until a pick, and picking needs a cursor.
-            if (playing && (_diffMenuGo != null || _modeMenuGo != null
+            // An open difficulty dropdown counts wherever the pointer is — its blocker owns the
+            // screen until a pick, and picking needs a cursor.
+            if (playing && (_diffMenuGo != null
                             || HoverRect(_stripRect, mouse) || HoverRect(_foldRect, mouse)
-                            || HoverRect(_modeCluster, mouse) || HoverRect(EditorPitch.BarRect, mouse)))
+                            || HoverRect(_modeCluster, mouse) || HoverRect(_tabBar, mouse)
+                            || HoverRect(EditorPitch.BarRect, mouse)))
             {
                 if (!Cursor.visible) { Cursor.visible = true; _cursorForced = true; }
             }
@@ -621,7 +622,8 @@ namespace Sapphire
             if (_waveTex != null) Object.Destroy(_waveTex);
             _waveRect = null; _waveTrack = null; _waveImage = null; _waveTex = null; _waveClip = null; _waveFailed = false;
             _canvasGo = null; _canvasRect = null; _canvas = null; _chipsRow = null;
-            _stripRect = null; _stripAnim = 1f; _markerArea = null; _markerImage = null; _markerTex = null; _graphBtnGo = null; _graphBtnBg = null; _waveBtnBg = null; _dragGhostGo = null; _modeMenuGo = null; _modeBtnLabel = null;
+            _stripRect = null; _stripAnim = 1f; _markerArea = null; _markerImage = null; _markerTex = null; _graphBtnGo = null; _graphBtnBg = null; _waveBtnBg = null; _dragGhostGo = null;
+            _tabBar = null; System.Array.Clear(_tabBg, 0, 4); System.Array.Clear(_tabLbl, 0, 4);
             _playhead = null; _laneLabelHost = null;
             _tooltipGo = null; _tooltipRect = null; _tooltipText = null;
             _chipRects.Clear(); _chipEvents.Clear(); _lanes.Clear(); _laneEvents = null; _laneExtra.Clear();
@@ -3080,32 +3082,28 @@ namespace Sapphire
             _modeCluster = (RectTransform)go.transform;
             _modeCluster.anchorMin = _modeCluster.anchorMax = new Vector2(1f, 0f);
             _modeCluster.pivot = new Vector2(1f, 0f);
-            // TIMELINE 76 · MODE 30 · HITS 30 (icons) · NORMAL 78 · NO FAIL 64 · AUTO 46, 6px between each.
-            _modeCluster.sizeDelta = new Vector2(76f + 30f + 30f + 78f + 64f + 46f + 30f, 24f);
+            // MODE 30 · HITS 30 (icons) · NORMAL 78 · NO FAIL 64 · AUTO 46, 6px between each.
+            _modeCluster.sizeDelta = new Vector2(30f + 30f + 78f + 64f + 46f + 24f, 24f);
 
-            /* The timeline's mode (EVENTS / CAM / DECO / FILTER) rides here, not on the strip, so
-               it can be switched with the strip folded away (user call). The object keeps the
-               name the help overlay maps. FILTER pins the filter manager to the left sidebar. */
-            _camBtnBg = MakeModeChip(0f, 76f, "EVENTS", out _modeBtnLabel, ToggleModeMenu);
-            _camBtnBg.gameObject.name = "CamMode";
+            BuildModeTabs();
 
             /* One chip, not two. EDIT and PLAY are the only modes and they are mutually
                exclusive, so a pair of switches could express a third state — neither — that
                means nothing. The chip reads as the mode you are IN and clicking swaps it. */
-            _emBg = MakeModeChip(82f, 30f, null, out _, Tweaks.TogglePlayMode);
+            _emBg = MakeModeChip(0f, 30f, null, out _, Tweaks.TogglePlayMode);
             _emIcon = UI.PanelKit.Icon(_emBg.gameObject, "mode_edit", Color.white);
             _pmShown = null;
             UI.HoverTip.Attach(_emBg.gameObject, Loc.T("Edit / play mode") + " (" + Keybinds.Label(Bind.ModeToggle) + ")");
             // Lit = hitsounds audible, like AUTO lit = autoplay on. Beside the mode: both are what
             // a run sounds and acts like.
-            _hitBg = MakeModeChip(118f, 30f, null, out _, Tweaks.ToggleHitsounds);
+            _hitBg = MakeModeChip(36f, 30f, null, out _, Tweaks.ToggleHitsounds);
             _hitIcon = UI.PanelKit.Icon(_hitBg.gameObject, "hits_on", Color.white);
             _hitShown = null;
             UI.HoverTip.Attach(_hitBg.gameObject, Loc.T("Hitsounds on/off") + " (" + Keybinds.Label(Bind.HitsoundToggle) + ")");
             // Keep the chip: the menu anchors to it, and a hardcoded offset went stale the
             // moment the cluster reflowed (EDITOR and PLAY merging left it pointing 58px right).
-            _diffRect = (RectTransform)MakeModeChip(154f, 78f, "NORMAL", out _diffLabel, ToggleDiffMenu).transform;
-            _nfBg = MakeModeChip(238f, 64f, "NO FAIL", out _nfLabel, () =>
+            _diffRect = (RectTransform)MakeModeChip(72f, 78f, "NORMAL", out _diffLabel, ToggleDiffMenu).transform;
+            _nfBg = MakeModeChip(156f, 64f, "NO FAIL", out _nfLabel, () =>
             {
                 try
                 {
@@ -3116,11 +3114,61 @@ namespace Sapphire
                 catch { }
             });
             // The game's ToggleAuto, not a bare RDC.auto flip: it also clears Otto's miss face.
-            _autoBg = MakeModeChip(308f, 46f, "AUTO", out _autoLabel,
+            _autoBg = MakeModeChip(226f, 46f, "AUTO", out _autoLabel,
                 () => { try { var e = scnEditor.instance; if (e != null) e.ToggleAuto(); else RDC.auto = !RDC.auto; } catch { } });
             _autoShown = false;
             SyncCamButton();
             _modeCluster.gameObject.SetActive(false);
+        }
+
+        /* The timeline's mode (EVENTS / CAM / DECO / FILTER) as tabs at the bottom-left, beside
+           the pitch bar: all four always shown, the active one lit, so the mode reads at a glance
+           (as a dropdown in the right-hand chips it was easy to miss; user call). Off the strip,
+           so it still switches with the strip folded away. The bar keeps the name the help
+           overlay maps. FILTER pins the filter manager to the left sidebar. */
+        private const float TabW = 60f, TabBarH = 30f, TabPad = 3f;
+
+        private static void BuildModeTabs()
+        {
+            var go = new GameObject("CamMode", typeof(RectTransform));
+            go.transform.SetParent(_canvasGo.transform, false);
+            _tabBar = (RectTransform)go.transform;
+            _tabBar.anchorMin = _tabBar.anchorMax = Vector2.zero;
+            _tabBar.pivot = Vector2.zero;
+            _tabBar.sizeDelta = new Vector2(TabPad * 2f + TabW * 4f, TabBarH);
+            var bg = go.AddComponent<RoundedRectGraphic>();
+            bg.Radius = 9f;
+            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.92f);
+            bg.BorderWidth = 1f;
+            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.raycastTarget = true;
+            for (int i = 0; i < 4; i++)
+            {
+                int mode = i;
+                var tGo = new GameObject("Tab_" + TlModeNames[i], typeof(RectTransform));
+                tGo.transform.SetParent(_tabBar, false);
+                var r = (RectTransform)tGo.transform;
+                r.anchorMin = new Vector2(0f, 0f);
+                r.anchorMax = new Vector2(0f, 1f);
+                r.pivot = new Vector2(0f, 0.5f);
+                r.anchoredPosition = new Vector2(TabPad + i * TabW, 0f);
+                r.sizeDelta = new Vector2(TabW, -TabPad * 2f);
+                var tb = tGo.AddComponent<RoundedRectGraphic>();
+                tb.Radius = 6f;
+                tb.raycastTarget = true;
+                _tabBg[i] = tb;
+                var btn = tGo.AddComponent<Button>();
+                btn.targetGraphic = tb;
+                // Alpha > 1 so hover shows on the near-clear idle tabs, not only on the lit one.
+                var c = btn.colors;
+                c.highlightedColor = new Color(1.4f, 1.4f, 1.4f, 3f);
+                c.pressedColor = new Color(1.8f, 1.8f, 1.8f, 4f);
+                btn.colors = c;
+                btn.onClick.AddListener(() => SetMode(mode));
+                btn.onClick.AddListener(Deselect);
+                _tabLbl[i] = MakeGlyph(tGo.transform, TlModeNames[i], 12);
+            }
+            go.SetActive(false);
         }
 
         // Small dropdown above the difficulty chip; picking a row sets GCS.difficulty.
@@ -3274,7 +3322,8 @@ namespace Sapphire
             if (_modeCluster.gameObject.activeSelf != want)
             {
                 _modeCluster.gameObject.SetActive(want);
-                if (!want) { CloseDiffMenu(); if (_modeMenuGo != null) { Object.Destroy(_modeMenuGo); _modeMenuGo = null; } }
+                if (_tabBar != null) _tabBar.gameObject.SetActive(want);
+                if (!want) CloseDiffMenu();
             }
             if (want) UpdateModeCluster();
         }
@@ -3290,6 +3339,17 @@ namespace Sapphire
             float y = top > 0f ? top + 8f : 8f;
             if (!Mathf.Approximately(_modeCluster.anchoredPosition.y, y))
                 _modeCluster.anchoredPosition = new Vector2(-8f, y);
+            // Right of the pitch bar and centred on it (same canvas scaler, same units); the
+            // chips' corner when that bar is off.
+            if (_tabBar != null)
+            {
+                var bar = EditorPitch.BarRect;
+                var tp = bar != null && bar.gameObject.activeInHierarchy
+                    ? new Vector2(bar.anchoredPosition.x + bar.sizeDelta.x + 8f,
+                                  bar.anchoredPosition.y + (bar.sizeDelta.y - TabBarH) * 0.5f)
+                    : new Vector2(8f, y);
+                if (_tabBar.anchoredPosition != tp) _tabBar.anchoredPosition = tp;
+            }
 
             var accent = UI.Theme.Accent;
             var s = MainClass.Settings;
@@ -3526,66 +3586,6 @@ namespace Sapphire
             return (s / 60) + ":" + (s % 60).ToString("00");
         }
 
-        // Mode dropdown: EVENTS (category view) / CAM / DECO / FILTER — the CDF surfaces.
-        private static void ToggleModeMenu()
-        {
-            if (_modeMenuGo != null) { Object.Destroy(_modeMenuGo); _modeMenuGo = null; return; }
-            _modeMenuGo = new GameObject("ModeMenu", typeof(RectTransform));
-            _modeMenuGo.transform.SetParent(_canvasGo.transform, false);
-            var menuCanvas = _modeMenuGo.AddComponent<Canvas>();
-            menuCanvas.overrideSorting = true;
-            menuCanvas.sortingOrder = 941; // above the strip, cluster and dock
-            _modeMenuGo.AddComponent<UnityEngine.UI.GraphicRaycaster>();
-            // above its chip, at the cluster's left end (as the difficulty menu sits over its own)
-            var r = (RectTransform)_modeMenuGo.transform;
-            r.anchorMin = r.anchorMax = new Vector2(1f, 0f);
-            r.pivot = new Vector2(0f, 0f);
-            var cp = _modeCluster != null ? _modeCluster.anchoredPosition : Vector2.zero;
-            float cw = _modeCluster != null ? _modeCluster.sizeDelta.x : 0f;
-            r.anchoredPosition = new Vector2(cp.x - cw, cp.y + 24f + 6f);
-            r.sizeDelta = new Vector2(96f, 4 * 26f + 8f);
-            var bg = _modeMenuGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 8f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.98f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
-            bg.raycastTarget = true;
-            for (int i = 0; i < 4; i++)
-            {
-                int mode = i;
-                var rowGo = new GameObject("M" + i, typeof(RectTransform));
-                rowGo.transform.SetParent(_modeMenuGo.transform, false);
-                var rr = (RectTransform)rowGo.transform;
-                rr.anchorMin = new Vector2(0f, 1f); rr.anchorMax = new Vector2(1f, 1f);
-                rr.pivot = new Vector2(0.5f, 1f);
-                rr.offsetMin = new Vector2(4f, 0f); rr.offsetMax = new Vector2(-4f, 0f);
-                rr.anchoredPosition = new Vector2(0f, -4f - i * 26f);
-                rr.sizeDelta = new Vector2(rr.sizeDelta.x, 24f);
-                var rbg = rowGo.AddComponent<RoundedRectGraphic>();
-                rbg.Radius = 5f;
-                var a = UI.Theme.Accent;
-                rbg.color = TlMode == mode ? new Color(a.r, a.g, a.b, 0.45f) : new Color(1f, 1f, 1f, 0.03f);
-                rbg.raycastTarget = true;
-                var lGo = new GameObject("L", typeof(RectTransform));
-                lGo.transform.SetParent(rowGo.transform, false);
-                var lr = (RectTransform)lGo.transform;
-                lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-                lr.offsetMin = lr.offsetMax = Vector2.zero;
-                var lt = lGo.AddComponent<TextMeshProUGUI>();
-                lt.font = UI.Theme.TmpFont;
-                lt.fontSize = 12;
-                lt.color = Color.white;
-                lt.alignment = TextAlignmentOptions.Center;
-                lt.raycastTarget = false;
-                lt.text = TlModeNames[i];
-                UI.ClickHandler.Attach(rowGo, () =>
-                {
-                    Object.Destroy(_modeMenuGo); _modeMenuGo = null;
-                    SetMode(mode);
-                });
-            }
-        }
-
         // The filter manager follows FILTER mode: it opens on entering it and closes on leaving.
         internal static void SetMode(int mode)
         {
@@ -3597,10 +3597,15 @@ namespace Sapphire
 
         private static void SyncCamButton()
         {
-            if (_camBtnBg == null) return;
             var a = UI.Theme.Accent;
-            _camBtnBg.color = TlMode > 0 ? new Color(a.r, a.g, a.b, 0.5f) : new Color(0.08f, 0.08f, 0.1f, 0.85f);
-            if (_modeBtnLabel != null) _modeBtnLabel.text = TlModeNames[Mathf.Clamp(TlMode, 0, 3)] + " ▾";
+            for (int i = 0; i < 4; i++)
+            {
+                if (_tabBg[i] == null) continue;
+                bool on = i == TlMode;
+                _tabBg[i].color = on ? new Color(a.r, a.g, a.b, 0.9f) : new Color(1f, 1f, 1f, 0.05f);
+                _tabLbl[i].color = on ? Color.white : new Color(0.62f, 0.62f, 0.66f, 1f);
+                _tabLbl[i].fontStyle = on ? FontStyles.Bold : FontStyles.Normal;
+            }
             if (_graphBtnGo != null && _graphBtnGo.activeSelf != CamMode) _graphBtnGo.SetActive(CamMode);
             // (the GRAPH chip's open-state accent is synced per frame in Tick)
         }
