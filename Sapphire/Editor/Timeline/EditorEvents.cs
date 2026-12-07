@@ -551,12 +551,11 @@ namespace Sapphire
             TickCursor(ed != null && ed.playMode, Input.mousePosition);
             if (_waveBtnBg != null)
             {
-                var ws = MainClass.Settings;
-                bool on = ws != null && ws.EditorWaveform;
+                bool shown = WaveTrackShown, reading = !shown && WaveReading;
                 var ac2 = UI.Theme.Accent;
                 // Dim while the song is still being read, so an on-but-blank track explains itself.
-                float al = on ? (WaveTrackShown ? 0.5f : 0.25f) : 0.12f;
-                var wc = on ? new Color(ac2.r, ac2.g, ac2.b, al) : new Color(1f, 1f, 1f, 0.12f);
+                var wc = shown || reading ? new Color(ac2.r, ac2.g, ac2.b, shown ? 0.5f : 0.25f)
+                                          : new Color(1f, 1f, 1f, 0.12f);
                 if (_waveBtnBg.color != wc) _waveBtnBg.color = wc;
             }
 
@@ -2092,6 +2091,20 @@ namespace Sapphire
             {
                 var s = MainClass.Settings;
                 return s != null && s.EditorWaveform && _waveReady;
+            }
+        }
+
+        /* On and its song asked for but not read yet. The AUDIO button lights only for this or a
+           shown track, never for the setting alone: that defaults on and persists, but nothing
+           analyses a song unasked, so after a restart (or a failed read, or turning it on from
+           the Features tab) the button glowed over no track. */
+        private static bool WaveReading
+        {
+            get
+            {
+                var s = MainClass.Settings;
+                return s != null && s.EditorWaveform && !_waveReady && AudioAnalysis.Requested
+                    && AudioAnalysis.Status != AudioAnalysis.State.Failed;
             }
         }
 
@@ -3677,9 +3690,13 @@ namespace Sapphire
             {
                 var s = MainClass.Settings;
                 if (s == null) return;
-                s.EditorWaveform = !s.EditorWaveform;
-                // Turning the track on IS the request — nothing analyses a song unasked.
-                if (s.EditorWaveform && !AudioAnalysis.Requested) AudioAnalysis.Request();
+                // Flip what the button SHOWS: unlit with the setting already on means "show it".
+                bool lit = WaveTrackShown || WaveReading;
+                s.EditorWaveform = !lit;
+                // Turning the track on IS the request — nothing analyses a song unasked. A failed
+                // read is retried; a finished one is kept (Request would throw it away).
+                if (!lit && (!AudioAnalysis.Requested || AudioAnalysis.Status == AudioAnalysis.State.Failed))
+                    AudioAnalysis.Request();
                 UI.UICore.OnSettingsChanged?.Invoke();
             });
         }
