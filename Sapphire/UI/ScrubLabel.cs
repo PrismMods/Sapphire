@@ -56,6 +56,7 @@ namespace Sapphire.UI
             if (_field.isFocused) _field.DeactivateInputField();
             _step = StepFor(_acc, _int);
             _dragging = true;
+            ResizeCursor.Begin(this);
             DragBegin();
         }
 
@@ -77,19 +78,21 @@ namespace Sapphire.UI
             _field.onEndEdit.Invoke(_field.text);
         }
 
-        public void OnPointerEnter(PointerEventData e) => SetCursor(true);
-        public void OnPointerExit(PointerEventData e) { if (!_dragging) SetCursor(false); }
+        public void OnPointerEnter(PointerEventData e) => ResizeCursor.Enter(this, ResizeCursor.Horizontal);
+        public void OnPointerExit(PointerEventData e) => ResizeCursor.Exit(this);
+        private void Update() => ResizeCursor.Tick(this, ResizeCursor.Horizontal);
 
         // A panel hidden or rebuilt mid-drag must still hand the cursor back.
         private void OnDisable()
         {
             if (_dragging) Finish();
-            SetCursor(false);
+            ResizeCursor.Drop(this);
         }
 
         private void Finish()
         {
             _dragging = false;
+            ResizeCursor.End(this);
             DragEnd();
         }
 
@@ -135,18 +138,9 @@ namespace Sapphire.UI
             _drag = null;
         }
 
-        private static void SetCursor(bool scrub)
-        {
-            if (_noPrism) return;
-            try { ApplyCursor(scrub); } catch { _noPrism = true; }
-        }
-
         [MethodImpl(MethodImplOptions.NoInlining)] private static object NewDrag() => new PrismLib.UI.InfiniteDrag();
         [MethodImpl(MethodImplOptions.NoInlining)] private static void Begin(object d) => ((PrismLib.UI.InfiniteDrag)d).Begin();
         [MethodImpl(MethodImplOptions.NoInlining)] private static float Step(object d) => ((PrismLib.UI.InfiniteDrag)d).Step();
         [MethodImpl(MethodImplOptions.NoInlining)] private static void End(object d) => ((PrismLib.UI.InfiniteDrag)d).End();
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void ApplyCursor(bool scrub) => PrismLib.UI.Toolkit.Cursors.Apply(scrub
-            ? PrismLib.UI.Toolkit.Cursors.Kind.ResizeHorizontal : PrismLib.UI.Toolkit.Cursors.Kind.Default);
     }
 }
