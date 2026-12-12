@@ -259,6 +259,7 @@
     </ItemGroup>
     <ItemGroup>
         <EmbeddedResource Include="Resources\SapphireLogo.png"><LogicalName>Sapphire.Logo.png</LogicalName></EmbeddedResource>
+        <EmbeddedResource Include="Resources\SapphireCrystal.png"><LogicalName>Sapphire.Crystal.png</LogicalName></EmbeddedResource>
     </ItemGroup>
     <ItemGroup>
         <!-- UI icons: SVG art beside them, exported by tools/export-icons.sh; PanelKit.Icon loads them by file name. -->

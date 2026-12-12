@@ -35,6 +35,7 @@ namespace Sapphire
 
             // ── settings menu (Ctrl+E) ──
             ["Features"] = "기능",
+            ["{0} of {1} on"] = "{1}개 중 {0}개 켜짐",
             ["Turns whole groups of features on and off. The master switch at the top right of the editor controls all of them together; here you choose which groups it switches."] = "기능 그룹을 통째로 켜고 끕니다. 에디터 우측 상단의 마스터 스위치가\n"
                 + "이 모두를 함께 제어하며, 여기서는 어떤 그룹을 켤지 고릅니다.",
             ["Event timeline"] = "이벤트 타임라인",

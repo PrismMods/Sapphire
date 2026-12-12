@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -43,7 +44,7 @@ namespace Sapphire.UI.Menu
 
         private static VisualElement Page(VisualElement p, string title, string description = null)
         {
-            C.PageHeader(p, title, null, o => o.Description = description);
+            PrismLib.UI.Toolkit.Suite.AlignHeader(C.PageHeader(p, title, null, o => o.Description = description).Root);
             return p;
         }
 
@@ -59,56 +60,122 @@ namespace Sapphire.UI.Menu
 
         // ── features ─────────────────────────────────────────────────────
 
-        private static void Features(VisualElement p)
+        private sealed class Feature
         {
-            Page(p, "Features", "Turns whole groups of features on and off. The master switch at the top right of the editor controls all of them together; here you choose which groups it switches.");
-
-            var c = C.Card(p, "Panels");
-            Toggle(c, "Event timeline", () => S.FeatTimeline, v => S.FeatTimeline = v);
-            Toggle(c, "Song waveform", () => S.EditorWaveform, v => S.EditorWaveform = v);
-            Toggle(c, "Event panels", () => S.FeatEventPanels, v => S.FeatEventPanels = v);
-            Toggle(c, "Pin event presets", () => S.EventPresetsFloating, v => S.EventPresetsFloating = v);
-            Toggle(c, "File menu bar", () => S.FeatFileBar, v => S.FeatFileBar = v);
-            Toggle(c, "Key hints", () => S.EditorKeyHints, v => S.EditorKeyHints = v);
-
-            c = C.Card(p, "Tools");
-            Toggle(c, "Sapphire tools", () => S.FeatToolsSapphire, v => S.FeatToolsSapphire = v);
-            Toggle(c, "MSM & MH tools", () => S.FeatToolsMods, v => S.FeatToolsMods = v);
-            Toggle(c, "Tempo map", () => S.FeatTempoMap, v => S.FeatTempoMap = v);
-            Toggle(c, "Experimental tools", () => S.FeatExperimental, v => S.FeatExperimental = v);
-
-            c = C.Card(p, "Tiles");
-            Toggle(c, "Effective BPM", () => S.EditorEffectiveBpm, v => S.EditorEffectiveBpm = v);
-            Toggle(c, "Angle to next beat", () => S.EditorBeatGap, v => S.EditorBeatGap = v);
-            Toggle(c, "Angle pad as angle input", () => S.EditorPadAngleInput, v => S.EditorPadAngleInput = v);
-            Toggle(c, "Fixed-size angle input", () => S.EditorPadAngleFixedSize, v => S.EditorPadAngleFixedSize = v);
-            Toggle(c, "Flip moves tile-position events too", () => S.FlipMovesPositionEvents, v => S.FlipMovesPositionEvents = v);
-
-            /* Edit mode and Play mode are switched from the mode chip above the timeline; a second
-               switch here only let the two disagree. */
-            c = C.Card(p, "Modes");
-            Toggle(c, "Quick chart", () => S.FeatQuickChart, v => S.FeatQuickChart = v,
-                "A charting mode turned on with the Q button on the editor toolbar. While it is on, the event timeline is hidden to clear the screen and its shortcuts, listed on the Keybinds page, become active.");
-            Toggle(c, "Autoplay in edit mode", () => S.EditorModeAutoplay, v => S.EditorModeAutoplay = v,
-                "Turns autoplay on when you start a play-test from edit mode. Off means you play it yourself.");
-            Toggle(c, "No-fail in play mode", () => S.PlayModeNoFail, v => S.PlayModeNoFail = v,
-                "Off lets failure apply for real. Useful when you want to feel your misses as you check.");
-
-            // The game's own editor preferences; Sapphire keeps no copy of them.
-            c = C.Card(p, "Autoplay pause");
-            Note(c, "These are the game's own editor settings; changing them here changes them in the game's settings too.");
-            GamePref(c, "Enable autoplay pause", () => !Persistence.disableLevelEditorPause, v => Persistence.disableLevelEditorPause = !v,
-                "Pauses and resumes autoplay while you play-test in the editor. Its key is on the Keybinds page.");
-            GamePref(c, "Hide editor UI during autoplay", () => Persistence.hideEditorUIDuringAutoplay, v => Persistence.hideEditorUIDuringAutoplay = v);
-            GamePref(c, "Hide game UI during autoplay", () => Persistence.hideGameplayUIDuringAutoplay, v => Persistence.hideGameplayUIDuringAutoplay = v);
+            internal string Label, Help;
+            internal Facet.Bind<bool> On;
         }
 
-        private static void GamePref(VisualElement p, string label, Func<bool> get, Action<bool> set, string help = null)
-            => C.Toggle(p, label, Facet.Bind.To(get, v =>
+        private static Feature F(string label, Func<bool> get, Action<bool> set, string help = null)
+            => new Feature { Label = label, On = Bind(get, set), Help = help };
+
+        // The game's own editor preferences; Sapphire keeps no copy of them.
+        private static Feature GamePref(string label, Func<bool> get, Action<bool> set, string help = null)
+            => new Feature { Label = label, Help = help, On = Facet.Bind.To(get, v =>
             {
                 try { set(v); Persistence.Save(false); }
                 catch (Exception ex) { SapphireLog.Log("Features: game setting failed: " + ex.Message); }
-            }), o => o.Help = help);
+            }) };
+
+        private static readonly (string Title, Feature[] Items)[] Groups =
+        {
+            ("Panels", new[]
+            {
+                F("Event timeline", () => S.FeatTimeline, v => S.FeatTimeline = v),
+                F("Song waveform", () => S.EditorWaveform, v => S.EditorWaveform = v),
+                F("Event panels", () => S.FeatEventPanels, v => S.FeatEventPanels = v),
+                F("Pin event presets", () => S.EventPresetsFloating, v => S.EventPresetsFloating = v),
+                F("File menu bar", () => S.FeatFileBar, v => S.FeatFileBar = v),
+                F("Key hints", () => S.EditorKeyHints, v => S.EditorKeyHints = v),
+            }),
+            ("Tools", new[]
+            {
+                F("Sapphire tools", () => S.FeatToolsSapphire, v => S.FeatToolsSapphire = v),
+                F("MSM & MH tools", () => S.FeatToolsMods, v => S.FeatToolsMods = v),
+                F("Tempo map", () => S.FeatTempoMap, v => S.FeatTempoMap = v),
+                F("Experimental tools", () => S.FeatExperimental, v => S.FeatExperimental = v),
+            }),
+            ("Tiles", new[]
+            {
+                F("Effective BPM", () => S.EditorEffectiveBpm, v => S.EditorEffectiveBpm = v),
+                F("Angle to next beat", () => S.EditorBeatGap, v => S.EditorBeatGap = v),
+                F("Angle pad as angle input", () => S.EditorPadAngleInput, v => S.EditorPadAngleInput = v),
+                F("Fixed-size angle input", () => S.EditorPadAngleFixedSize, v => S.EditorPadAngleFixedSize = v),
+                F("Flip moves tile-position events too", () => S.FlipMovesPositionEvents, v => S.FlipMovesPositionEvents = v),
+            }),
+            /* Edit mode and Play mode are switched from the mode chip above the timeline; a second
+               switch here only let the two disagree. */
+            ("Modes", new[]
+            {
+                F("Quick chart", () => S.FeatQuickChart, v => S.FeatQuickChart = v,
+                    "A charting mode turned on with the Q button on the editor toolbar. While it is on, the event timeline is hidden to clear the screen and its shortcuts, listed on the Keybinds page, become active."),
+                F("Autoplay in edit mode", () => S.EditorModeAutoplay, v => S.EditorModeAutoplay = v,
+                    "Turns autoplay on when you start a play-test from edit mode. Off means you play it yourself."),
+                F("No-fail in play mode", () => S.PlayModeNoFail, v => S.PlayModeNoFail = v,
+                    "Off lets failure apply for real. Useful when you want to feel your misses as you check."),
+            }),
+            ("Autoplay pause", new[]
+            {
+                GamePref("Enable autoplay pause", () => !Persistence.disableLevelEditorPause, v => Persistence.disableLevelEditorPause = !v,
+                    "Pauses and resumes autoplay while you play-test in the editor. Its key is on the Keybinds page."),
+                GamePref("Hide editor UI during autoplay", () => Persistence.hideEditorUIDuringAutoplay, v => Persistence.hideEditorUIDuringAutoplay = v),
+                GamePref("Hide game UI during autoplay", () => Persistence.hideGameplayUIDuringAutoplay, v => Persistence.hideGameplayUIDuringAutoplay = v),
+            }),
+        };
+
+        // Filled while on, so a glance shows what is running.
+        private static readonly Facet.Look FeatureTile = new Facet.Look
+        {
+            Bg = Facet.Role.RowHover, Text = Facet.Role.TextMuted, HoverBg = Facet.Role.RowAlt, HoverText = Facet.Role.Text,
+            SelectedBg = Facet.Role.Accent, SelectedText = Facet.Role.Text, FocusBorder = Facet.Role.Focus,
+        };
+
+        private static int _shown;   // 0 all, 1 on, 2 off
+
+        private static bool Listed(Feature f) => _shown == 0 || f.On.Get() == (_shown == 1);
+
+        private static void Features(VisualElement p)
+        {
+            var all = Groups.SelectMany(g => g.Items).ToArray();
+            var head = C.PageHeader(p, "Features", null, o =>
+            {
+                o.DescriptionText = () => string.Format(Loc.T("{0} of {1} on"), all.Count(f => f.On.Get()), all.Length);
+                o.Tooltip = "Turns whole groups of features on and off. The master switch at the top right of the editor controls all of them together; here you choose which groups it switches.";
+            });
+            PrismLib.UI.Toolkit.Suite.AlignHeader(head.Root);
+            C.Chips(head.Root, Facet.Bind.To(() => _shown, v => _shown = v), new[] { 0, 1, 2 }, v => v == 0 ? "All" : v == 1 ? "On" : "Off").Root.style.flexShrink = 0f;
+
+            foreach (var g in Groups)
+            {
+                var items = g.Items;
+                var c = C.Card(p, g.Title, o =>
+                {
+                    o.NoteText = () => items.Count(f => f.On.Get()) + " / " + items.Length;
+                    o.VisibleWhen = () => items.Any(Listed);
+                });
+                if (g.Title == "Autoplay pause")
+                    Note(c, "These are the game's own editor settings; changing them here changes them in the game's settings too.");
+                var grid = C.Tiles(c, o => o.Columns = 3);
+                Facet.Theme.Set(grid, SapphireMenu.Tiles());
+                // Facet sizes tiles from the gap as written; at some screen sizes the gap is drawn a little wider, and the last column would wrap.
+                Facet.Events.On<GeometryChangedEvent>(grid, e =>
+                {
+                    float w = Mathf.Floor((grid.contentRect.width - 1f) / 3f - grid[0].resolvedStyle.marginRight);
+                    if (w > 0f) foreach (var t in grid.Children()) t.style.width = w;
+                });
+                foreach (var f in items)
+                {
+                    var feature = f;
+                    var tile = C.Tile(grid, f.Label, f.On, o =>
+                    {
+                        o.Switch = false;
+                        o.Tooltip = feature.Help;
+                        o.VisibleWhen = () => Listed(feature);
+                    });
+                    Facet.Paint.Look(tile.Root, FeatureTile);
+                }
+            }
+        }
 
         // ── keybinds ─────────────────────────────────────────────────────
 

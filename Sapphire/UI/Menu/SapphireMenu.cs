@@ -57,7 +57,23 @@ namespace Sapphire.UI.Menu
         internal static void Dress()
         {
             if (_shell != null && _shell.Adapter.Host.Theme[Facet.Role.Accent] != Theme.Accent)
-                _shell.Adapter.Host.Theme.SetAccent(Theme.Accent);
+                Suite.SetAccent(_shell.Adapter.Host.Theme, Theme.Accent);
+            if (_tiles != null) MuteTiles();
+        }
+
+        private static Facet.Theme _tiles;
+
+        /// The menu's look with the accent sunk into the grey: a page of filled tiles in the full accent glares.
+        internal static Facet.Theme Tiles()
+        {
+            if (_tiles == null) { _tiles = Suite.Wear(new Facet.Theme()); MuteTiles(); }
+            return _tiles;
+        }
+
+        private static void MuteTiles()
+        {
+            var c = Color.Lerp(_tiles[Facet.Role.RowHover], Theme.Accent, 0.4f);
+            if (_tiles[Facet.Role.Accent] != c) Suite.SetAccent(_tiles, c);
         }
 
         internal static void Look() => _shell?.ApplyLook();
@@ -85,12 +101,12 @@ namespace Sapphire.UI.Menu
             });
 
             private List<SuiteCategory> _categories;
-            private Background? _logo;
+            private Background? _logo, _crystal;
 
-            private static Texture2D LoadLogo()
+            private static Texture2D LoadLogo(string name)
             {
-                var t = new Texture2D(2, 2, TextureFormat.RGBA32, true) { name = "SapphireLogo", hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Trilinear };
-                using (var s = typeof(SapphireMenu).Assembly.GetManifestResourceStream("Sapphire.Logo.png"))
+                var t = new Texture2D(2, 2, TextureFormat.RGBA32, true) { name = name, hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Trilinear };
+                using (var s = typeof(SapphireMenu).Assembly.GetManifestResourceStream(name))
                 using (var m = new System.IO.MemoryStream())
                 {
                     s.CopyTo(m);
@@ -100,11 +116,14 @@ namespace Sapphire.UI.Menu
             }
 
             public override Facet.Host Host => _host;
-            public override string WindowId => "sapphire.menu";
+            public override string WindowId => "sapphire.settings";
             public override string Title => "Sapphire";
-            public override Background? Logo => _logo ?? (_logo = Background.FromTexture2D(LoadLogo()));
+            public override Background? Logo => _logo ?? (_logo = Background.FromTexture2D(LoadLogo("Sapphire.Logo.png")));
+            public override Background? HeaderLogo => _crystal ?? (_crystal = Background.FromTexture2D(LoadLogo("Sapphire.Crystal.png")));
+            public override string Version => "v" + MainClass.ModVersion;
+            public override bool SidebarButton => false;
             public override string HomePage => "features";
-            public override float Scale => Mathf.Clamp(S.UiScale, 0.5f, 2f);
+            public override float Scale => Suite.FullSize * Mathf.Clamp(S.UiScale, 0.5f, 2f);
             public override bool KeepEscape => KeyInput.Active;
             // The same switch as the one in the editor's top right corner.
             public override Facet.Bind<bool> Master => Facet.Bind.To(() => S.EditorSuiteOn, v => S.EditorSuiteOn = v);
