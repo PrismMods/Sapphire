@@ -76,8 +76,6 @@ namespace Sapphire.UI.Menu
             if (_tiles[Facet.Role.Accent] != c) Suite.SetAccent(_tiles, c);
         }
 
-        internal static void Look() => _shell?.ApplyLook();
-
         // Suite.SansFonts is newer than the shell: without it the menu keeps Facet's own faces.
         private static string[][] Fonts() { try { return SuiteFonts(); } catch { return null; } }
         [MethodImpl(MethodImplOptions.NoInlining)]

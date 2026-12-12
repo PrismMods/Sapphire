@@ -357,8 +357,7 @@ namespace Sapphire.UI.Menu
                 "Which panels are open, and where, is kept for the rest of the session. With this on it is restored after the game restarts too; with it off it resets on each launch.");
 
             c = C.Card(p, "Appearance");
-            C.Slider(c, "UI scale", Bind(() => S.UiScale, v => { S.UiScale = Mathf.Clamp(v, 0.5f, 2f); SapphireMenu.Look(); }),
-                o => { o.Min = 0.5f; o.Max = 2f; o.Format = "0.00"; o.Step = 0.05f; });
+            SapphireMenu.Shell.ScaleRow(c, "UI scale", Bind(() => S.UiScale, v => S.UiScale = Mathf.Clamp(v, 0.5f, 2f)), 0.5f, 2f, 0.05f);
             C.Colour(c, "Accent colour", Bind(() => new Color(S.UiAccentR, S.UiAccentG, S.UiAccentB),
                 v => { UICore.ApplyAccent(v); SapphireMenu.Dress(); }));
             var anim = Group(c, "Panel animations", () => S.UiAnimations, v => S.UiAnimations = v);
