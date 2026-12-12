@@ -23,7 +23,7 @@ if [ "$1" = modlist ]; then
     esac
     curl -fsLI -o /dev/null "$URL" || { echo "$URL does not download yet: publish the GitHub release first." >&2; exit 1; }
     NOTES=$(gh release view "v$VERSION" -R PrismMods/Sapphire --json body -q .body)
-    modlist version create "sapphire@$VERSION" --branch "$BRANCH" --game-version "2.9.8+" \
+    modlist version create "sapphire@$VERSION" --branch "$BRANCH" --game-version "3.3.0+" \
         --file "umm=$URL" --changelog-file - <<< "$NOTES"
     exit
 fi

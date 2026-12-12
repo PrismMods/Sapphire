@@ -13,6 +13,8 @@
 </div>
 <br>
 
+Needs ADOFAI 3.3 or later. On ADOFAI 2.9.8, use [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11).
+
 ### Good to know
 
 - **Unofficial.** Sapphire isn't made by or affiliated with 7th Beat Games.
