@@ -5,22 +5,22 @@
 
 ## 1.0.0-a12
 
-**Needs ADOFAI 3.3 or later.** On ADOFAI 2.9.8, stay on [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11).
+**Requires ADOFAI 3.3 or later.** For ADOFAI 2.9.8, please continue to use [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11).
 
-**The settings key is now `Alt+E`** (`Option+E` on a Mac). It was `Ctrl+E`.
+**The settings key has changed to `Alt+E`** (`Option+E` on a Mac). The previous key was `Ctrl+E`.
 
 ### Settings menu
 
-- **A new settings menu**, in the same look as the other Prism mods and the Celestine loader, with the same pages: Features, Keybinds, Updates and Misc. The old panel is gone.
-- Features are shown as tiles, and a description shows when you hover a setting.
-- **UI scale** changes when you press its button, not while you drag the slider.
+- **Added a new settings menu** that matches the design of the other Prism mods and the Celestine loader. It replaces the previous panel and contains the same pages: Features, Keybinds, Updates and Misc.
+- Features are now displayed as tiles, and a description appears when hovering over a setting.
+- **UI scale** now changes when its button is pressed, rather than while the slider is being dragged.
 
-### Elsewhere
+### Other changes
 
-- Update notifications close on their own, except the one showing a download.
-- A number field's label keeps the resize cursor while the pointer moves over it.
-- The game log says the game is modded, as 7th Beat Games asks of mods.
-- Ships with PrismLib 1.0.1 and Facet 0.2.
+- Update notifications now close automatically, except for the one showing a download.
+- The label of a number field now keeps the resize cursor while the pointer moves over it.
+- The game log now states that the game is modded, as requested by 7th Beat Games.
+- PrismLib 1.0.1 and Facet 0.2 are included.
 
 Tested on ADOFAI 3.4.0 on macOS only.
 
@@ -362,22 +362,22 @@ Turn on **Experimental tools** on the Features tab. Their keybinds ship unbound.
 
 ## 1.0.0-a12
 
-**ADOFAI 3.3 이상이 필요합니다.** ADOFAI 2.9.8에서는 [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11)을 계속 사용하십시오.
+**ADOFAI 3.3 이상이 필요합니다.** ADOFAI 2.9.8에서는 [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11)을 계속 사용하시기 바랍니다.
 
-**설정 키가 `Alt+E`로 바뀌었습니다** (Mac은 `Option+E`). 기존 키는 `Ctrl+E`였습니다.
+**설정 키가 `Alt+E`로 변경되었습니다** (Mac은 `Option+E`). 기존 키는 `Ctrl+E`였습니다.
 
 ### 설정 메뉴
 
-- **새 설정 메뉴**. 다른 Prism 모드, Celestine 로더와 같은 디자인이며 기능, 단축키, 업데이트, 기타 페이지는 그대로입니다. 기존 패널은 없어졌습니다.
-- 기능을 타일로 표시하며, 설정에 마우스를 올리면 설명이 나옵니다.
-- **UI 크기**는 슬라이더를 움직이는 동안이 아니라 버튼을 눌렀을 때 바뀝니다.
+- 다른 Prism 모드 및 Celestine 로더와 동일한 디자인의 **새 설정 메뉴를 추가했습니다**. 기존 패널을 대체하며, 기능, 단축키, 업데이트, 기타 페이지 구성은 동일합니다.
+- 기능을 타일로 표시하며, 설정에 마우스를 올리면 설명이 표시됩니다.
+- **UI 크기**는 슬라이더를 움직이는 동안이 아니라 버튼을 누를 때 변경됩니다.
 
-### 그 밖에
+### 기타 변경 사항
 
-- 업데이트 알림이 저절로 닫힙니다. 다운로드 중인 알림은 닫히지 않습니다.
-- 숫자 입력란 이름 위에서 마우스를 움직여도 크기 조절 커서가 유지됩니다.
-- 7th Beat Games의 요청에 따라 게임 로그에 모드 사용을 표시합니다.
-- PrismLib 1.0.1과 Facet 0.2가 포함되어 있습니다.
+- 업데이트 알림이 자동으로 닫힙니다. 다운로드 중인 알림은 제외됩니다.
+- 숫자 입력란의 이름 위에서 마우스를 움직여도 크기 조절 커서가 유지됩니다.
+- 7th Beat Games의 요청에 따라 게임 로그에 모드 사용 여부를 표시합니다.
+- PrismLib 1.0.1과 Facet 0.2를 포함합니다.
 
 macOS의 ADOFAI 3.4.0에서만 테스트했습니다.
 
