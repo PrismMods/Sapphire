@@ -53,6 +53,8 @@ namespace Sapphire
             Logger = modEntry.Logger;
             ModPath = modEntry.Path;
             try { ModVersion = modEntry.Info.Version; } catch { ModVersion = ""; }
+            // 7th Beat Games' modding rules: the game's own log must say it is modded.
+            Debug.Log("This game is modded (Sapphire " + ModVersion + ").");
             Settings = Settings.Load<Settings>(modEntry);
             Settings.NormalizeModes();   // EDIT or PLAY, never neither
             Settings.EnsureDefaults();
