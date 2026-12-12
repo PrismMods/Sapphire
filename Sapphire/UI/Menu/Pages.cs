@@ -159,7 +159,7 @@ namespace Sapphire.UI.Menu
                 // Facet sizes tiles from the gap as written; at some screen sizes the gap is drawn a little wider, and the last column would wrap.
                 Facet.Events.On<GeometryChangedEvent>(grid, e =>
                 {
-                    float w = Mathf.Floor((grid.contentRect.width - 1f) / 3f - grid[0].resolvedStyle.marginRight);
+                    float w = Mathf.Floor(10f * ((grid.contentRect.width - 1f) / 3f - grid[0].resolvedStyle.marginRight)) / 10f;
                     if (w > 0f) foreach (var t in grid.Children()) t.style.width = w;
                 });
                 foreach (var f in items)
