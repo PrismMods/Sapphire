@@ -99,7 +99,7 @@ namespace Sapphire.UI.Menu
             });
 
             private List<SuiteCategory> _categories;
-            private Background? _logo, _crystal;
+            private Background? _crystal;
 
             private static Texture2D LoadLogo(string name)
             {
@@ -116,7 +116,6 @@ namespace Sapphire.UI.Menu
             public override Facet.Host Host => _host;
             public override string WindowId => "sapphire.settings";
             public override string Title => "Sapphire";
-            public override Background? Logo => _logo ?? (_logo = Background.FromTexture2D(LoadLogo("Sapphire.Logo.png")));
             public override Background? HeaderLogo => _crystal ?? (_crystal = Background.FromTexture2D(LoadLogo("Sapphire.Crystal.png")));
             public override string Version => "v" + MainClass.ModVersion;
             public override bool SidebarButton => false;

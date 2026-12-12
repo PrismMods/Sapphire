@@ -258,7 +258,6 @@
         <Compile Include="Properties\AssemblyInfo.cs" />
     </ItemGroup>
     <ItemGroup>
-        <EmbeddedResource Include="Resources\SapphireLogo.png"><LogicalName>Sapphire.Logo.png</LogicalName></EmbeddedResource>
         <EmbeddedResource Include="Resources\SapphireCrystal.png"><LogicalName>Sapphire.Crystal.png</LogicalName></EmbeddedResource>
     </ItemGroup>
     <ItemGroup>
