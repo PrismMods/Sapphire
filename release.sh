@@ -4,10 +4,29 @@
 # Usage:
 #   ./release.sh              dev build: Sapphire-<version>-dev-<githash>.zip, no version bump
 #   ./release.sh <version>    bump Info.json + VERSION.txt, build Sapphire-<version>.zip
+#   ./release.sh modlist [version]   list the published release on modlist.org
 #
 # The repo is private, so there's no updater pipeline — send the zip directly.
 
 set -e
+
+# modlist.org stores a link to the GitHub zip, so listing a version is a step of its own, run once
+# the release is up. Its changelog is the GitHub release's notes.
+if [ "$1" = modlist ]; then
+    VERSION="${2:-$(cat VERSION.txt)}"
+    URL="https://github.com/PrismMods/Sapphire/releases/download/v$VERSION/Sapphire-$VERSION.zip"
+    command -v modlist > /dev/null || { echo "The modlist command is missing: cargo install modlist, then modlist auth login." >&2; exit 1; }
+    case "$VERSION" in
+        *-a*) BRANCH=alpha ;;
+        *-b*) BRANCH=beta ;;
+        *) BRANCH=main ;;
+    esac
+    curl -fsLI -o /dev/null "$URL" || { echo "$URL does not download yet: publish the GitHub release first." >&2; exit 1; }
+    NOTES=$(gh release view "v$VERSION" -R PrismMods/Sapphire --json body -q .body)
+    modlist version create "sapphire@$VERSION" --branch "$BRANCH" --game-version "2.9.8+" \
+        --file "umm=$URL" --changelog-file - <<< "$NOTES"
+    exit
+fi
 
 # The PrismLib bootstrap sources Sapphire/Util vendors must match PrismLib's (PRISMLIB_ROOT, default
 # ../PrismLib-suite beside this repo; skipped when that checkout is absent).
@@ -38,6 +57,7 @@ if [ -n "$1" ]; then
     echo "Updated repository.json -> $VERSION ($URL)"
     echo "Publish: git add -A && git commit && git push; git tag v$VERSION && git push origin v$VERSION;"
     echo "         gh release create v$VERSION $ZIP_NAME --prerelease --title 'Sapphire $VERSION'"
+    echo "         ./release.sh modlist $VERSION"
 else
     VERSION=$(cat VERSION.txt)
     HASH=$(git rev-parse --short HEAD 2>/dev/null || echo nogit)

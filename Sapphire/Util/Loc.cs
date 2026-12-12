@@ -33,8 +33,9 @@ namespace Sapphire
         private static readonly Dictionary<string, string> Ko = new Dictionary<string, string>
         {
 
-            // ── settings panel (Ctrl+E) ──
+            // ── settings menu (Ctrl+E) ──
             ["Features"] = "기능",
+            ["{0} of {1} on"] = "{1}개 중 {0}개 켜짐",
             ["Turns whole groups of features on and off. The master switch at the top right of the editor controls all of them together; here you choose which groups it switches."] = "기능 그룹을 통째로 켜고 끕니다. 에디터 우측 상단의 마스터 스위치가\n"
                 + "이 모두를 함께 제어하며, 여기서는 어떤 그룹을 켤지 고릅니다.",
             ["Event timeline"] = "이벤트 타임라인",
@@ -53,8 +54,6 @@ namespace Sapphire
             ["General"] = "일반",
             ["Quick chart"] = "빠른 차팅",
             ["Quick chart mode"] = "빠른 차팅 모드",
-            ["A charting mode turned on with the Q button on the editor toolbar. While it is on, the event timeline is hidden to clear the screen and the shortcuts below become active."] = "에디터 툴바의 Q 버튼으로 켜는 차팅 모드입니다. 켜져 있는 동안에는 화면을\n"
-                + "비우기 위해 이벤트 타임라인이 숨겨지고 아래 단축키가 활성화됩니다.",
             ["I — swirl on/off on the selected tile(s)"] = "I — 선택한 타일의 소용돌이 켜기/끄기",
             ["O — set speed on the selected tile"] = "O — 선택한 타일에 속도 설정",
             ["[ / ] — halve / double that tile's speed"] = "[ / ] — 해당 타일 속도를 절반 / 두 배로",
@@ -71,7 +70,19 @@ namespace Sapphire
             ["Pause key"] = "일시정지 키",
             ["Language"] = "언어",
             ["Keybinds"] = "단축키",
-            // ── settings tabs (Sept 2026 split: Features / Keybinds / Updates / Misc) ──
+            // ── settings menu ──
+            ["A charting mode turned on with the Q button on the editor toolbar. While it is on, the event timeline is hidden to clear the screen and its shortcuts, listed on the Keybinds page, become active."] = "에디터 툴바의 Q 버튼으로 켜는 차팅 모드입니다. 켜져 있는 동안에는 화면을\n"
+                + "비우기 위해 이벤트 타임라인이 숨겨지고, 단축키 페이지에 있는 전용 단축키가 활성화됩니다.",
+            ["Pauses and resumes autoplay while you play-test in the editor. Its key is on the Keybinds page."] = "에디터에서 플레이 테스트하는 동안 자동플레이를 멈추고 다시 시작합니다. 키는 단축키 페이지에 있습니다.",
+            ["Mod enabled"] = "모드 사용",
+            ["Search"] = "검색",
+            ["Panels"] = "패널",
+            ["Check for updates"] = "업데이트 확인",
+            ["Skip"] = "건너뛰기",
+            ["Skipped version"] = "건너뛴 버전",
+            ["Sapphire's menu could not open"] = "Sapphire 메뉴를 열 수 없습니다",
+            ["Update your other Prism mods, then restart the game."] = "다른 Prism 모드를 업데이트한 뒤 게임을 다시 시작하세요.",
+            ["Open"] = "열기",
             ["Misc"] = "기타",
             ["Play mode"] = "플레이 모드",
             ["Enable no-fail"] = "노페일 켜기",
@@ -82,7 +93,6 @@ namespace Sapphire
             ["Toolbar"] = "도구 모음",
             ["Remove toolbar shortcuts"] = "도구 모음 단축키 제거",
             ["With nothing selected, digits 1-0 no longer switch the active toolbar tool, so a stray keypress mid-chart cannot swap tools under you. With a tile selected they still pick dock events."] = "아무것도 선택하지 않았을 때 숫자 1~0으로 도구 모음의 도구를 바꾸지 않습니다. 채보 중 잘못 누른 키 때문에 도구가 바뀌는 일이 없습니다. 타일을 선택했을 때는 여전히 독 이벤트를 고릅니다.",
-            ["Its keys are on the Keybinds tab."] = "이 모드의 키는 단축키 탭에 있습니다.",
             ["Latest"] = "최신",
             ["Install"] = "설치",
             ["Skip this version"] = "이 버전 건너뛰기",
@@ -1206,7 +1216,6 @@ namespace Sapphire
             ["Minimize"] = "최소화",
             ["Autoplay"] = "자동플레이",
             ["These are the game's own editor settings; changing them here changes them in the game's settings too."] = "게임 자체의 에디터 설정입니다. 여기서 바꾸면 게임 설정에도 그대로 반영됩니다.",
-            ["Pauses and resumes autoplay while you play-test in the editor. Its key is on the Keybinds tab."] = "에디터에서 플레이 테스트하는 동안 자동플레이를 일시정지하고 다시 재생합니다. 키는 단축키 탭에 있습니다.",
             ["Hide editor UI during autoplay"] = "자동플레이 중 에디터 UI 숨기기",
             ["Hide game UI during autoplay"] = "자동플레이 중 게임 UI 숨기기",
 

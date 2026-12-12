@@ -189,16 +189,13 @@ namespace Sapphire
         public bool PersistPanelLayout = false;
         public List<PanelStateDto> PanelStates = new List<PanelStateDto>();
 
-        // Settings panel (Ctrl+E) preferences. Scale + accent are exposed on the Misc tab; the
+        // The menu's (Ctrl+E) look. Scale + accent are exposed on its Misc page; the
         // font name is kept for the loader but has no picker — Sapphire ships one font.
         public float UiScale = 1.0f;
         public string UiFontName = "Paperlogy-4Regular";
         public float UiAccentR = 0.231f;   // sapphire blue (the mod's namesake)
         public float UiAccentG = 0.451f;
         public float UiAccentB = 0.949f;
-        // Panel dimensions are saved across sessions; position is not (always re-centered).
-        public float UiPanelWidth = 840f;
-        public float UiPanelHeight = 540f;
 
         // Chart helper's mischart check: how far a tile may sit from its onset before it is flagged.
         public float ChartCheckToleranceMs = 5f;

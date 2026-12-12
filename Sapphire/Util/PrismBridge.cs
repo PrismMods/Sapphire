@@ -55,7 +55,7 @@ namespace Sapphire
             PrismLib.Prism.Log = SapphireLog.Log;
             PrismLib.Keys.KeyName = i => ((KeyCode)i).ToString();
             // So the other mods' scroll-zoom and click handling can stand down over our panels.
-            me.ReportPointerOverUi(() => UI.UICore.IsOpen || UI.PanelKit.AnyPanelHovered());
+            me.ReportPointerOverUi(() => UI.PanelKit.AnyPanelHovered());
             RegisterKeys(me);
 
             // What this mod contributes to the shared debug window. Pulled, never pushed: the
@@ -85,7 +85,7 @@ namespace Sapphire
                     if (Keybinds.Alt(d.Id)) m |= PrismLib.KeyMods.Alt;
                     me.BindKey(d.Id.ToString(), (int)key, m, Loc.T(d.Label));
                 }
-                // Not in the Bind table: the settings panel's own toggle, hardcoded in UICore.
+                // Not in the Bind table: the menu's own toggle, hardcoded in UICore.
                 me.BindKey("SettingsPanel", (int)KeyCode.E, PrismLib.KeyMods.Ctrl, "Open the settings panel");
                 me.BindKey("DebugPanel", (int)KeyCode.D, PrismLib.KeyMods.Alt, "Open the debug panel");
                 me.BindKey("SettingsPanelPrism", (int)KeyCode.P, PrismLib.KeyMods.Alt, "Open the Prism settings panel");
@@ -270,10 +270,10 @@ namespace Sapphire
             // by another door. Staggered so the two builds never land on the same frame.
             else if (_settings == null && Available && Time.frameCount > 420) BuildSettings();
             // Alt+P: every Prism mod's settings, drawn from the schema they describe.
-            if (alt && pDown) ToggleSettings();
+            if (alt && pDown && !MenuCapturing) ToggleSettings();
             if (_settings != null) _settings.Tick();
             // A capture in progress owns the keyboard: do not also open a window with it.
-            if (PrismLib.Bootstrap.PrismSettingRows.Capturing) return;
+            if (PrismLib.Bootstrap.PrismSettingRows.Capturing || MenuCapturing) return;
             if (alt && dDown && !UI.FieldNav.Typing) ToggleDebug();
             if (_debug != null) _debug.Tick();
         }
@@ -637,11 +637,46 @@ namespace Sapphire
         private static void PromptRestartUi(string mod, Func<int> read, Action<int> write)
             => RestartPrompt.Request(mod, read, write);
 
+        // ── the menu ─────────────────────────────────────────────────────────
+
+        /* SapphireMenu stands on PrismLib.UI's suite shell, which an older copy loaded first by
+           another mod does not have. Only the NoInlining methods name it; when one throws there is
+           no menu for the rest of the session, and Ctrl+E says why. */
+        private static bool _menuUp, _noMenu;
+
+        internal static void ToggleMenu()
+        {
+            if (_noMenu) { UI.UpdateToast.MenuNotice++; return; }
+            try
+            {
+                WireWindowStore();
+                _menuUp = true;
+                MenuToggle();
+            }
+            catch (Exception e)
+            {
+                _menuUp = false;
+                _noMenu = true;
+                UI.UpdateToast.MenuNotice++;
+                SapphireLog.Log("[menu] could not open: " + e);
+            }
+        }
+
+        internal static bool MenuCapturing { get { return _menuUp && MenuCapturingNow(); } }
+
+        internal static void TickMenu() { if (_menuUp) MenuTick(); }
+
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void MenuToggle() => UI.Menu.SapphireMenu.Toggle();
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void MenuTick() => UI.Menu.SapphireMenu.Tick();
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void MenuDispose() => UI.Menu.SapphireMenu.Dispose();
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool MenuCapturingNow() => UI.Menu.KeyInput.Active;
+
         /* Callable with PrismLib absent, so it mentions no PrismLib type: the debug window is a
            PrismLib.UI object that exists either way, and everything else is behind Available in a
            method that is only ever JITted when the library is there. */
         internal static void Shutdown()
         {
+            if (_menuUp) { _menuUp = false; try { MenuDispose(); } catch { } }
             if (_debug != null) { _debug.Dispose(); _debug = null; }
             if (_settings != null) { _settings.Dispose(); _settings = null; }
             PrismLib.Bootstrap.PrismSettingRows.Cancel();

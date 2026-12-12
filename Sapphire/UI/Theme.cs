@@ -37,63 +37,15 @@ namespace Sapphire.UI
         public static Color Accent   { get; private set; } = new Color(0.604f, 0.706f, 1f, 1f);
         public static Color ToggleOn { get; private set; } = new Color(0.604f, 0.706f, 1f, 1f);
 
-        // Preset accent swatches for the UI page. Sharp, saturated, single-tone.
-        public static readonly Color[] AccentPresets = new[]
-        {
-            new Color(0.604f, 0.706f, 1.000f, 1f), // periwinkle (default)
-            new Color(0.886f, 0.404f, 0.427f, 1f), // soft red
-            new Color(0.957f, 0.694f, 0.345f, 1f), // amber
-            new Color(0.667f, 0.851f, 0.467f, 1f), // green
-            new Color(0.486f, 0.812f, 0.812f, 1f), // teal
-            new Color(0.788f, 0.612f, 0.957f, 1f), // lavender
-            new Color(0.957f, 0.541f, 0.741f, 1f), // pink
-            new Color(0.85f,  0.85f,  0.85f,  1f), // monochrome
-        };
-
-        public static void ApplyAccent(Color color, GameObject canvasRoot = null)
+        public static void ApplyAccent(Color color)
         {
             color.a = 1f;
             Accent = color;
             ToggleOn = color;
             PushTokens();
-
-            if (canvasRoot == null) return;
-            // Only touch graphics that explicitly declare themselves accent-tinted via a marker.
-            // Walking-and-matching by color was unreliable: any Graphic that happened to currently
-            // equal the accent (notably swatch presets) would be repainted, corrupting them.
-            var fills = canvasRoot.GetComponentsInChildren<AccentFill>(true);
-            for (int i = 0; i < fills.Length; i++)
-            {
-                var m = fills[i]; if (m == null || !m.Active) continue;
-                var g = m.GetComponent<Graphic>(); if (g == null) continue;
-                var c = color; c.a = g.color.a;
-                g.color = c;
-            }
-            var borders = canvasRoot.GetComponentsInChildren<AccentBorder>(true);
-            for (int i = 0; i < borders.Length; i++)
-            {
-                var m = borders[i]; if (m == null || !m.Active) continue;
-                var rrg = m.GetComponent<RoundedRectGraphic>(); if (rrg == null) continue;
-                var c = color; c.a = rrg.BorderColor.a;
-                rrg.BorderColor = c;
-            }
         }
 
-        // Panel is all TextMeshPro: ApplyFont sweeps every TMP_Text under the canvas and
-        // restamps the asset. Called on build (before widgets exist, just caches) and when
-        // the user picks a panel font.
-        public static void ApplyFont(TMP_FontAsset font, GameObject canvasRoot = null)
-        {
-            if (font == null) return;
-            _font = font;
-            if (canvasRoot == null) return;
-            var texts = canvasRoot.GetComponentsInChildren<TMP_Text>(true);
-            for (int i = 0; i < texts.Length; i++)
-            {
-                if (texts[i] != null) texts[i].font = font;
-            }
-        }
-
+        public static void ApplyFont(TMP_FontAsset font) { if (font != null) _font = font; }
 
         private static TMP_FontAsset _font;
         public static TMP_FontAsset TmpFont
