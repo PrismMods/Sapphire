@@ -1,7 +1,7 @@
 # Sapphire
 
 ADOFAI editor-suite mod (UnityModManager) by QuartzTeam, split out of Topaz in July 2026.
-Standalone: carries its own copy of Topaz's UI framework. Settings panel opens with Ctrl+E.
+Standalone: carries its own copy of Topaz's UI framework. The settings menu opens with Ctrl+E.
 
 ## Build & deploy
 
@@ -32,10 +32,13 @@ Standalone: carries its own copy of Topaz's UI framework. Settings panel opens w
     run), shape library + store, quick chart, Hz tool.
   - `ModTools/` — the ported MSM / MappingHelper tools and their engines.
   - `Level/` — level settings menu, game settings, artist picker, decoration inspector.
-- `UI/` — panel framework carried from Topaz (UICore/UIBuilder/TabRail/PageStack/Theme +
-  `PanelKit`, the floating-window shell every palette is built on).
-  Settings panel = four tabs, one file each under `UI/Pages/` (Features / Keybinds /
-  Updates / Misc). Rebindable hotkeys: `Util/Keybinds.cs`.
+- `UI/` — the editor panels' uGUI framework (UICore/UIBuilder/Theme + `PanelKit`, the
+  floating-window shell every palette is built on). Rebindable hotkeys: `Util/Keybinds.cs`.
+- `UI/Menu/` — the settings menu, on PrismLib.UI's suite shell (UI Toolkit, through Facet):
+  `SapphireMenu` (host, adapter, key capture), `Pages` (Features / Keybinds / Updates / Misc).
+  Only `PrismBridge`'s NoInlining methods may name it: an older PrismLib.UI loaded first by
+  another mod has no shell, and Ctrl+E then shows a toast instead. A switch with settings under
+  it stands before its label; a plain one stays at the row's end.
 - `Util/Tweaks.cs` — autoplay-pause key (transpiler target), Editor Mode, tile angle.
 - Game types are researched from an IL dump: `monodis Assembly-CSharp.dll > /tmp/acs.il`,
   then grep. Verify field/method accessibility there before writing code.

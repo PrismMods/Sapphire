@@ -1530,7 +1530,7 @@ namespace Sapphire.UI
         private static readonly Dictionary<string, Sprite> _icons = new Dictionary<string, Sprite>();
         // Unity 6 added ReadOnlySpan overloads; net48's mscorlib has no Span, so a direct call
         // fails to bind (CS7069). The byte[] overload, by exact signature.
-        private static readonly System.Reflection.MethodInfo _loadImage = typeof(ImageConversion).GetMethod(
+        internal static readonly System.Reflection.MethodInfo LoadImage = typeof(ImageConversion).GetMethod(
             "LoadImage", new[] { typeof(Texture2D), typeof(byte[]), typeof(bool) });
 
         internal static Sprite IconSprite(string name)
@@ -1548,7 +1548,7 @@ namespace Sapphire.UI
                     // Mipmapped + trilinear: the 48px source is shown at 24-48px depending on the screen.
                     var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true)
                     { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontUnloadUnusedAsset };
-                    _loadImage.Invoke(null, new object[] { tex, bytes, false });
+                    LoadImage.Invoke(null, new object[] { tex, bytes, false });
                     /* The PNG is used as an alpha mask. Exporters write black under transparent
                        pixels, which filtering and the mips would blend in as a dark fringe. */
                     var px = tex.GetPixels32();

@@ -69,6 +69,10 @@
         <!-- Compile-time only: the running copy is installed and loaded by PrismBootstrap, which
              is why Private is False. Refresh with lib/update-prismlib.sh. -->
         <!-- Shipped in the mod folder, not installed: the UI half needs no shared instance. -->
+        <Reference Include="Facet.0.2">
+            <HintPath>$(MSBuildProjectDirectory)/../lib/Facet.0.2.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
         <Reference Include="PrismLib.UI">
             <HintPath>$(MSBuildProjectDirectory)/../lib/PrismLib.UI.dll</HintPath>
             <Private>False</Private>
@@ -123,8 +127,9 @@
         <Compile Include="Editor\Events\EditorPatterns.cs" />
         <Compile Include="Editor\Events\EditorTrackKit.cs" />
         <Compile Include="UI\UICore.cs" />
-        <Compile Include="UI\TabRail.cs" />
-        <Compile Include="UI\PageStack.cs" />
+        <Compile Include="UI\Menu\SapphireMenu.cs" />
+        <Compile Include="UI\Menu\Pages.cs" />
+        <Compile Include="UI\Menu\Icons.cs" />
         <Compile Include="UI\Theme.cs" />
         <Compile Include="UI\DragHandle.cs" />
         <Compile Include="UI\FileBrowserKit.cs" />
@@ -139,10 +144,6 @@
         <Compile Include="UI\ColorWheel.cs" />
         <Compile Include="UI\EditorDropdown.cs" />
         <Compile Include="UI\ShapePathGraphic.cs" />
-        <Compile Include="UI\Pages\PageFeatures.cs" />
-        <Compile Include="UI\Pages\PageKeybinds.cs" />
-        <Compile Include="UI\Pages\PageUpdates.cs" />
-        <Compile Include="UI\Pages\PageMisc.cs" />
         <Compile Include="UI\Pages\KeyTokens.cs" />
         <Compile Include="Util\SapphireLog.cs" />
         <Compile Include="Util\Loc.cs" />
@@ -155,7 +156,6 @@
         <Compile Include="Util\FontLoader.cs" />
         <Compile Include="Util\GameCompat.cs" />
         <Compile Include="Util\TmpShadow.cs" />
-        <Compile Include="Util\KeyListener.cs" />
         <Compile Include="Util\Keybinds.cs" />
         <Compile Include="Util\PrismBootstrap.cs" />
         <Compile Include="Util\PrismGate.cs" />
@@ -256,6 +256,9 @@
         <Compile Include="Patches\Patches.cs" />
         <Compile Include="Patches\MultitrackSwapPatches.cs" />
         <Compile Include="Properties\AssemblyInfo.cs" />
+    </ItemGroup>
+    <ItemGroup>
+        <EmbeddedResource Include="Resources\SapphireLogo.png"><LogicalName>Sapphire.Logo.png</LogicalName></EmbeddedResource>
     </ItemGroup>
     <ItemGroup>
         <!-- UI icons: SVG art beside them, exported by tools/export-icons.sh; PanelKit.Icon loads them by file name. -->

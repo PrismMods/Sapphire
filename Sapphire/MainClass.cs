@@ -43,7 +43,6 @@ namespace Sapphire
         private static UnityModManager.ModEntry _modEntry;
         // Retry init on first scene load when koren UMM loaded us before game statics were ready.
         private static bool _deferredApplyPending;
-        private static bool _forceReloadPending;
         private static GameObject _tickerGo;
         // A MonoBehaviour any module can hang a coroutine on (audio decode, for one).
         internal static MonoBehaviour Runner;
@@ -73,9 +72,9 @@ namespace Sapphire
 
         private static void OnGUI(UnityModManager.ModEntry modEntry)
         {
-            GUILayout.Label("Settings live in the in-game panel (Ctrl+E).");
-            if (GUILayout.Button("Open Settings Panel", GUILayout.ExpandWidth(false)))
-                UICore.Open();
+            GUILayout.Label("Settings live in the in-game menu (Ctrl+E).");
+            if (GUILayout.Button("Open Settings", GUILayout.ExpandWidth(false)))
+                PrismBridge.ToggleMenu();
         }
 
         private static void OnSaveGUI(UnityModManager.ModEntry modEntry) => Settings.Save(modEntry);
@@ -155,7 +154,7 @@ namespace Sapphire
             try
             {
                 availableFonts = FontLoader.ScanFonts(_modEntry.Path);
-                BuildUI();
+                UICore.Initialize(Settings, () => { }, availableFonts);
                 EnsureTicker();
                 return true;
             }
@@ -164,23 +163,6 @@ namespace Sapphire
                 SapphireLog.Log("Eager init deferred (game/engine not ready): " + ex.Message);
                 return false;
             }
-        }
-
-        private static void BuildUI()
-        {
-            UICore.Initialize(_modEntry, Settings, () => { }, availableFonts);
-            UICore.SetTabBuilder(BuildTabs); // re-runnable, so RebuildBody() can re-localize the body
-            BuildTabs();
-        }
-
-        // Four tabs. Names go through Loc so the rail re-localizes with the body on a language
-        // change; TabLabelGuard keeps the game's own localizer from rewriting them afterwards.
-        private static void BuildTabs()
-        {
-            UICore.Tabs.AddTab(Loc.T("Features"), PageFeatures.Build);
-            UICore.Tabs.AddTab(Loc.T("Keybinds"), PageKeybinds.Build);
-            UICore.Tabs.AddTab(Loc.T("Updates"),  PageUpdates.Build);
-            UICore.Tabs.AddTab(Loc.T("Misc"),     PageMisc.Build);
         }
 
         // The editor features tick per frame; Sapphire has no overlay component to ride,
@@ -270,7 +252,7 @@ namespace Sapphire
                 if (++_esFrame >= 45) { _esFrame = 0; UICore.DedupEventSystem(); SapphireLog.Flush(); }
                 UI.FieldNav.Poll();   // before any module reads a key
 
-                /* The panel hotkey and Prism polls ride this ticker, not UMM's OnUpdate: on 2.9
+                /* The menu hotkey and Prism polls ride this ticker, not UMM's OnUpdate: on 2.9
                    under MelonLoader's UMM bridge, UMM's own Update never runs (Ctrl+F10 is dead
                    too), so OnUpdate never fires. Caught here because nothing below is. */
                 try
@@ -283,7 +265,6 @@ namespace Sapphire
                     {
                         PrismLib.Bootstrap.PrismGate.Tick("Sapphire", harmony.Id);
                     }
-                    if (_forceReloadPending) { _forceReloadPending = false; DoForceReload(); }
                 }
                 catch (Exception ex)
                 {
@@ -474,27 +455,6 @@ namespace Sapphire
             }
         }
 
-        internal static void RequestForceReload() => _forceReloadPending = true;
-
-        private static void DoForceReload()
-        {
-            try
-            {
-                bool wasOpen = UICore.IsOpen;
-                var oldFonts = availableFonts;
-                availableFonts = FontLoader.ScanFonts(_modEntry.Path);
-                UICore.Dispose();
-                BuildUI();
-                if (wasOpen) UICore.Open();
-                FontLoader.DestroyTmpAssets(oldFonts);
-                SapphireLog.Log("[Sapphire] Force reload complete (" + availableFonts.Count + " fonts)");
-            }
-            catch (Exception ex)
-            {
-                SapphireLog.Log("[Sapphire] Force reload failed: " + ex);
-            }
-        }
-
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             UICore.ArmDedup();   // a fresh scene may bring its own EventSystem
@@ -610,7 +570,6 @@ namespace Sapphire
             }
             // Runtime-created TMP assets would otherwise pile up across hot reloads.
             FontLoader.DestroyTmpAssets(availableFonts);
-            UICore.Dispose();
             SapphireLog.Flush();   // don't lose the tail of the session's log
         }
     }

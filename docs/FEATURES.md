@@ -12,7 +12,7 @@ This page is a running summary of what Sapphire does. It will be updated as feat
 ## Getting started
 
 - **Master switch** — the power button (top-right) gates the entire suite. Off = vanilla editor.
-- **Settings** — `Ctrl+E` opens the settings panel (skin accent, toggles, module options).
+- **Settings** — `Ctrl+E` opens the settings menu (skin accent, toggles, module options, search).
 - **Manual** — the `?` button beside the active tool opens the in-editor instruction manual.
 
 ---
@@ -668,7 +668,7 @@ right sidebar works the same way; it just starts with no tabs on it.
   alone, for a level that has neither: the tempo estimate never looks at the chart, and feeding
   it back into the phase fold gives the grid too.
 - **Colour wheel** — every colour value in Sapphire (level settings, event inspector,
-  decorations, particles, and the accent colour in Ctrl+E) opens an HSV wheel with an SV square,
+  decorations and particles) opens an HSV wheel with an SV square,
   RGB and HSV fields, a hex field and an alpha slider when the value carries one. Click the
   swatch beside the hex field to open it; the value commits when you release the drag, so a drag
   costs one undo step rather than one per frame.
