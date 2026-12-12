@@ -30,7 +30,7 @@ namespace Sapphire.UI.Menu
             => Facet.Bind.To(get, v => { set(v); UICore.OnSettingsChanged?.Invoke(); });
 
         private static void Toggle(VisualElement p, string label, Func<bool> get, Action<bool> set, string help = null)
-            => C.Toggle(p, label, Bind(get, set), o => o.Help = help);
+            => C.Toggle(p, label, Bind(get, set), o => o.Tooltip = help);
 
         // As in Celestine, a switch with settings under it stands before its label; a plain one stays at the row's end.
         private static VisualElement Group(VisualElement p, string label, Func<bool> get, Action<bool> set)
@@ -38,6 +38,7 @@ namespace Sapphire.UI.Menu
             var body = C.ToggleGroup(p, label, Bind(get, set), out var c);
             var s = c.Root.Q("control") ?? c.Input;
             c.Root.Insert(0, s);
+            s.style.marginLeft = 0f;
             s.style.marginRight = 10f;
             return body;
         }
@@ -153,8 +154,6 @@ namespace Sapphire.UI.Menu
                     o.NoteText = () => items.Count(f => f.On.Get()) + " / " + items.Length;
                     o.VisibleWhen = () => items.Any(Listed);
                 });
-                if (g.Title == "Autoplay pause")
-                    Note(c, "These are the game's own editor settings; changing them here changes them in the game's settings too.");
                 var grid = C.Tiles(c, o => o.Columns = 3);
                 Facet.Theme.Set(grid, SapphireMenu.Tiles());
                 // Facet sizes tiles from the gap as written; at some screen sizes the gap is drawn a little wider, and the last column would wrap.
@@ -182,7 +181,6 @@ namespace Sapphire.UI.Menu
         private static void Binds(VisualElement p)
         {
             Page(p, "Keybinds");
-            Note(C.Card(p, null), "Click a key to rebind it. The Shift and Alt state at the moment you press is saved with it, so Shift+G binds Shift+G and a plain G binds G. The game editor registers 17 tile-placement keys (a b c d e h j m n q s t v w x y z) with and without Shift, so those letters clash even with Shift held — Alt+letter is free except Alt+A, Alt+B, Alt+F and Alt+N. The defaults use only keys that do not clash.");
 
             // The table lists a late addition apart from its group, so the groups are gathered here.
             var seen = new System.Collections.Generic.HashSet<string>();
@@ -254,7 +252,6 @@ namespace Sapphire.UI.Menu
         {
             if (!_checked) { _checked = true; SelfCheck(); }
             Page(p, "Updates");
-            Note(C.Card(p, null), "Sapphire checks GitHub releases once per session and shows a toast when a newer build is available. Clicking it downloads and installs the build over this copy; the new version takes effect after the game restarts. Downloads are verified against the checksum GitHub publishes.");
 
             var c = C.Card(p, null);
             C.Info(c, "Installed", () => "v" + MainClass.ModVersion);
@@ -348,7 +345,6 @@ namespace Sapphire.UI.Menu
             C.Choice(c, "Language", Bind(() => Mathf.Clamp(S.UiLanguage, 0, 2), v => S.UiLanguage = v), o =>
             {
                 o.Items = Languages;
-                o.Help = "Language for the Sapphire editor UI and help. Auto follows the game's setting.";
             });
             Toggle(c, "Invert scroll direction", () => S.InvertScroll, v => S.InvertScroll = v);
             Toggle(c, "Exclude tile selection from undo history", () => S.UndoSkipSelection, v => S.UndoSkipSelection = v,
@@ -361,7 +357,6 @@ namespace Sapphire.UI.Menu
             C.Colour(c, "Accent colour", Bind(() => new Color(S.UiAccentR, S.UiAccentG, S.UiAccentB),
                 v => { UICore.ApplyAccent(v); SapphireMenu.Dress(); }));
             var anim = Group(c, "Panel animations", () => S.UiAnimations, v => S.UiAnimations = v);
-            Note(anim, "Panels fade briefly and grow slightly as they open and close. Off makes them appear and disappear instantly.");
             C.Slider(anim, "Animation duration (s)", Bind(() => S.UiAnimSeconds, v => S.UiAnimSeconds = v),
                 o => { o.Min = 0f; o.Max = UiAnim.MaxSec; o.Format = "0.00"; o.Step = 0.01f; });
 
