@@ -77,7 +77,7 @@ namespace Sapphire.UI
                         Key = "avail:" + info.Tag,
                         Title = Loc.T("Update available") + ": " + info.Tag,
                         Hint = !string.IsNullOrEmpty(info.Name) ? info.Name : Loc.T("Click to update"),
-                        AutoHide = true,          // only the actionable card times out
+                        AutoHide = true,          // every card but the download's times out
                         OnClick = () => UpdateService.Install(),
                     };
 
@@ -98,6 +98,7 @@ namespace Sapphire.UI
                         Title = Loc.T("Update installed"),
                         Hint = Loc.T("Restart the game to apply it"),
                         Width = 400f,
+                        AutoHide = true,
                     };
 
                 case UpdateStatus.Failed:
@@ -110,6 +111,7 @@ namespace Sapphire.UI
                         Key = "failed:" + UpdateService.Message,
                         Title = Loc.T("Update failed"),
                         Hint = UpdateService.Message,
+                        AutoHide = true,
                         OnClick = () => UpdateService.Check(true),
                     };
 
