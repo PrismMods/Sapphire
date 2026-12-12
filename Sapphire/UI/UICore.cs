@@ -98,12 +98,14 @@ namespace Sapphire.UI
         {
             PrismBridge.TickMenu();
             if (PrismBridge.MenuCapturing) return;   // the key is being bound, not pressed
-            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-            // Exactly Ctrl+E: Ctrl+Shift+E is the game's open-the-editor chord, and opening the
-            // menu on the way into the editor stacked the two.
-            bool extra = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
-                || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
-            if (ctrl && !extra && Input.GetKeyDown(KeyCode.E)) PrismBridge.ToggleMenu();
+            // Alt+E, with the Prism chords (Alt+P settings, Alt+D debug). Through PrismBridge's
+            // MacKeys wrappers: Unity drops letters while Option is held on macOS.
+            bool alt = PrismBridge.KeyHeld(KeyCode.LeftAlt) || PrismBridge.KeyHeld(KeyCode.RightAlt);
+            // Exactly Alt+E: Ctrl+Shift+E is the game's open-the-editor chord, and Windows reports
+            // AltGr (AltGr+E types the euro sign) as Ctrl+Alt.
+            bool extra = PrismBridge.KeyHeld(KeyCode.LeftShift) || PrismBridge.KeyHeld(KeyCode.RightShift)
+                || PrismBridge.KeyHeld(KeyCode.LeftControl) || PrismBridge.KeyHeld(KeyCode.RightControl);
+            if (PrismBridge.KeyDown(KeyCode.E) && alt && !extra) PrismBridge.ToggleMenu();
         }
     }
 

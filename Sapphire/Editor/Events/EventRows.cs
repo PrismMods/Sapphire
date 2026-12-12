@@ -649,7 +649,7 @@ namespace Sapphire
 
         // ── builders (parented to the given content; reused by panels + tab rails) ──
 
-        /* Per-property enable toggle — the ring+dot radio from the Ctrl+E settings menu
+        /* Per-property enable toggle — the ring+dot radio from the Alt+E settings menu
            (square-aligned, centered on the row), not the old glyph-in-a-box. `on` = enabled
            (not in the game's disabled dict). A 20×RowH transparent hit area holds it. */
         internal static void Radio(RectTransform content, bool on, float x, float y, Action onClick)

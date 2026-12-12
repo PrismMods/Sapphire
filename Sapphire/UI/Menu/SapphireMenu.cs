@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 
 namespace Sapphire.UI.Menu
 {
-    /* Sapphire's settings on PrismLib's suite shell, opened with Ctrl+E. Only PrismBridge's
+    /* Sapphire's settings on PrismLib's suite shell, opened with Alt+E. Only PrismBridge's
        NoInlining doors reach this class, because the shell is newer than some PrismLib.UI copies
        another mod may have loaded first. */
     internal static class SapphireMenu
@@ -125,7 +125,7 @@ namespace Sapphire.UI.Menu
             // The same switch as the one in the editor's top right corner.
             public override Facet.Bind<bool> Master => Facet.Bind.To(() => S.EditorSuiteOn, v => S.EditorSuiteOn = v);
             public override string MasterLabel => "Mod enabled";
-            public override string HotkeyText => "Ctrl+E";
+            public override string HotkeyText => "Alt+E";
 
             public override IList<SuiteCategory> Categories() => _categories ?? (_categories = new List<SuiteCategory>
             {

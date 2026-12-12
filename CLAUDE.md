@@ -1,7 +1,7 @@
 # Sapphire
 
 ADOFAI editor-suite mod (UnityModManager) by QuartzTeam, split out of Topaz in July 2026.
-Standalone: carries its own copy of Topaz's UI framework. The settings menu opens with Ctrl+E.
+Standalone: carries its own copy of Topaz's UI framework. The settings menu opens with Alt+E.
 
 ## Build & deploy
 
@@ -38,7 +38,7 @@ Standalone: carries its own copy of Topaz's UI framework. The settings menu open
 - `UI/Menu/` — the settings menu, on PrismLib.UI's suite shell (UI Toolkit, through Facet):
   `SapphireMenu` (host, adapter, key capture), `Pages` (Features / Keybinds / Updates / Misc).
   Only `PrismBridge`'s NoInlining methods may name it: an older PrismLib.UI loaded first by
-  another mod has no shell, and Ctrl+E then shows a toast instead. A switch with settings under
+  another mod has no shell, and Alt+E then shows a toast instead. A switch with settings under
   it stands before its label; a plain one stays at the row's end.
 - `Util/Tweaks.cs` — autoplay-pause key (transpiler target), Editor Mode, tile angle.
 - Game types are researched from an IL dump: `monodis Assembly-CSharp.dll > /tmp/acs.il`,

@@ -202,7 +202,7 @@ namespace Sapphire.UI.Menu
 
             // Not rebindable, and listed so the map is complete.
             var f = C.Card(p, "Fixed keys");
-            Fixed(f, "Sapphire settings", "Ctrl+E");
+            Fixed(f, "Sapphire settings", "Alt+E");
             Fixed(f, "Close panel / disarm tool", "ESC");
             Fixed(C.When(f, () => !S.RemoveToolbarShortcuts), "Select tool", "1-0");
             Fixed(f, "pick dock event", "1-0");

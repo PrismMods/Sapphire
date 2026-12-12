@@ -55,7 +55,7 @@ namespace Sapphire
         public List<CustomShapeDto> CustomShapes = new List<CustomShapeDto>();
 
         // Master switch for the whole editor suite — the top-right corner button flips it, so
-        // everything can be killed/restored in-game without the Ctrl+E panel.
+        // everything can be killed/restored in-game without the Alt+E panel.
         public bool EditorSuiteOn = true;
         // UI language: 0 = auto (follow the game), 1 = English, 2 = Korean.
         public int UiLanguage = 0;
@@ -78,7 +78,7 @@ namespace Sapphire
            the in-editor master switch (EditorSuiteOn). The many granular Editor* flags
            below are kept as READ-ONLY FACADES over these categories, so every module's
            existing gate keeps working unchanged. To turn a feature group off, flip its
-           category here (the Ctrl+E panel exposes exactly these). */
+           category here (the Alt+E panel exposes exactly these). */
         public bool FeatTimeline = true;      // event timeline strip + transport + pitch + chips
         public bool FeatEventPanels = true;   // native event inspector + selector
         public bool FeatToolsSapphire = true; // toolbar's native tools + tile actions + presets
@@ -189,7 +189,7 @@ namespace Sapphire
         public bool PersistPanelLayout = false;
         public List<PanelStateDto> PanelStates = new List<PanelStateDto>();
 
-        // The menu's (Ctrl+E) look. Scale + accent are exposed on its Misc page; the
+        // The menu's (Alt+E) look. Scale + accent are exposed on its Misc page; the
         // font name is kept for the loader but has no picker — Sapphire ships one font.
         public float UiScale = 1.0f;
         public string UiFontName = "Paperlogy-4Regular";

@@ -18,7 +18,7 @@ namespace Sapphire
 
        A row leaves the card once its key has been used LearnUses times in a session (kept in
        Settings.KeyHintsLearned): the card shrinks to what the user hasn't picked up yet. The
-       Ctrl+E row never goes, since the full list lives there.
+       Alt+E row never goes, since the full list lives there.
 
        Keys that belong to a button live on that button instead: toolbar cells show theirs in
        the hover line under the bar, and the Quickchart cell's hover card lists QuickKeys. The
@@ -52,7 +52,7 @@ namespace Sapphire
 
         private static readonly Hint[] Table =
         {
-            new Hint(Always, "Ctrl+E",  "Sapphire settings · all keys"),
+            new Hint(Always, "Alt+E",  "Sapphire settings · all keys"),
             // Tweaks.PanEligible bails once anything is selected, so this is NoSel.
             new Hint(NoSel,  "WASD",     "Pan camera"),
             // No button to hover for these: the tool swap works whether or not a tool is up.

@@ -74,7 +74,7 @@ namespace Sapphire
 
         private static void OnGUI(UnityModManager.ModEntry modEntry)
         {
-            GUILayout.Label("Settings live in the in-game menu (Ctrl+E).");
+            GUILayout.Label("Settings live in the in-game menu (Alt+E).");
             if (GUILayout.Button("Open Settings", GUILayout.ExpandWidth(false)))
                 PrismBridge.ToggleMenu();
         }

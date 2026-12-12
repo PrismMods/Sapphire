@@ -7,7 +7,7 @@ namespace Sapphire
     /* Master on/off switch for the whole editor suite — an iOS-style slide toggle pinned to the
        editor's top-right corner, ALWAYS visible there (it's the way back on, so it must not gate
        on the flag it toggles). Flips Settings.EditorSuiteOn; every editor module's Tick gates on
-       MainClass.MasterSwitchOn and restores the game UI when it goes false — no Ctrl+E needed. */
+       MainClass.MasterSwitchOn and restores the game UI when it goes false — no Alt+E needed. */
     internal static class EditorMasterSwitch
     {
         private const float TrackW = 46f, TrackH = 26f, Knob = 20f;
@@ -29,7 +29,7 @@ namespace Sapphire
         {
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
-            // Hidden by Play mode like every other Sapphire surface; Ctrl+E is the way back.
+            // Hidden by Play mode like every other Sapphire surface; Alt+E is the way back.
             bool playMode = false;
             try { var st = MainClass.Settings; playMode = st != null && st.PlayModeActive; } catch { }
             bool want = ed != null && !ed.playMode && !playMode;

@@ -86,7 +86,7 @@ namespace Sapphire
                     me.BindKey(d.Id.ToString(), (int)key, m, Loc.T(d.Label));
                 }
                 // Not in the Bind table: the menu's own toggle, hardcoded in UICore.
-                me.BindKey("SettingsPanel", (int)KeyCode.E, PrismLib.KeyMods.Ctrl, "Open the settings panel");
+                me.BindKey("SettingsPanel", (int)KeyCode.E, PrismLib.KeyMods.Alt, "Open the settings panel");
                 me.BindKey("DebugPanel", (int)KeyCode.D, PrismLib.KeyMods.Alt, "Open the debug panel");
                 me.BindKey("SettingsPanelPrism", (int)KeyCode.P, PrismLib.KeyMods.Alt, "Open the Prism settings panel");
             }
@@ -641,7 +641,7 @@ namespace Sapphire
 
         /* SapphireMenu stands on PrismLib.UI's suite shell, which an older copy loaded first by
            another mod does not have. Only the NoInlining methods name it; when one throws there is
-           no menu for the rest of the session, and Ctrl+E says why. */
+           no menu for the rest of the session, and Alt+E says why. */
         private static bool _menuUp, _noMenu;
 
         internal static void ToggleMenu()

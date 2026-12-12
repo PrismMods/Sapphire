@@ -3658,7 +3658,7 @@ namespace Sapphire
 
         /* AUDIO toggle, in the same right-hand column as the zoom and mode buttons. The setting
            it flips lives on the Features tab, but the track it shows is a timeline surface and
-           charters turn it on and off while working — a trip through Ctrl+E for that is a trip
+           charters turn it on and off while working — a trip through Alt+E for that is a trip
            away from the thing being looked at. */
         private static void BuildWaveButton(Transform parent)
         {

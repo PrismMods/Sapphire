@@ -193,7 +193,7 @@ namespace Sapphire.UI
             BuildGrip(panel);
         }
 
-        // The visible bottom-right resize cue (the Ctrl+E panel's dot staircase): 3-2-1 dots
+        // The visible bottom-right resize cue (the Alt+E panel's dot staircase): 3-2-1 dots
         // pointing into the corner, raycast-transparent so the BR handle under it gets drags.
         public static void BuildGrip(RectTransform panel)
         {

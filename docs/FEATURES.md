@@ -12,7 +12,7 @@ This page is a running summary of what Sapphire does. It will be updated as feat
 ## Getting started
 
 - **Master switch** — the power button (top-right) gates the entire suite. Off = vanilla editor.
-- **Settings** — `Ctrl+E` opens the settings menu (skin accent, toggles, module options, search).
+- **Settings** — `Alt+E` opens the settings menu (skin accent, toggles, module options, search).
 - **Manual** — the `?` button beside the active tool opens the in-editor instruction manual.
 
 ---
@@ -593,7 +593,7 @@ right sidebar works the same way; it just starts with no tabs on it.
   track. They are separate grips because they hold different kinds of content and one control for
   both means neither can be set.
 - **Panel animations** — windows, dropdowns and both context menus fade and ease open over
-  0.11 s by default (`Animation duration (s)`, 0–0.6 s, in `Ctrl+E` → Misc) instead of snapping in, with the arrival eased out and the exit eased in. `Ctrl+E` → Misc
+  0.11 s by default (`Animation duration (s)`, 0–0.6 s, in `Alt+E` → Misc) instead of snapping in, with the arrival eased out and the exit eased in. `Alt+E` → Misc
   turns it off and restores the instant show/hide exactly. The motion is on alpha and
   `localScale`, never the rect, because the dock layout writes size and position every frame and
   would fight anything that touched them. A panel on its way out takes no part in the dock layout,
@@ -641,7 +641,7 @@ right sidebar works the same way; it just starts with no tabs on it.
     tile and moves the camera to it. The check never edits the level.
 - **Tempo map** — the song's tempo as a list of points, saved in the level (an editor comment on
   tile 0, so it travels with the .adofai). The `Tempo` button in the Audio window opens its window;
-  **Tempo map** in `Ctrl+E` → Features turns off the button, the lane drawing and the readout's use of it.
+  **Tempo map** in `Alt+E` → Features turns off the button, the lane drawing and the readout's use of it.
   - **Sources.** `From audio` builds it from the tempo curve: flat stretches become steps at a round
     BPM, slopes become ramps, and the curve is first moved into the chart's octave. `From chart` reads
     the chart's own base tempo: a step at each base change, a ramp for each rit or accel. Both ask
@@ -895,10 +895,10 @@ release asset, and archive entries that would escape the mods folder are rejecte
 - **Floating windows** — level-settings popup and dialogs are blocker-less, draggable, and
   remember their position (some also resize).
 - **Panel layout memory** — open/closed state and position stick for the whole session. A
-  relaunch starts clean by default; `Ctrl+E` → Misc → **Keep panel layout after restart**
+  relaunch starts clean by default; `Alt+E` → Misc → **Keep panel layout after restart**
   turns that reset off (covers the shape library, level settings, Magic Shape, Track tools,
   Deco tools and the Hz tool).
-- **Tile selection out of undo history** (on by default; `Ctrl+E` → Misc → **Exclude tile selection
+- **Tile selection out of undo history** (on by default; `Alt+E` → Misc → **Exclude tile selection
   from undo history**) — the game saves an undo step on every tile click, so Ctrl+Z walks back through
   selections and a click wipes redo. With this on, Ctrl+Z goes straight to the last edit and selecting
   keeps redo; undoing an edit still restores the selection it was made with.
@@ -907,10 +907,10 @@ release asset, and archive entries that would escape the mods folder are rejecte
   hovering a toolbar tool shows its key after its name (`1`–`0`, `Shift+F` for the Hz tool),
   and hovering the Quickchart button lists every quick-chart key. The card rides above the
   event timeline and sizes itself to its content. A key leaves the card once you have used it
-  three times in a session, so the card shrinks to what you haven't picked up yet; `Ctrl+E`
+  three times in a session, so the card shrinks to what you haven't picked up yet; `Alt+E`
   stays and opens the full list. **Show learned key hints again**
-  (`Ctrl+E` → Keybinds) brings every row back, and the card can be turned off
-  (`Ctrl+E` → Features).
+  (`Alt+E` → Keybinds) brings every row back, and the card can be turned off
+  (`Alt+E` → Features).
 
 ---
 
@@ -1061,11 +1061,11 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
 - **Hitsounds** — the ringing-tile chip beside the edit/play mode chip (a pencil while editing,
   the two planets while playing) (or `Alt+H`) mutes the editor's hitsounds without touching the
   game's saved volume, PlaySound events included; muted, the tile's sound waves turn into a ✕. Every hitsound picker has a `▶` to listen to it first.
-- **Autoplay pause and hide-UI-during-autoplay** are the game's own editor settings; `Ctrl+E` →
+- **Autoplay pause and hide-UI-during-autoplay** are the game's own editor settings; `Alt+E` →
   Features → **Autoplay pause** shows the same three switches. Sapphire only adds a rebindable key.
 - **Autoplay-pause key**, live **tile-angle readout** — `Angle 90° at 120 BPM (240 eff BPM)`: the
   tile's bpm after SetSpeed, and the rate it is actually hit at (bpm × 180/angle, so a 90° tile
-  reads double). Toggle the bpm part in `Ctrl+E` → Features → **Effective BPM**. It also shows how far
+  reads double). Toggle the bpm part in `Alt+E` → Features → **Effective BPM**. It also shows how far
   the tile's sweep starts from the beat (its hit, plus its own pause or hold): `150° to next beat` after
   a 30° grace, or `on beat`. Beats count in the chart's base tempo from tile 1, pauses and holds
   included, and the degrees are at the tile's own speed, so the number is the angle that lands the next
@@ -1085,12 +1085,12 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
   swaps the two (or `Alt+M`). There is no third state, so the chip always reads the mode you are in.
   - **Edit** is the clean charting screen: Sapphire overlays and the key viewer stand down, and
     the game's difficulty / no-fail / autoplay icons and hit error meter hide. Starting a
-    playtest turns autoplay on — uncheck **Autoplay in edit mode** (`Ctrl+E` → Features) if you
+    playtest turns autoplay on — uncheck **Autoplay in edit mode** (`Alt+E` → Features) if you
     would rather play it yourself.
   - **Play** is the playtest mirror: autoplay off, no-fail on (optional — turn it off to feel the
     misses), timeline hidden, every Sapphire surface hidden **except the pitch overlay**, and
     tile placement and deletion refused so a stray key cannot edit the level you are auditioning.
-    The corner master switch hides too, so the mode chip (or `Ctrl+E`) is the way back.
+    The corner master switch hides too, so the mode chip (or `Alt+E`) is the way back.
 
   Autoplay and no-fail are asserted when you switch the mode on and when a playtest starts, not
   every frame, so flipping autoplay mid-run still works.
@@ -1101,7 +1101,7 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
 
 | Key | Context | Action |
 |---|---|---|
-| `Ctrl+E` | anywhere | Open settings |
+| `Alt+E` | anywhere | Open settings |
 | `digits` | no tool/selection | Pick toolbar tool |
 | `digits` | tile selected | Nth event of the dock category: switches to it if it isn't the picked one, else inserts it; `Enter` stamps |
 | `[` / `]` | tile selected | Previous / next event category (`Shift` = first / last) |
