@@ -15,7 +15,7 @@
 
 Needs ADOFAI 3.3 or later. On ADOFAI 2.9.8, use [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11).
 
-### Good to know
+### Notes
 
 - **Unofficial.** Sapphire isn't made by or affiliated with 7th Beat Games.
 - **Stability.** Mods and mod loaders can crash the game or make it unstable. After the game updates, uninstall your mod loader, then install it again once your mods support the new version.
