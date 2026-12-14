@@ -44,32 +44,8 @@ Standalone: carries its own copy of Topaz's UI framework. Settings panel opens w
 
 ## Charting domain (ADOFAI)
 
-Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
-(`feature-backlog`, `game-il-facts`); this is the working subset.
-
-- **Angles.** `angleData[i]` = each tile's ABSOLUTE facing, in CLOCKWISE degrees (the game
-  uses `ClockwiseAngleToVector`). "Charter" is the RELATIVE hit angle: `turn = 180 − charter`,
-  so `180` = straight, `90` = quarter, `0` = U-turn; `beat = charter / 180`. `999` = midspin.
-- **Spin.** `scrFloor.isCCW` propagates tile→tile and FLIPS on every Twirl AND every `999`
-  midspin. The editor's swirl marker icon is `FloorIcon.Swirl` (CCW) vs `SwirlCW` (CW) — a
-  **blue** swirl means the resulting spin is CCW. Build turns with the tile's own spin:
-  `sign = isCCW ? -1 : +1` (the `AppendRel` convention `dir + (ccw ? -(180-rel) : 180-rel)`).
-  Hardcoding `sign=1` ignores an incoming Twirl and renders the swirl the wrong colour.
-- **Midspin (`999`).** Spins in place; reverses spin AND heading. Relative/charter math is
-  INVALID across a `999` — write ABSOLUTE facings. A midspin excursion returns to the
-  ABSOLUTE baseline facing, e.g. `[θ, 999, 360−θ, 180]` (the `360−θ` cancels the tap).
-- **Pseudo (동타).** Beat-neutral: its charters SUM to 180 (K tiles = K hits). Twirls sit ONE
-  tile BEFORE their tile; add ALL Twirls AFTER the tiles exist, then ONE `RemakePath` — a
-  twirl written mid-build corrupts the arbitrary-angle writes. Midspin pseudo ground truth is
-  `EditorToolbar.ApplyMidspinPseudo` (keep the clicked tile + interleaved tap+`999`, facings
-  step down), used by BOTH single-click and batch-Inline — NOT the `PseudoBuild` core (whose
-  `999` branch is dead). `PseudoBuild` drives the shape library + angle pad (no midspins).
-- **Tile API.** Tap at absolute facing: `CreateFloorWithCharOrAngle((float)abs,(char)163,false,false)`;
-  midspin: `(999f,'!',false,true)`; Twirl: `ed.events.Add(new ADOFAI.LevelEvent(seq, ADOFAI.LevelEventType.Twirl))`.
-  One undo: `using (new SaveStateScope(ed))` (nests). Rebuild once at the end: `RemakePath(true,true)`.
-  Batch mutation: process seqIDs HIGH→LOW so inserts/replaces don't shift unprocessed lower tiles.
-- **IL research (mac path).** The DLL lives at
-  `…/A Dance of Fire and Ice/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed/Assembly-CSharp.dll`.
+Angles, spin, midspin, pseudo and the tile API: skill `sapphire-charting`. Load it before any
+tile/pseudo/shape work; exhaustive detail lives in memory (`feature-backlog`, `game-il-facts`).
 
 ## Conventions
 
