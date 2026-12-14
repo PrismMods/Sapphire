@@ -85,6 +85,9 @@ namespace Sapphire.UI.Menu
         {
             private static Settings S => MainClass.Settings;
 
+            // Send in the page buttons' sunk accent, not the full one beside them.
+            public override Facet.Theme ReportTheme { get { return Tiles(); } }
+
             // Made once for the process: Host.Named keeps the first host of a name.
             private static readonly Facet.Host _host = Facet.Host.Create("Sapphire", o =>
             {
