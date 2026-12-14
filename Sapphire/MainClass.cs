@@ -10,6 +10,9 @@ using UnityModManagerNet;
 
 namespace Sapphire
 {
+    // Shows UMM's Reload button (Ctrl+F10 → Mods). UMM never watches the dll: Reload runs
+    // OnUnload, then loads the deployed dll under a new assembly name.
+    [EnableReloading]
     public static class MainClass
     {
         public static bool IsEnabled { get; private set; }
@@ -59,7 +62,7 @@ namespace Sapphire
             modEntry.OnToggle = OnToggle;
             modEntry.OnGUI = OnGUI;
             modEntry.OnSaveGUI = OnSaveGUI;
-            // Opting into OnUnload makes the mod hot-reloadable.
+            // Reload (see [EnableReloading]) tears down through this.
             modEntry.OnUnload = OnUnload;
         }
 
