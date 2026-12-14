@@ -890,7 +890,7 @@ Plays the camera keyframe sequence on the editor's real camera with the game's o
 ▶ Play all — from the first keyframe. ▶ Selected — from the selected one. Play Gaps — start each keyframe at its real song time (a later one cuts a long tween short, like the game would); off, they play back to back. Audio — play the song alongside, from where the preview starts (on by default); it puts the keyframes on song time, as Play Gaps does.
 
 <b>Note</b>
-The editor has no moving ball, so a player-relative camera follows the tile the song has reached (with Play Gaps) or the keyframe's own tile.");
+The editor has no moving ball, so a player-relative camera follows the tile the song has reached (with Play Gaps or Audio) or the keyframe's own tile.");
 
             Add(d, "GraphBtn", "GRAPH button",
 @"<b>What it does</b>
