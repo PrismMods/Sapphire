@@ -1125,10 +1125,10 @@ tile placement.
 
 ## For developers
 
-- **Build:** `./deploy.sh` — builds with **xbuild** (Mono; never `dotnet build`) and copies to
+- **Build:** `./deploy.sh` — builds with **dotnet build** (SDK-style net48) and copies to
   `UMMMods/Sapphire`. Reload in-game with `Ctrl+F10`.
 - **Release:** `./release.sh [version]` — tester zip; version bumps are user-driven.
-- The `.csproj` uses an explicit `<Compile>` whitelist — every new `.cs` file must be listed.
+- The SDK includes new C# files under `Sapphire/` automatically.
 - Game types are researched from an IL dump (`monodis Assembly-CSharp.dll`), then grepped;
   verify field/method accessibility there before writing code.
 

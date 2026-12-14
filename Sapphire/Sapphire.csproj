@@ -1,23 +1,10 @@
-<?xml version="1.0" encoding="utf-8"?>
-<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-    <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props"
-        Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+<Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-        <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
-        <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
-        <ProjectGuid>{E1F2A3A1-5307-4D6E-AFC0-F62FE6536CB4}</ProjectGuid>
-        <OutputType>Library</OutputType>
-        <AppDesignerFolder>Properties</AppDesignerFolder>
-        <RootNamespace>Sapphire</RootNamespace>
-        <AssemblyName>Sapphire</AssemblyName>
-        <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
-        <FileAlignment>512</FileAlignment>
-        <Deterministic>true</Deterministic>
-        <!-- Never hardcode a developer's home here: it builds on exactly one machine and
-             silently breaks every other clone. Steam's install root differs per OS (and Linux
-             has two in the wild — the real data dir and the legacy ~/.steam symlink to it) so
-             try each candidate and keep whichever actually exists; override with
-             xbuild /p:AdofaiRoot=... for a non-standard install. -->
+        <TargetFramework>net48</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <AdofaiRoot Condition=" '$(AdofaiRoot)' == '' ">$(ADOFAI_ROOT)</AdofaiRoot>
         <AdofaiRoot Condition=" '$(AdofaiRoot)' == '' AND Exists('$(HOME)/.local/share/Steam/steamapps/common/A Dance of Fire and Ice') ">$(HOME)/.local/share/Steam/steamapps/common/A Dance of Fire and Ice</AdofaiRoot>
         <AdofaiRoot Condition=" '$(AdofaiRoot)' == '' AND Exists('$(HOME)/.steam/steam/steamapps/common/A Dance of Fire and Ice') ">$(HOME)/.steam/steam/steamapps/common/A Dance of Fire and Ice</AdofaiRoot>
         <AdofaiRoot Condition=" '$(AdofaiRoot)' == '' ">$(HOME)/Library/Application Support/Steam/steamapps/common/A Dance of Fire and Ice</AdofaiRoot>
@@ -28,32 +15,14 @@
              whichever actually has Assembly-CSharp.dll. -->
         <AdofaiManaged Condition=" Exists('$(AdofaiRoot)/ADanceOfFireAndIce_Data/Managed/Assembly-CSharp.dll') ">$(AdofaiRoot)/ADanceOfFireAndIce_Data/Managed</AdofaiManaged>
         <AdofaiManaged Condition=" '$(AdofaiManaged)' == '' ">$(AdofaiRoot)/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed</AdofaiManaged>
-        <!-- Two supported loader layouts. MelonLoader + UMMCompat: HarmonyX 2.10 under
-             MelonLoader/net472, the UMM shim under UserLibs/. Native UMM: both live in
-             Managed/UnityModManager, with an OLDER Harmony — which is why the code must stay
-             off 2.10-only APIs (see CLAUDE.md) and why either reference compiles the same source. -->
+        <!-- Celestine, MelonLoader with UMMCompat, or native Unity Mod Manager. -->
+        <HarmonyDll Condition=" '$(HarmonyDll)' == '' AND Exists('$(GameRoot)/celestine/0Harmony.dll') ">$(GameRoot)/celestine/0Harmony.dll</HarmonyDll>
+        <UmmDll Condition=" '$(UmmDll)' == '' AND Exists('$(GameRoot)/celestine/UnityModManager.dll') ">$(GameRoot)/celestine/UnityModManager.dll</UmmDll>
         <HarmonyDll Condition=" '$(HarmonyDll)' == '' AND Exists('$(GameRoot)/MelonLoader/net472/0Harmony.dll') ">$(GameRoot)/MelonLoader/net472/0Harmony.dll</HarmonyDll>
         <HarmonyDll Condition=" '$(HarmonyDll)' == '' ">$(AdofaiManaged)/UnityModManager/0Harmony.dll</HarmonyDll>
         <UmmDll Condition=" '$(UmmDll)' == '' AND Exists('$(GameRoot)/UserLibs/UnityModManager.dll') ">$(GameRoot)/UserLibs/UnityModManager.dll</UmmDll>
         <UmmDll Condition=" '$(UmmDll)' == '' AND Exists('$(AdofaiRoot)/ADanceOfFireAndIce_Data/Managed/UnityModManager/UnityModManager.dll') ">$(AdofaiRoot)/ADanceOfFireAndIce_Data/Managed/UnityModManager/UnityModManager.dll</UmmDll>
         <UmmDll Condition=" '$(UmmDll)' == '' ">$(AdofaiManaged)/UnityModManager/UnityModManager.dll</UmmDll>
-    </PropertyGroup>
-    <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
-        <DebugSymbols>true</DebugSymbols>
-        <DebugType>full</DebugType>
-        <Optimize>false</Optimize>
-        <OutputPath>bin\Debug\</OutputPath>
-        <DefineConstants>DEBUG;TRACE</DefineConstants>
-        <ErrorReport>prompt</ErrorReport>
-        <WarningLevel>4</WarningLevel>
-    </PropertyGroup>
-    <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
-        <DebugType>pdbonly</DebugType>
-        <Optimize>true</Optimize>
-        <OutputPath>bin\Release\</OutputPath>
-        <DefineConstants>TRACE</DefineConstants>
-        <ErrorReport>prompt</ErrorReport>
-        <WarningLevel>4</WarningLevel>
     </PropertyGroup>
     <ItemGroup>
         <Reference Include="0Harmony"><HintPath>$(HarmonyDll)</HintPath><Private>False</Private></Reference>
@@ -115,154 +84,10 @@
         <Reference Include="UnityModManager"><HintPath>$(UmmDll)</HintPath><Private>False</Private></Reference>
     </ItemGroup>
     <ItemGroup>
-        <Compile Include="Startup.cs" />
-        <Compile Include="MainClass.cs" />
-        <Compile Include="Settings\Settings.cs" />
-        <Compile Include="Settings\ColorGradient.cs" />
-        <Compile Include="UI\UIBuilder.cs" />
-        <Compile Include="UI\ScrubLabel.cs" />
-        <Compile Include="UI\ConfirmBox.cs" />
-        <Compile Include="Editor\Events\EditorBulkEdit.cs" />
-        <Compile Include="Editor\Events\PatternEngine.cs" />
-        <Compile Include="Editor\Events\EditorPatterns.cs" />
-        <Compile Include="Editor\Events\EditorTrackKit.cs" />
-        <Compile Include="UI\UICore.cs" />
-        <Compile Include="UI\Menu\SapphireMenu.cs" />
-        <Compile Include="UI\Menu\Pages.cs" />
-        <Compile Include="UI\Menu\Icons.cs" />
-        <Compile Include="UI\Theme.cs" />
-        <Compile Include="UI\DragHandle.cs" />
-        <Compile Include="UI\FileBrowserKit.cs" />
-        <Compile Include="UI\ResizeHandle.cs" />
-        <Compile Include="Editor\Chrome\EditorHandles.cs" />
-        <Compile Include="UI\RoundedRectGraphic.cs" />
-        <Compile Include="UI\PanelKit.cs" />
-        <Compile Include="UI\UiAnim.cs" />
-        <Compile Include="UI\FieldNav.cs" />
-        <Compile Include="UI\TagComplete.cs" />
-        <Compile Include="UI\HoverTip.cs" />
-        <Compile Include="UI\ColorWheel.cs" />
-        <Compile Include="UI\EditorDropdown.cs" />
-        <Compile Include="UI\ShapePathGraphic.cs" />
-        <Compile Include="UI\Pages\KeyTokens.cs" />
-        <Compile Include="Util\SapphireLog.cs" />
-        <Compile Include="Util\Loc.cs" />
-        <Compile Include="Util\TagQuery.cs" />
-    <Compile Include="Util\ChordMath.cs" />
-    <Compile Include="Util\BaseTempo.cs" />
-    <Compile Include="Util\TempoMap.cs" />
-    <Compile Include="Util\TempoApply.cs" />
-    <Compile Include="Util\TempoMapBuild.cs" />
-        <Compile Include="Util\FontLoader.cs" />
-        <Compile Include="Util\GameCompat.cs" />
-        <Compile Include="Util\TmpShadow.cs" />
-        <Compile Include="Util\Keybinds.cs" />
-        <Compile Include="Util\PrismBootstrap.cs" />
-        <Compile Include="Util\PrismGate.cs" />
-        <Compile Include="Util\PrismSettingRows.cs" />
-        <Compile Include="Util\PrismBridge.cs" />
-        <Compile Include="Util\PanelLayout.cs" />
-        <Compile Include="Util\Tweaks.cs" />
-        <Compile Include="Util\AudioAnalysis.cs" />
-        <Compile Include="Util\AudioOnsets.cs" />
-        <Compile Include="Util\OffsetSuggest.cs" />
-        <Compile Include="Util\ExprEval.cs" />
-        <Compile Include="Util\SemVer.cs" />
-        <Compile Include="Util\UpdateService.cs" />
-        <Compile Include="UI\UpdateToast.cs" />
-        <Compile Include="Editor\Timeline\EditorEvents.cs" />
-        <Compile Include="Editor\Chrome\EditorChrome.cs" />
-        <Compile Include="Editor\Events\EditorInspector.cs" />
-        <Compile Include="Editor\Chrome\EditorPopups.cs" />
-        <Compile Include="Editor\Chrome\EditorToolbar.cs" />
-        <Compile Include="Editor\Chrome\EditorTileMenu.cs" />
-        <Compile Include="Editor\Chrome\EditorPicks.cs" />
-        <Compile Include="Editor\Events\EditorCopyPanel.cs" />
-        <Compile Include="Editor\Timeline\EditorCameraPath.cs" />
-        <Compile Include="Editor\Timeline\EditorCameraPreview.cs" />
-        <Compile Include="Editor\Chrome\EditorMasterSwitch.cs" />
-        <Compile Include="Editor\Level\EditorGameSettings.cs" />
-        <Compile Include="Editor\Chrome\EditorVfxPreview.cs" />
-        <Compile Include="Editor\Chrome\EditorHelp.cs" />
-        <Compile Include="Editor\Chrome\EditorHelpKo.cs" />
-        <Compile Include="Editor\Chrome\EditorKeyHints.cs" />
-        <Compile Include="Editor\Charting\ShapeLibrary.cs" />
-        <Compile Include="Editor\Charting\ShapeStore.cs" />
-        <Compile Include="Editor\Events\EditorPresets.cs" />
-        <Compile Include="Editor\Events\StockPresets.cs" />
-        <Compile Include="Editor\Events\EditorVfx.cs" />
-        <Compile Include="Editor\Events\StockRelative.cs" />
-        <Compile Include="Editor\Events\StockPreview.cs" />
-        <Compile Include="Editor\Events\EditorEventTray.cs" />
-        <Compile Include="Editor\Timeline\EditorEasePicker.cs" />
-        <Compile Include="Editor\Timeline\EditorBezier.cs" />
-        <Compile Include="Editor\Timeline\EditorGraph.cs" />
-        <Compile Include="Editor\Events\EditorFilterPicker.cs" />
-        <Compile Include="Editor\Events\FilterPreview.cs" />
-        <Compile Include="Editor\ModTools\MagicShapeEngine.cs" />
-        <Compile Include="Editor\ModTools\EditorMagicShape.cs" />
-        <Compile Include="Editor\ModTools\TrackToolsEngine.cs" />
-        <Compile Include="Editor\ModTools\EditorTrackTools.cs" />
-        <Compile Include="Editor\ModTools\DecoToolsEngine.cs" />
-        <Compile Include="Editor\ModTools\EditorDecoTools.cs" />
-        <Compile Include="Editor\ModTools\ToolRun.cs" />
-        <Compile Include="Editor\Events\EventRows.cs" />
-    <Compile Include="Editor\Events\MultiEdit.cs" />
-    <Compile Include="Editor\Events\EventFolders.cs" />
-    <Compile Include="Editor\Events\EditorJsonEdit.cs" />
-        <Compile Include="Editor\Events\EventRowsParticle.cs" />
-        <Compile Include="Editor\Charting\EditorQuickChart.cs" />
-        <Compile Include="Editor\Charting\EditorQuickEdit.cs" />
-        <Compile Include="Editor\Charting\SelectionOps.cs" />
-        <Compile Include="Editor\Charting\EditorHzTool.cs" />
-        <Compile Include="Editor\Events\EditorEventPanel.cs" />
-        <Compile Include="Editor\Events\EditorEventSelector.cs" />
-        <Compile Include="Editor\Timeline\EditorPitch.cs" />
-        <Compile Include="Editor\Charting\EditorShapeLibrary.cs" />
-        <Compile Include="Editor\Charting\PseudoBuild.cs" />
-        <Compile Include="Editor\Charting\ChordInsert.cs" />
-        <Compile Include="Editor\Charting\MultitrackLayout.cs" />
-        <Compile Include="Editor\Charting\HoldHits.cs" />
-        <Compile Include="Editor\Charting\MultitrackWriter.cs" />
-        <Compile Include="Editor\Charting\MultitrackBake.cs" />
-        <Compile Include="Editor\Charting\MultitrackInsert.cs" />
-        <Compile Include="Editor\Charting\MultitrackInsertWriter.cs" />
-        <Compile Include="Editor\Charting\BeatDrops.cs" />
-        <Compile Include="Editor\Charting\BeatDropLayout.cs" />
-        <Compile Include="Editor\Charting\MultitrackMove.cs" />
-        <Compile Include="Editor\Charting\EditorMultitrack.cs" />
-        <Compile Include="Editor\Charting\LevelApply.cs" />
-        <Compile Include="Editor\Charting\MultitrackGhost.cs" />
-        <Compile Include="Editor\Charting\MultitrackSwap.cs" />
-        <Compile Include="Editor\Charting\GhostPreview.cs" />
-        <Compile Include="Editor\Level\EditorLevelMenu.cs" />
-        <Compile Include="Editor\Level\LevelVars.cs" />
-        <Compile Include="Editor\Level\EditorVariables.cs" />
-        <Compile Include="Editor\Level\VanillaLogic.cs" />
-        <Compile Include="Editor\Level\ScriptLang.cs" />
-        <Compile Include="Editor\Level\EditorScript.cs" />
-        <Compile Include="Editor\Level\EditorDecoMenu.cs" />
-        <Compile Include="Editor\Level\LevelBackup.cs" />
-        <Compile Include="Editor\Level\EditorChartAnalysis.cs" />
-        <Compile Include="Editor\Level\TempoMapStore.cs" />
-        <Compile Include="Editor\Level\TempoMapApply.cs" />
-        <Compile Include="Editor\Level\EditorTempoMap.cs" />
-        <Compile Include="Editor\Level\EditorChartHelper.cs" />
-        <Compile Include="Editor\Level\EditorVisualizer.cs" />
-        <Compile Include="Editor\Level\EditorDecoInspector.cs" />
-        <Compile Include="Editor\Level\DecoPreview.cs" />
-        <Compile Include="Editor\Level\DecoFolders.cs" />
-        <Compile Include="Editor\Level\EditorArtistPicker.cs" />
-        <Compile Include="Patches\Patches.cs" />
-        <Compile Include="Patches\MultitrackSwapPatches.cs" />
-        <Compile Include="Properties\AssemblyInfo.cs" />
-    </ItemGroup>
-    <ItemGroup>
         <EmbeddedResource Include="Resources\SapphireCrystal.png"><LogicalName>Sapphire.Crystal.png</LogicalName></EmbeddedResource>
     </ItemGroup>
     <ItemGroup>
         <!-- UI icons: SVG art beside them, exported by tools/export-icons.sh; PanelKit.Icon loads them by file name. -->
         <EmbeddedResource Include="Resources\Icons\*.png" />
     </ItemGroup>
-    <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

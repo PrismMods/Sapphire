@@ -110,5 +110,5 @@ To restyle subjects after the fact without interactive rebase (no TTY): map old�
 
 - Releases: `./release.sh <version>` bumps `Info.json`, `VERSION.txt` and `repository.json`; commit that as `release: <version>`. The user decides versions.
 - `docs/FEATURES.md` ⇄ `docs/FEATURES.ko.md` and the EN→KO pairs in `Util/Loc.cs` land in the commit of the feature they describe, never in a catch-all docs commit.
-- A new `.cs` file's `<Compile>` line in the csproj lands with the file (the build fails without it).
-- Check a commit builds with `./deploy.sh` (xbuild, never `dotnet build`).
+- The SDK includes new C# files under Sapphire/ automatically.
+- Check a commit builds with `./deploy.sh` (`dotnet build`).

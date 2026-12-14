@@ -1035,10 +1035,10 @@ Sapphire는 세션마다 한 번 GitHub 릴리스를 확인하고, 새 빌드가
 
 ## 개발자를 위한 노트
 
-- **빌드:** `./deploy.sh` — **xbuild** (Mono; `dotnet build`는 작동하지 않음)로 빌드해
+- **빌드:** `./deploy.sh` — **dotnet build**(SDK 스타일 net48)로 빌드해
   `UMMMods/Sapphire`로 복사합니다. 게임 내에서 `Ctrl+F10`으로 리로드합니다.
 - **릴리스:** `./release.sh [version]` — 테스터용 zip입니다. 버전 변경은 사용자가 결정합니다.
-- `.csproj`는 명시적 `<Compile>` 화이트리스트를 사용합니다 — 새 `.cs` 파일은 반드시 등록해야 합니다.
+- SDK가 `Sapphire/` 아래의 새 C# 파일을 자동으로 포함합니다.
 - 게임 타입은 IL 덤프(`monodis Assembly-CSharp.dll`)에서 조사한 뒤 grep합니다. 코드를 작성하기 전에
   거기서 필드/메서드 접근성을 확인하세요.
 

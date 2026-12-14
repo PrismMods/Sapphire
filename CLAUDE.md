@@ -5,14 +5,14 @@ Standalone: carries its own copy of Topaz's UI framework. The settings menu open
 
 ## Build & deploy
 
-- `./deploy.sh` — builds with **xbuild** (Mono; NEVER `dotnet build`) and copies to
+- `./deploy.sh` — builds with **dotnet build** (SDK-style net48) and copies to
   `UMMMods/Sapphire`. The user reloads in-game (Ctrl+F10) and tests; iterate from their
   screenshots/reports.
 - `./release.sh` — tester zip named with the git hash; `./release.sh <version>` bumps
   Info.json + VERSION.txt + `repository.json` (the UMM update feed). Once the GitHub release is
   up, `./release.sh modlist` lists it on modlist.org. The USER decides
   versions; don't bump unprompted.
-- The csproj uses an explicit `<Compile>` whitelist — every new .cs file must be added.
+- The SDK includes C# sources under Sapphire/ automatically.
 - **Public repo** (PrismMods/Sapphire). UMM auto-update is wired via `repository.json` +
   GitHub release assets — see the `update-feed` memory for the publish flow + landmines.
 

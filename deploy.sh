@@ -57,7 +57,7 @@ fi
 # Quiet on success, but a failed build must say why — with set -e and the output discarded,
 # a compile error used to end the script with no message at all.
 BUILD_LOG="${TMPDIR:-/tmp}/sapphire-build.log"
-if ! xbuild /p:Configuration=Release "/p:AdofaiRoot=$GAME_DIR" Sapphire.sln > "$BUILD_LOG" 2>&1; then
+if ! dotnet build -c Release "/p:AdofaiRoot=$GAME_DIR" Sapphire.sln > "$BUILD_LOG" 2>&1; then
     grep -E "error" "$BUILD_LOG" | sort -u >&2
     echo "BUILD FAILED (full log: $BUILD_LOG)" >&2
     exit 1

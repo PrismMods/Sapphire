@@ -69,7 +69,7 @@ fi
 # when set: an empty /p:AdofaiRoot= is still a global property, which the csproj cannot override, so
 # its autodetect never ran and no game reference resolved (TMPro, scnEditor "not found").
 BUILD_LOG="${TMPDIR:-/tmp}/sapphire-build.log"
-if ! xbuild /p:Configuration=Release ${ADOFAI_ROOT:+"/p:AdofaiRoot=$ADOFAI_ROOT"} Sapphire.sln > "$BUILD_LOG" 2>&1; then
+if ! dotnet build -c Release ${ADOFAI_ROOT:+"/p:AdofaiRoot=$ADOFAI_ROOT"} Sapphire.sln > "$BUILD_LOG" 2>&1; then
     grep -E "error" "$BUILD_LOG" | sort -u >&2
     echo "BUILD FAILED (full log: $BUILD_LOG)" >&2
     exit 1
