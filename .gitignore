@@ -448,3 +448,5 @@ lib/PrismLib.UI.dll
 
 # chart-scan output: holds local file paths
 tools/chart-scan/out/
+
+notes.md
