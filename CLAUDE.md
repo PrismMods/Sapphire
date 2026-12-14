@@ -102,3 +102,7 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
   colors/text directly (use per-frame guards, not one-shot styling).
 - Harmony: build against HarmonyX 2.10 but must run on native UMM's older Harmony — avoid
   2.10-only Patch overloads; attribute patches via PatchAll are safe.
+
+## Commits
+
+Read `agents/commits.md` before any commit or push (format, splitting, no AI co-author lines).
