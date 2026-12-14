@@ -36,9 +36,9 @@ fi
 # Two loader layouts in the wild: MelonLoader + UMMCompat reads UMMMods/, native UMM reads
 # Mods/. Existence alone does not disambiguate — some installs carry a stale, empty UMMMods/
 # alongside the Mods/ folder UMM is actually configured to read, so prefer whichever one
-# actually HAS mods in it over whichever merely exists.
-UMM_N=0; [ -d "$GAME_DIR/UMMMods" ] && UMM_N=$(find "$GAME_DIR/UMMMods" -mindepth 1 -maxdepth 1 -type d | wc -l)
-MODS_N=0; [ -d "$GAME_DIR/Mods" ]    && MODS_N=$(find "$GAME_DIR/Mods"    -mindepth 1 -maxdepth 1 -type d | wc -l)
+# actually HAS mods in it (a folder with an Info.json: a leftover temp/ is not one) over whichever merely exists.
+UMM_N=0; [ -d "$GAME_DIR/UMMMods" ] && UMM_N=$(find "$GAME_DIR/UMMMods" -mindepth 2 -maxdepth 2 -name Info.json | wc -l)
+MODS_N=0; [ -d "$GAME_DIR/Mods" ]    && MODS_N=$(find "$GAME_DIR/Mods"    -mindepth 2 -maxdepth 2 -name Info.json | wc -l)
 if [ "$UMM_N" -gt 0 ]; then
     MODS_DIR="$GAME_DIR/UMMMods/Sapphire"
 elif [ "$MODS_N" -gt 0 ]; then
