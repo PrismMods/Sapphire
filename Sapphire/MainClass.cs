@@ -254,6 +254,7 @@ namespace Sapphire
                 if (++_esFrame >= 45) { _esFrame = 0; UICore.DedupEventSystem(); SapphireLog.Flush(); }
                 UI.FieldNav.Poll();   // before any module reads a key
                 try { UI.LoadBar.Tick(); } catch { }
+                try { DecorationPreload.Tick(); } catch { }
 
                 /* The menu hotkey and Prism polls ride this ticker, not UMM's OnUpdate: on 2.9
                    under MelonLoader's UMM bridge, UMM's own Update never runs (Ctrl+F10 is dead
@@ -556,6 +557,7 @@ namespace Sapphire
 
         private static void StopMod(UnityModManager.ModEntry modEntry)
         {
+            try { DecorationPreload.DiscardPending(); } catch { }
             SceneManager.sceneLoaded -= OnSceneLoaded;
             _deferredApplyPending = false;
             PrismBridge.Shutdown();          // drops claims and the debug window; safe with PrismLib absent

@@ -343,6 +343,8 @@ namespace Sapphire.UI.Menu
                 o.Items = Languages;
             });
             Toggle(c, "Invert scroll direction", () => S.InvertScroll, v => S.InvertScroll = v);
+            Toggle(c, "Parallel decoration loading", () => S.ParallelDecorationLoading, v => S.ParallelDecorationLoading = v,
+                "Decodes a level's decoration images on several threads before it opens, instead of one by one while the game stands still, so decoration-heavy levels open much faster. Off loads them the game's own way. Quartz's copy of this takes over when Quartz is on.");
             Toggle(c, "Exclude tile selection from undo history", () => S.UndoSkipSelection, v => S.UndoSkipSelection = v,
                 "Selecting tiles no longer adds undo steps: Ctrl+Z goes straight back to the last edit, and selecting does not clear redo. Undoing an edit still brings back the selection it was made with.");
             Toggle(c, "Keep panel layout after restart", () => S.PersistPanelLayout, v => { S.PersistPanelLayout = v; PanelLayout.OnOptionChanged(); },

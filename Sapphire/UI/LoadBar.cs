@@ -67,6 +67,7 @@ namespace Sapphire.UI
             if (_fadeAt >= 0f && now >= _fadeAt) { _fadeAt = -1f; Fade(); }
             if (_parkAt >= 0f && now >= _parkAt) { _parkAt = -1f; Park(); }
             if (!_up || _waitScene && now - _shownAt < MaxUp) return;
+            if (DecorationPreload.Busy && now - _shownAt < MaxUp) { _smooth = 0; _busyUntil = now; return; }   // decoding images ahead of the load
             if (Time.unscaledDeltaTime < SettleDt) _smooth++;
             else { _smooth = 0; _busyUntil = now; }
             if (_smooth >= SettleFrames || now - _shownAt > MaxUp) Done(now);

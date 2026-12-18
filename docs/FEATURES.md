@@ -1088,6 +1088,12 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
   moving while the game itself is stuck. The game can't report progress mid-load, so the bar fills over
   the time the same load took last time (a level never loaded is guessed from its file size), slows
   near the end if the load runs long, and fills the rest once the level runs smoothly.
+- **Parallel decoration loading** (`Alt+E` → Misc, on by default; ported from Quartz) — before a level
+  opens, in the editor or from the level list, its decoration images are decoded on several threads at
+  once and handed to the game ready-made, instead of the game reading them one by one while it stands
+  still. Decoration-heavy levels open much faster, and the loading bar counts them ("120/386
+  decorations loaded"). An image that can't be decoded this way loads the
+  game's own way. When Quartz is installed with its own copy on, Quartz's does the work.
 - **Practice pitch** — `scnEditor.playbackSpeed` (the game's native lever; hitsounds follow).
 - **Non-destructive pitch overlay**.
 - **WASD** camera pan.
