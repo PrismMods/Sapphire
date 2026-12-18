@@ -108,10 +108,12 @@ namespace Sapphire.UI.Menu
                     "A charting mode turned on with the Q button on the editor toolbar. While it is on, the event timeline is hidden to clear the screen and its shortcuts, listed on the Keybinds page, become active."),
                 F("Autoplay in edit mode", () => S.EditorModeAutoplay, v => S.EditorModeAutoplay = v,
                     "Turns autoplay on when you start a play-test from edit mode. Off means you play it yourself."),
+                F("Autoplay off in play mode", () => S.PlayModeAutoplayOff, v => S.PlayModeAutoplayOff = v,
+                    "Turns autoplay off when you switch to play mode or start a play-test in it. Off leaves autoplay as you set it."),
                 F("No-fail in play mode", () => S.PlayModeNoFail, v => S.PlayModeNoFail = v,
                     "Off lets failure apply for real. Useful when you want to feel your misses as you check."),
             }),
-            ("Autoplay pause", new[]
+            ("Autoplay", new[]
             {
                 GamePref("Enable autoplay pause", () => !Persistence.disableLevelEditorPause, v => Persistence.disableLevelEditorPause = !v,
                     "Pauses and resumes autoplay while you play-test in the editor. Its key is on the Keybinds page."),

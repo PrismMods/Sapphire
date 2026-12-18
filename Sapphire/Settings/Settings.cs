@@ -135,7 +135,7 @@ namespace Sapphire
         public bool HitsoundsMuted = false;   // editor hitsound mute (mixer only; the game's volume pref is untouched)
 
         /* Play mode: the mirror of Edit mode, for PLAYTESTING rather than charting. Autoplay
-           off, no-fail on (optional — some charters want to feel the misses), and every Sapphire
+           off (optional), no-fail on (optional — some charters want to feel the misses), and every Sapphire
            surface hidden except the pitch overlay. The two modes are mutually exclusive: they
            want opposite things from autoplay, so enabling one clears the other. */
         // Panel open/close motion. Off restores instant show/hide exactly.
@@ -150,6 +150,8 @@ namespace Sapphire
         public bool EditorWaveform = true;   // retired with the timeline audio track; kept so older Settings.xml loads
         public bool PlayModeEnabled = false;
         public bool PlayModeNoFail = true;
+        // Play mode leaves autoplay as it is unless this is on (Tweaks.TickPlayMode).
+        public bool PlayModeAutoplayOff = false;
 
         [System.Xml.Serialization.XmlIgnore] public bool PlayModeActive
         {

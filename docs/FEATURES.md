@@ -1110,7 +1110,7 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
   the two planets while playing) (or `Alt+H`) mutes the editor's hitsounds without touching the
   game's saved volume, PlaySound events included; muted, the tile's sound waves turn into a ✕. Every hitsound picker has a `▶` to listen to it first.
 - **Autoplay pause and hide-UI-during-autoplay** are the game's own editor settings; `Alt+E` →
-  Features → **Autoplay pause** shows the same three switches. Sapphire only adds a rebindable key.
+  Features → **Autoplay** shows the same three switches. Sapphire only adds a rebindable key.
 - **Autoplay-pause key**, live **tile-angle readout** — `Angle 90° at 120 BPM (240 eff BPM)`: the
   tile's bpm after SetSpeed, and the rate it is actually hit at (bpm × 180/angle, so a 90° tile
   reads double). Toggle the bpm part in `Alt+E` → Features → **Effective BPM**. It also shows how far
@@ -1135,8 +1135,9 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
     the game's difficulty / no-fail / autoplay icons and hit error meter hide. Starting a
     playtest turns autoplay on — uncheck **Autoplay in edit mode** (`Alt+E` → Features) if you
     would rather play it yourself.
-  - **Play** is the playtest mirror: autoplay off, no-fail on (optional — turn it off to feel the
-    misses), timeline hidden, every Sapphire surface hidden **except the pitch overlay**, and
+  - **Play** is the playtest mirror: no-fail on (optional — turn it off to feel the misses),
+    autoplay left as you set it (turn on **Autoplay off in play mode** in `Alt+E` → Features to have
+    it switched off), timeline hidden, every Sapphire surface hidden **except the pitch overlay**, and
     tile placement and deletion refused so a stray key cannot edit the level you are auditioning.
     The corner master switch hides too, so the mode chip (or `Alt+E`) is the way back.
 - **Idle editor frame rate** — `Alt+E` → Misc (Off, 60, 30, 15 fps; 30 by default). After a second

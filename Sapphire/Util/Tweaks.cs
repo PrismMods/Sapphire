@@ -279,7 +279,7 @@ namespace Sapphire
             HidePlayButtons(ed, false);
         }
 
-        /* PLAY MODE — the playtest preset. Autoplay off, no-fail on (optional), and the whole
+        /* PLAY MODE — the playtest preset. Autoplay off and no-fail on (both optional), and the whole
            Sapphire UI hidden except pitch (that part is free: MainClass.EditorSuiteOn turns
            false while this is active, and every module already gates on it).
 
@@ -307,7 +307,7 @@ namespace Sapphire
             _wasPlayPlaying = playing;
             if (!assert) return;
 
-            try { RDC.auto = false; } catch { }
+            if (s.PlayModeAutoplayOff) { try { RDC.auto = false; } catch { } }
             if (!s.PlayModeNoFail) return;
             try
             {

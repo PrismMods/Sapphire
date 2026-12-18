@@ -89,6 +89,8 @@ namespace Sapphire
             ["Play mode"] = "플레이 모드",
             ["Enable no-fail"] = "실패방지 켜기",
             ["No-fail in play mode"] = "플레이 모드에서 실패방지",
+            ["Autoplay off in play mode"] = "플레이 모드에서 자동 재생 끄기",
+            ["Turns autoplay off when you switch to play mode or start a play-test in it. Off leaves autoplay as you set it."] = "플레이 모드로 바꾸거나 플레이 모드에서 플레이 테스트를 시작하면 자동 재생을 끕니다. 끄면 자동 재생을 설정한 그대로 둡니다.",
             ["Off lets failure apply for real. Useful when you want to feel your misses as you check."] = "끄면 실패가 그대로 적용됩니다. 미스를 직접 느끼며 확인하고 싶을 때 유용합니다.",
             ["Fixed keys"] = "고정 단축키",
             ["pick dock event"] = "독 이벤트 선택",
