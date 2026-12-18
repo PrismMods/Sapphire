@@ -457,10 +457,11 @@ namespace Sapphire
 
         private static bool? _muteApplied;
 
-        // Editor only (the master switch follows too): a real level keeps its hitsounds.
+        /* Editor only (the master switch follows too): a real level keeps its hitsounds. The master
+           switch, not EditorSuiteOn: Play mode turns that off, yet keeps the hitsound chip. */
         internal static bool MuteWanted()
         {
-            if (!HitsoundsMuted || !MainClass.EditorSuiteOn) return false;
+            if (!HitsoundsMuted || !MainClass.MasterSwitchOn) return false;
             try { return scnEditor.instance != null; } catch { return false; }
         }
 
