@@ -190,6 +190,8 @@ namespace Sapphire
             ["{0}/{1} decorations loaded"] = "장식 {0}/{1}개 불러옴",
             ["Parallel decoration loading"] = "병렬 장식 불러오기",
             ["Decodes a level's decoration images on several threads before it opens, instead of one by one while the game stands still, so decoration-heavy levels open much faster. Off loads them the game's own way. Quartz's copy of this takes over when Quartz is on."] = "레벨을 열기 전에 장식 이미지를 여러 스레드에서 미리 해독합니다. 게임이 멈춘 채 하나씩 불러오는 대신이라 장식이 많은 레벨이 훨씬 빨리 열립니다. 끄면 게임 원래 방식으로 불러옵니다. Quartz가 켜져 있으면 Quartz의 같은 기능이 대신 맡습니다.",
+            ["Idle editor frame rate"] = "대기 중 에디터 프레임",
+            ["After a second without input, the editor redraws this often, so it uses less power while you read or think. Any key, click, scroll or mouse move brings the full frame rate back at once. Play-tests are never limited."] = "1초 동안 입력이 없으면 에디터를 이 빈도로만 다시 그려, 화면을 보거나 생각하는 동안 전력을 덜 씁니다. 키, 클릭, 스크롤, 마우스 움직임이 있으면 바로 원래 프레임으로 돌아옵니다. 플레이 테스트는 제한하지 않습니다.",
             ["Draws the level at a lower resolution in the editor and while playing, so heavy levels run lighter; text and menus stay sharp. Auto is the screen's own size. Filters sized in screen pixels (blur, pixelate, glow) look a little different below it. Also on the timeline, beside the hitsound chip."] = "에디터와 플레이 중에 레벨을 더 낮은 해상도로 그려 무거운 레벨을 가볍게 합니다. 글자와 메뉴는 선명하게 유지됩니다. 자동은 화면 원래 크기입니다. 화면 픽셀 단위로 크기를 정하는 필터(흐림, 픽셀화, 발광)는 그보다 낮으면 조금 다르게 보입니다. 타임라인의 히트사운드 칩 옆에서도 바꿀 수 있습니다.",
             ["Auto ({0})"] = "자동 ({0})",
 

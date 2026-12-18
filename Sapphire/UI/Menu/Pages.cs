@@ -333,6 +333,8 @@ namespace Sapphire.UI.Menu
         // ── misc ─────────────────────────────────────────────────────────
 
         private static readonly string[] Languages = { "Auto (follow game)", "English", "한국어" };
+        private static readonly int[] IdleFps = { 0, 60, 30, 15 };
+        private static readonly string[] IdleFpsNames = { "Off", "60 fps", "30 fps", "15 fps" };
         private static readonly int[] RenderHeights = { 0, 2160, 1440, 1080, 900, 720, 540 };
         private static readonly string[] RenderHeightNames = { "Auto", "2160p", "1440p", "1080p", "900p", "720p", "540p" };
 
@@ -350,6 +352,12 @@ namespace Sapphire.UI.Menu
             {
                 o.Items = RenderHeightNames;
                 o.Tooltip = "Draws the level at a lower resolution in the editor and while playing, so heavy levels run lighter; text and menus stay sharp. Auto is the screen's own size. Filters sized in screen pixels (blur, pixelate, glow) look a little different below it. Also on the timeline, beside the hitsound chip.";
+            });
+            C.Choice(c, "Idle editor frame rate", Bind(() => Mathf.Max(0, System.Array.IndexOf(IdleFps, S.EditorIdleFps)),
+                v => S.EditorIdleFps = IdleFps[v]), o =>
+            {
+                o.Items = IdleFpsNames;
+                o.Tooltip = "After a second without input, the editor redraws this often, so it uses less power while you read or think. Any key, click, scroll or mouse move brings the full frame rate back at once. Play-tests are never limited.";
             });
             Toggle(c, "Parallel decoration loading", () => S.ParallelDecorationLoading, v => S.ParallelDecorationLoading = v,
                 "Decodes a level's decoration images on several threads before it opens, instead of one by one while the game stands still, so decoration-heavy levels open much faster. Off loads them the game's own way. Quartz's copy of this takes over when Quartz is on.");

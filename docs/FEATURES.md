@@ -1139,6 +1139,10 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
     misses), timeline hidden, every Sapphire surface hidden **except the pitch overlay**, and
     tile placement and deletion refused so a stray key cannot edit the level you are auditioning.
     The corner master switch hides too, so the mode chip (or `Alt+E`) is the way back.
+- **Idle editor frame rate** — `Alt+E` → Misc (Off, 60, 30, 15 fps; 30 by default). After a second
+  without input the editor redraws only that often, so it uses less power while you read or think;
+  any key, click, scroll or mouse move brings the full frame rate back at once. Play-tests are never
+  limited.
 
   Autoplay and no-fail are asserted when you switch the mode on and when a playtest starts, not
   every frame, so flipping autoplay mid-run still works.

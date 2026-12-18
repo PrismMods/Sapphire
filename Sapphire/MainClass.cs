@@ -254,6 +254,7 @@ namespace Sapphire
                 if (++_esFrame >= 45) { _esFrame = 0; UICore.DedupEventSystem(); SapphireLog.Flush(); }
                 UI.FieldNav.Poll();   // before any module reads a key
                 try { UI.LoadBar.Tick(); } catch { }
+                try { EditorIdle.Tick(); } catch { }
                 try { RenderScalePatches.Tick(); } catch { }
                 try { DecorationPreload.Tick(); } catch { }
 
@@ -558,6 +559,7 @@ namespace Sapphire
 
         private static void StopMod(UnityModManager.ModEntry modEntry)
         {
+            try { EditorIdle.Restore(); } catch { }
             try { DecorationPreload.DiscardPending(); } catch { }
             SceneManager.sceneLoaded -= OnSceneLoaded;
             _deferredApplyPending = false;
