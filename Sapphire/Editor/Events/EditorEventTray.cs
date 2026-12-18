@@ -19,7 +19,7 @@ namespace Sapphire
     internal static class EditorEventTray
     {
         private static readonly PanelKit K = new PanelKit("SapphireTray", 907, PanelW, focusable: true);
-        private const float PanelW = 300f, HeaderH = 28f, RowH = 26f, Pad = 8f, Gap = 4f, DelW = 22f, SaveW = 40f, Indent = 16f;
+        private const float PanelW = 300f, HeaderH = 28f;
         private static Vector2 _size = new Vector2(PanelW, 420f);
         private static RectTransform _viewport, _content;
         private static Image _viewBg;
@@ -174,86 +174,70 @@ namespace Sapphire
             for (int i = _content.childCount - 1; i >= 0; i--)
                 UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
             _spans.Clear();
-            float w = _size.x - Pad * 2f, y = -Pad;
-            y = Header(Loc.T("This session"), y, w);
-            if (_folders.Count == 0)
-            {
-                var ht = Text(Loc.T("Drag events here from the event panel — select several to take them all as one folder"),
-                    Pad, y, w, RowH * 2f, 12f, Theme.TextMuted);
-                ht.enableWordWrapping = true;
-                y -= RowH * 2f;
-            }
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
-            foreach (var f in _folders.ToArray())
-            {
-                float top = y + Gap * 0.5f;
-                var head = FolderRow(f, Pad, y, w);
-                y -= RowH + Gap;
-                if (f.Open)
-                    foreach (var e in f.Events.ToArray())
-                    {
-                        EventRow(f, e, Pad + Indent, y, w - Indent);
-                        y -= RowH + Gap;
-                        if (!f.Editing.Contains(e)) continue;
-                        var info = EditorEventPanel.InfoOf(e);
-                        if (info == null) continue;
-                        _ctx.Content = _content;
-                        _ctx.PanelW = _size.x;
-                        y = EventRows.Render(_ctx, ed, info, e, y) - 4f;
-                    }
-                _spans.Add(new Span { F = f, Top = top, Bottom = y + Gap * 0.5f, Head = head, Base = head.color });
-            }
-            y = Header(Loc.T("Saved presets"), y - Gap * 2f, w);
-            y = EditorPresets.Render(_content, Pad, y, w, RowH, Gap);
-            _content.sizeDelta = new Vector2(0f, -y + Pad);
+            var folders = new List<EditorPanels.TrayFolder>();
+            foreach (var f in _folders.ToArray()) folders.Add(Item(f, ed));
+            float h = Theme.Panels.Tray(_content, _size.x, folders, EditorPresets.Rows(), EditorPresets.SaveCapture);
+            _content.sizeDelta = new Vector2(0f, h);
             ClampScroll();
         }
 
-        private static RoundedRectGraphic FolderRow(Folder f, float x, float y, float w)
+        private static EditorPanels.TrayFolder Item(Folder f, scnEditor ed)
         {
-            var bg = Row(x, y, w, new Color(1f, 1f, 1f, f.Open ? 0.12f : 0.08f), out var rowGo);
-            Text(f.Open ? "▾" : "▸", x + 4f, y, 14f, RowH, 13f, Theme.Text, rowGo).alignment = TextAlignmentOptions.Center;
+            var item = new EditorPanels.TrayFolder
+            {
+                Label = LabelOf(f), Open = f.Open,
+                Toggle = () => { f.Open = !f.Open; _dirty = true; },
+                Remove = () => { _folders.Remove(f); _dirty = true; },
+                Save = () => EditorPresets.Save(f.Events, LabelOf(f)),
+                Hook = go =>
+                {
+                    var src = go.AddComponent<EventDragSource>();
+                    src.FromTray = true; src.Folder = f; src.Events = () => f.Events;
+                    HoverTip.Attach(go, () => EventsTip(LabelOf(f), f.Events, Loc.T("Click to open · drag onto a tile · Shift replaces its events")));
+                },
+                Placed = (head, top, bottom) => _spans.Add(new Span { F = f, Top = top, Bottom = bottom, Head = head, Base = head.color }),
+            };
             // Up to four of the folder's distinct type icons: a mixed folder reads at a glance.
-            float ix = 20f;
             var seen = new HashSet<int>();
             foreach (var e in f.Events)
             {
-                int t = (int)e.eventType;
-                if (!seen.Add(t)) continue;
+                if (!seen.Add((int)e.eventType)) continue;
                 if (seen.Count > 4) break;
-                Icon(rowGo, EditorEventSelector.TypeIcon(t), ix);
-                ix += 17f;
+                item.Icons.Add(EditorEventSelector.TypeIcon((int)e.eventType));
             }
-            var lbl = Text(LabelOf(f), ix + 4f, 0f, w - ix - DelW - SaveW - 12f, RowH, 12f, Theme.Text, rowGo);
-            lbl.overflowMode = TextOverflowModes.Ellipsis;
-            ClickHandler.Attach(rowGo, () => { f.Open = !f.Open; _dirty = true; });
-            var src = rowGo.AddComponent<EventDragSource>();
-            src.FromTray = true; src.Folder = f; src.Events = () => f.Events;
-            HoverTip.Attach(rowGo, () => EventsTip(LabelOf(f), f.Events, Loc.T("Click to open · drag onto a tile · Shift replaces its events")));
-            DelButton(rowGo, () => { _folders.Remove(f); _dirty = true; });
-            SaveButton(rowGo, () => EditorPresets.Save(f.Events, LabelOf(f)));
-            return bg;
-        }
-
-        private static void EventRow(Folder f, ADOFAI.LevelEvent e, float x, float y, float w)
-        {
-            bool editing = f.Editing.Contains(e);
-            Row(x, y, w, new Color(1f, 1f, 1f, editing ? 0.10f : 0.05f), out var rowGo);
-            Icon(rowGo, EditorEventSelector.TypeIcon((int)e.eventType), 6f);
-            var lbl = Text(EditorEventPanel.EventTitle(e) + EditorEventPanel.TagSuffix(e), 28f, 0f, w - 28f - DelW - 8f, RowH, 12f,
-                editing ? Theme.Text : new Color(Theme.Text.r, Theme.Text.g, Theme.Text.b, 0.8f), rowGo);
-            lbl.overflowMode = TextOverflowModes.Ellipsis;
-            ClickHandler.Attach(rowGo, () => { if (!f.Editing.Remove(e)) f.Editing.Add(e); _dirty = true; });
-            var src = rowGo.AddComponent<EventDragSource>();
-            src.FromTray = true; src.Folder = f; src.Events = () => new List<ADOFAI.LevelEvent> { e };
-            HoverTip.Attach(rowGo, () => EventTip(e, Loc.T("Click to edit · drag onto a tile")));
-            DelButton(rowGo, () =>
+            if (!f.Open) return item;
+            foreach (var e in f.Events.ToArray())
             {
-                f.Events.Remove(e); f.Editing.Remove(e);
-                if (f.Events.Count == 0) _folders.Remove(f);
-                _dirty = true;
-            });
+                var info = f.Editing.Contains(e) ? EditorEventPanel.InfoOf(e) : null;
+                item.Events.Add(new EditorPanels.TrayEvent
+                {
+                    Title = EditorEventPanel.EventTitle(e) + EditorEventPanel.TagSuffix(e),
+                    Icon = EditorEventSelector.TypeIcon((int)e.eventType),
+                    Editing = f.Editing.Contains(e),
+                    Toggle = () => { if (!f.Editing.Remove(e)) f.Editing.Add(e); _dirty = true; },
+                    Remove = () =>
+                    {
+                        f.Events.Remove(e); f.Editing.Remove(e);
+                        if (f.Events.Count == 0) _folders.Remove(f);
+                        _dirty = true;
+                    },
+                    Hook = go =>
+                    {
+                        var src = go.AddComponent<EventDragSource>();
+                        src.FromTray = true; src.Folder = f; src.Events = () => new List<ADOFAI.LevelEvent> { e };
+                        HoverTip.Attach(go, () => EventTip(e, Loc.T("Click to edit · drag onto a tile")));
+                    },
+                    Inline = info == null ? (Func<float, float>)null : y =>
+                    {
+                        _ctx.Content = _content;
+                        _ctx.PanelW = _size.x;
+                        return EventRows.Render(_ctx, ed, info, e, y);
+                    },
+                });
+            }
+            return item;
         }
 
         // ── hover tips: what each event is set to, since a folder often holds one type many times ──
@@ -291,91 +275,6 @@ namespace Sapphire
         private static string Footer(System.Text.StringBuilder sb, string footer) =>
             footer == null ? sb.ToString()
             : sb.Append("\n<size=85%><color=#").Append(Muted).Append('>').Append(footer).Append("</color></size>").ToString();
-
-        // ── small builders ──────────────────────────────────────────────────────
-
-        private static RoundedRectGraphic Row(float x, float y, float w, Color col, out GameObject go)
-        {
-            go = new GameObject("Row", typeof(RectTransform));
-            go.transform.SetParent(_content, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y); r.sizeDelta = new Vector2(w, RowH);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f; bg.color = col; bg.raycastTarget = true;
-            return bg;
-        }
-
-        private static void Icon(GameObject row, Sprite sp, float x)
-        {
-            if (sp == null) return;
-            var go = new GameObject("I", typeof(RectTransform));
-            go.transform.SetParent(row.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f); r.pivot = new Vector2(0f, 0.5f);
-            r.anchoredPosition = new Vector2(x, 0f); r.sizeDelta = new Vector2(16f, 16f);
-            var img = go.AddComponent<Image>();
-            img.sprite = sp; img.preserveAspect = true; img.raycastTarget = false;
-        }
-
-        // Row-local when `parent` is given (x from the row's left, vertically centred), else a
-        // content-space label at (x, y).
-        private static TextMeshProUGUI Text(string s, float x, float y, float w, float h, float size, Color col, GameObject parent = null)
-        {
-            var go = new GameObject("T", typeof(RectTransform));
-            go.transform.SetParent(parent != null ? parent.transform : _content, false);
-            var r = (RectTransform)go.transform;
-            if (parent != null)
-            {
-                r.anchorMin = new Vector2(0f, 0f); r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 0.5f);
-                r.anchoredPosition = new Vector2(x, 0f); r.sizeDelta = new Vector2(w, 0f);
-            }
-            else
-            {
-                r.anchorMin = r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-                r.anchoredPosition = new Vector2(x, y); r.sizeDelta = new Vector2(w, h);
-            }
-            var t = UIBuilder.Tmp(go, s, size, TextAnchor.MiddleLeft, col);
-            t.enableWordWrapping = false;
-            t.raycastTarget = false;
-            return t;
-        }
-
-        private static void DelButton(GameObject row, Action onClick)
-        {
-            var go = new GameObject("Del", typeof(RectTransform));
-            go.transform.SetParent(row.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(1f, 0.5f); r.pivot = new Vector2(1f, 0.5f);
-            r.anchoredPosition = new Vector2(-2f, 0f); r.sizeDelta = new Vector2(DelW, DelW);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 4f; bg.color = new Color(1f, 1f, 1f, 0.05f); bg.raycastTarget = true;
-            Text("×", 0f, 0f, DelW, DelW, 13f, Theme.TextMuted, go).alignment = TextAlignmentOptions.Center;
-            ClickHandler.Attach(go, onClick);
-            HoverTip.Attach(go, Loc.T("Remove"));
-        }
-
-        // A section title over the folders or the presets.
-        private static float Header(string s, float y, float w)
-        {
-            Text(s, Pad + 2f, y, w, 18f, 11f, Theme.TextMuted).fontStyle = FontStyles.Bold;
-            return y - 20f;
-        }
-
-        // Left of ×: keeps the folder's events as a saved preset.
-        private static void SaveButton(GameObject row, Action onClick)
-        {
-            var go = new GameObject("Save", typeof(RectTransform));
-            go.transform.SetParent(row.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(1f, 0.5f); r.pivot = new Vector2(1f, 0.5f);
-            r.anchoredPosition = new Vector2(-DelW - 4f, 0f); r.sizeDelta = new Vector2(SaveW, DelW);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 4f; bg.color = new Color(1f, 1f, 1f, 0.05f); bg.raycastTarget = true;
-            Text(Loc.T("Save"), 0f, 0f, SaveW, DelW, 11f, Theme.TextMuted, go).alignment = TextAlignmentOptions.Center;
-            ClickHandler.Attach(go, onClick);
-            HoverTip.Attach(go, Loc.T("Keep this folder as a saved preset"));
-        }
 
         private static void TickResize()
         {
@@ -520,11 +419,7 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 968;   // over every window; nothing here raycasts
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasRect = (RectTransform)_canvasGo.transform;
 
             _cardGo = new GameObject("Card", typeof(RectTransform));
@@ -533,7 +428,7 @@ namespace Sapphire
             _card.anchorMin = _card.anchorMax = new Vector2(0.5f, 0.5f);
             _card.pivot = new Vector2(0f, 1f);
             var bg = _cardGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
+            bg.Radius = UI.Theme.Corner;
             bg.color = new Color(Theme.Accent.r * 0.35f, Theme.Accent.g * 0.35f, Theme.Accent.b * 0.35f, 0.95f);
             bg.BorderWidth = 1f;
             bg.BorderColor = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.8f);

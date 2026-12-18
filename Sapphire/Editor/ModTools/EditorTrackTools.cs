@@ -28,20 +28,9 @@ namespace Sapphire
 
         // ── per-tab state (defaults = MappingHelper's) ───────────────────────
 
-        private class FadeState
+        private sealed class FadeState : ToolPalette.Fade
         {
-            public int From, To = -1;
-            public int WinFrom, WinTo;
-            public float Duration = 1f;
-            public bool MatchBpm;
-            public bool XOn = true; public float XMin, XMax;
-            public bool YOn = true; public float YMin, YMax;
-            public bool RotOn = true; public float RotMin, RotMax;
-            public bool ScaleOn = true; public float ScaleMin = 100f, ScaleMax = 100f;
-            public bool OpacityOn = true; public float Opacity;
-            public float AngleOffset;
             public Ease Ease = Ease.Linear;
-            public bool RevertOn = true; public float RevertTo = 100f;
         }
         private static readonly FadeState _in = new FadeState { WinFrom = 8, WinTo = 8, Opacity = 100f };
         private static readonly FadeState _out = new FadeState { WinFrom = -1, WinTo = -1, Opacity = 0f };
@@ -55,8 +44,7 @@ namespace Sapphire
         private static Ease _szEase = Ease.Linear;
 
         // stairs tab: TAKIO's 30/210 runs, broken into steps by a PositionTrack every 6 tiles
-        private static int _stFrom, _stTo = -1, _stEvery = 6;
-        private static float _stX = 1.5f, _stY = 0.75f;
+        private static readonly ToolPalette.Stairs Stair = new ToolPalette.Stairs();
 
         // multi tab
         private static int _muMode;   // 0 copies, 1 animate
@@ -117,8 +105,8 @@ namespace Sapphire
             {
                 if (smin != smax)
                 {
-                    _in.From = _out.From = _ex.From = _szFrom = _muFrom = _stFrom = smin;
-                    _in.To = _out.To = _ex.To = _szTo = _muTo = _stTo = smax;
+                    _in.From = _out.From = _ex.From = _szFrom = _muFrom = Stair.From = smin;
+                    _in.To = _out.To = _ex.To = _szTo = _muTo = Stair.To = smax;
                 }
                 _layoutSig = NoSig;
                 if (_gtAt != smax) { _gtAt = smax; PreviewRefresh(); }   // ghosts move with the tile
@@ -228,9 +216,9 @@ namespace Sapphire
 
         private static void DoStairs(bool tryIt)
         {
-            var range = ResolveRange(_stFrom, _stTo);
+            var range = ResolveRange(Stair.From, Stair.To);
             Run(Loc.T("Stairs"), range.Item1, range.Item2, tryIt, () =>
-                TrackToolsEngine.Stairs(range.Item1, range.Item2, _stEvery, new Vector2(_stX, _stY)) > 0
+                TrackToolsEngine.Stairs(range.Item1, range.Item2, Stair.Every, new Vector2(Stair.X, Stair.Y)) > 0
                     ? null : Loc.T("No steps — the range is shorter than N tiles"));
         }
 
@@ -297,12 +285,7 @@ namespace Sapphire
             K.Rebuild(Loc.T("Track Tools"), Toggle, new Vector2(340f, -120f));
             ResizeHandle.AttachAll((RectTransform)K.PanelGo.transform, true, MinW, MinH);
 
-            float y = -34f;
-            y = K.TabRow(y, new[] { Loc.T("Fade in"), Loc.T("Fade out"), Loc.T("Explode"),
-                                    Loc.T("Size"), Loc.T("Multi"), Loc.T("Generate"), Loc.T("Stairs") }, _tab,
-                         i => { _tab = i; _status = ""; Refresh(); }, perRow: 4);
-            if (_tab != 4) y = K.Hint(y, Loc.T(TabHints[_tab]));   // Multitrack hints per sub-mode
-
+            float y = K.Tools(Refresh, SetStatus).TrackTabs(_tab, i => { _tab = i; _status = ""; Refresh(); });
             switch (_tab)
             {
                 case 0: y = BuildFade(y, _in, true); break;
@@ -321,45 +304,11 @@ namespace Sapphire
             K.SetHeight(y);
         }
 
-        private static readonly string[] TabHints =
-        {
-            "Tiles start hidden and fly in from the offsets below, a few tiles ahead of the planet.",
-            "Tiles fly off to the offsets below once the planet has passed them.",
-            "Each hit pushes the nearby tiles (Tiles from planet) out and back, rippling outward.",
-            "Eases track scale, tile radius and planet size from → to across the range.",
-            null,
-            "Adds tiles after the chosen tile from an angle list (T = twirl); ghost tiles preview them.",
-            "Shifts every Nth tile by the offset, carried onward, so a straight run climbs like stairs.",
-        };
+
 
         private static float BuildFade(float y, FadeState s, bool appear, bool explode = false)
-        {
-            y = RangeRow(y, () => s.From, () => s.To, (a, b) => { s.From = a; s.To = b; });
-            // MoveTrack startTile/endTile relative to the planet's tile: 8 = the tile 8 ahead, -1 = the one just passed
-            y = PairRow(y, Loc.T("Tiles from planet"), () => s.WinFrom, () => s.WinTo,
-                (a, b) => { s.WinFrom = a; s.WinTo = b; });
-            y = FieldRow(y, Loc.T("Duration"), s.Duration.ToString("0.###"), v =>
-            { float f; if (ExprEval.TryParseFloat(v, out f)) s.Duration = Mathf.Max(0f, f); });
-            if (!explode)
-            {
-                ToggleRow(y, Loc.T("Duration follows BPM"), s.MatchBpm, v => s.MatchBpm = v);
-                y -= RowH + Gap;
-            }
-            y = K.MinMaxHeader(y);
-            y = RandRow(y, Loc.T("X offset"), () => s.XOn, v => s.XOn = v, () => s.XMin, () => s.XMax, (a, b) => { s.XMin = a; s.XMax = b; });
-            y = RandRow(y, Loc.T("Y offset"), () => s.YOn, v => s.YOn = v, () => s.YMin, () => s.YMax, (a, b) => { s.YMin = a; s.YMax = b; });
-            y = RandRow(y, Loc.T("Rotation"), () => s.RotOn, v => s.RotOn = v, () => s.RotMin, () => s.RotMax, (a, b) => { s.RotMin = a; s.RotMax = b; });
-            y = RandRow(y, Loc.T("Scale"), () => s.ScaleOn, v => s.ScaleOn = v, () => s.ScaleMin, () => s.ScaleMax, (a, b) => { s.ScaleMin = a; s.ScaleMax = b; });
-            y = ToggleFieldRow(y, Loc.T("Opacity"), () => s.OpacityOn, v => s.OpacityOn = v,
-                () => s.Opacity, v => s.Opacity = v);
-            if (appear)
-                y = ToggleFieldRow(y, Loc.T("Land scale"), () => s.RevertOn, v => s.RevertOn = v,
-                    () => s.RevertTo, v => s.RevertTo = v);
-            y = FieldRow(y, explode ? Loc.T("Step angle") : Loc.T("Angle offset"), s.AngleOffset.ToString("0.###"), v =>
-            { float f; if (ExprEval.TryParseFloat(v, out f)) s.AngleOffset = f; });
-            y = EaseRow(y, () => s.Ease, v => s.Ease = v);
-            return ApplyRow(y, DoFade);
-        }
+            => K.Tools(Refresh, SetStatus).FadeControls(y, s, appear, explode,
+                top => EaseRow(top, () => s.Ease, v => s.Ease = v), DoFade);
 
         // [Apply] [Try ▶] — Try applies, plays from the range start, undoes when play stops
         private static float ApplyRow(float y, Action<bool> run, string label = null)
@@ -379,17 +328,7 @@ namespace Sapphire
             return ApplyRow(y, DoSize);
         }
 
-        private static float BuildStairs(float y)
-        {
-            y = RangeRow(y, () => _stFrom, () => _stTo, (a, b) => { _stFrom = a; _stTo = b; });
-            y = FieldRow(y, Loc.T("Every N tiles"), _stEvery.ToString(), v =>
-            { float f; if (ExprEval.TryParseFloat(v, out f)) _stEvery = Mathf.Max(1, Mathf.RoundToInt(f)); });
-            y = FieldRow(y, Loc.T("X offset"), _stX.ToString("0.###"), v =>
-            { float f; if (ExprEval.TryParseFloat(v, out f)) _stX = f; });
-            y = FieldRow(y, Loc.T("Y offset"), _stY.ToString("0.###"), v =>
-            { float f; if (ExprEval.TryParseFloat(v, out f)) _stY = f; });
-            return ApplyRow(y, DoStairs);
-        }
+        private static float BuildStairs(float y) => K.Tools(Refresh, SetStatus).Staircase(y, Stair, DoStairs);
 
         private static float BuildMulti(float y)
         {

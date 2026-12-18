@@ -96,9 +96,11 @@ namespace Sapphire
 
         private const float BoxW = 260f, Margin = 12f, KeyCol = 74f, FontSize = 11f;
         private static GameObject _canvasGo, _textGo;
+        private static RectTransform _plate;   // the card behind the text; Place moves it, Compose sizes it
+        private const float PadX = 10f, PadY = 8f;
         private static TextMeshProUGUI _tmp;
         private static int _sig = int.MinValue;
-        private static float _lastBottom = float.NaN;
+        private static float _lastBottom = float.NaN, _lastRight = float.NaN;
         private static readonly StringBuilder _sb = new StringBuilder();
 
         private const int LearnUses = 3;
@@ -160,17 +162,17 @@ namespace Sapphire
             try { ed = scnEditor.instance; } catch { }
             bool want = ed != null && !ed.playMode && MainClass.EditorSuiteOn
                         && s != null && s.EditorKeyHints;
-            // The one surface that outranks the hints: the difficulty dropdown shares this corner.
-            if (want) { try { want = !EditorEvents.DiffMenuOpen; } catch { } }
+            // Menus outrank the hints: the difficulty menu and the timeline's dropdowns share this corner.
+            if (want) { try { want = !EditorEvents.DiffMenuOpen && !UI.EditorDropdown.IsOpen; } catch { } }
             if (!want)
             {
-                if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
+                UI.UiAnim.Close(_canvasGo, false);
                 return;
             }
 
             EnsureBuilt();
             if (_canvasGo == null) return;
-            if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
+            UI.UiAnim.Open(_canvasGo, false);   // a canvas root: fade only
 
             // Fold the keybind revision into the signature: a rebind changes the key column
             // without changing the context, and the card would otherwise keep the stale text.
@@ -183,8 +185,8 @@ namespace Sapphire
         internal static void Dispose()
         {
             if (_canvasGo != null) Object.Destroy(_canvasGo);
-            _canvasGo = null; _textGo = null; _tmp = null;
-            _sig = int.MinValue; _lastBottom = float.NaN;
+            _canvasGo = null; _textGo = null; _tmp = null; _plate = null;
+            _sig = int.MinValue; _lastBottom = float.NaN; _lastRight = float.NaN;
         }
 
         private static int Context(scnEditor ed, Settings s)
@@ -208,27 +210,32 @@ namespace Sapphire
             // the hints are a reference you look at WHILE something else is open, so they must
             // never be buried. Nothing here raycasts, so sitting on top costs no interaction.
             canvas.sortingOrder = 960;
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             // No GraphicRaycaster: nothing here is interactive, so the EventSystem should never
             // walk this canvas.
 
+            // A translucent panel-coloured card: grey text straight on a busy level read poorly.
+            var plateGo = new GameObject("Plate", typeof(RectTransform));
+            plateGo.transform.SetParent(_canvasGo.transform, false);
+            _plate = (RectTransform)plateGo.transform;
+            _plate.anchorMin = _plate.anchorMax = _plate.pivot = new Vector2(1f, 0f);
+            var card = plateGo.AddComponent<RoundedRectGraphic>();
+            var pc = Theme.Panel; pc.a = 0.86f;
+            card.color = pc;
+            card.Radius = Theme.Corner;
+            card.raycastTarget = false;
+
             _textGo = new GameObject("Hints", typeof(RectTransform));
-            _textGo.transform.SetParent(_canvasGo.transform, false);
+            _textGo.transform.SetParent(_plate, false);
             var r = (RectTransform)_textGo.transform;
-            // Bottom-right anchor + pivot: text is bottom-aligned, so the list grows upward and
+            // Bottom-left inside the card: text is bottom-aligned, so the list grows upward and
             // the rect height never has to be recomputed.
-            r.anchorMin = r.anchorMax = new Vector2(1f, 0f);
-            r.pivot = new Vector2(1f, 0f);
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0f, 0f);
+            r.anchoredPosition = new Vector2(PadX, PadY);
             r.sizeDelta = new Vector2(BoxW, 0f);
             _tmp = UIBuilder.Tmp(_textGo, "", FontSize, TextAnchor.LowerLeft, Theme.Text);
             _tmp.enableWordWrapping = false;
             _tmp.lineSpacing = 6f;
-            // No background plate, so the text has to survive a bright level on its own.
-            TmpShadow.Attach(_textGo, new Color(0f, 0f, 0f, 0.85f), new Vector2(1.5f, -1.5f));
         }
 
         private static void Compose(int ctx)
@@ -254,8 +261,9 @@ namespace Sapphire
                left a ragged gap on the right — shrink the rect to the text instead. Clamped: a
                bogus preferred width must never push the list off-screen. */
             _tmp.ForceMeshUpdate();
-            ((RectTransform)_textGo.transform).sizeDelta =
-                new Vector2(Mathf.Clamp(_tmp.preferredWidth, KeyCol + 80f, BoxW), 0f);
+            float w = Mathf.Clamp(_tmp.preferredWidth, KeyCol + 80f, BoxW);
+            ((RectTransform)_textGo.transform).sizeDelta = new Vector2(w, 0f);
+            if (_plate != null) _plate.sizeDelta = new Vector2(w + PadX * 2f, _tmp.preferredHeight + PadY * 2f);
         }
 
         // Sits just above the timeline strip — and above the mode chips (EDIT / NO FAIL /
@@ -266,10 +274,14 @@ namespace Sapphire
         {
             float below = 0f;
             try { below = EditorEvents.BottomChromeTop; } catch { }
-            float bottom = below > 0f ? below : 12f;
-            if (bottom == _lastBottom) return;
-            _lastBottom = bottom;
-            ((RectTransform)_textGo.transform).anchoredPosition = new Vector2(-Margin, bottom);
+            // A gap above the timeline header: the header's top is flush, the hints are not.
+            float bottom = below > 0f ? below + 8f : 12f;
+            // Its right edge lines up with the timeline header's last chip, and moves beside an open
+            // right sidebar rather than over its last rows.
+            float right = (EditorEvents.HeaderShown ? EditorEvents.HeadEndInset : Margin) + UI.PanelKit.DockedWidth(2);
+            if (bottom == _lastBottom && right == _lastRight) return;
+            _lastBottom = bottom; _lastRight = right;
+            if (_plate != null) _plate.anchoredPosition = new Vector2(-right, bottom);
         }
     }
 }

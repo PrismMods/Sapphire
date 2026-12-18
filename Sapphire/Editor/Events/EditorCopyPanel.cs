@@ -22,7 +22,6 @@ namespace Sapphire
 
         // mirror options
         private static bool _preserveBeats;
-        private static RoundedRectGraphic _pbBg;
 
         // copy: unified event+decoration type filter
         private static bool _eventsMaster = true;
@@ -31,9 +30,7 @@ namespace Sapphire
         private static readonly List<int> _types = new List<int>();       // present, sorted
         private static Dictionary<int, int> _typeCat;                     // type -> category id
 
-        private static RoundedRectGraphic _masterBg;
-        private static readonly List<KeyValuePair<int, RoundedRectGraphic>> _typeRows = new List<KeyValuePair<int, RoundedRectGraphic>>();
-        private static readonly List<KeyValuePair<List<int>, RoundedRectGraphic>> _catRows = new List<KeyValuePair<List<int>, RoundedRectGraphic>>();
+        private static Action _paint;
 
         private static long _selSig = long.MinValue;
         private const long LayoutSigDirty = long.MinValue;
@@ -68,7 +65,7 @@ namespace Sapphire
             if (_oneShot && (sel == 0 || inspector)) _oneShot = false;   // selection gone: nothing to copy
             bool want = baseOk && (_oneShot || (sel > 1 && !EditorToolbar.AnyToolActive)
                         || (inspector && EditorToolbar.InspectorVersion > 0));
-            if (!want) { if (_panelGo != null && _panelGo.activeSelf) _panelGo.SetActive(false); _inspMode = inspector; return; }
+            if (!want) { UI.UiAnim.Close(_panelGo, false); _inspMode = inspector; return; }
 
             if (inspector != _inspMode) { _inspMode = inspector; _layoutSig = LayoutSigDirty; }
             if (_inspMode)
@@ -91,9 +88,11 @@ namespace Sapphire
             if (_canvasGo == null || _panelGo == null || layoutSig != _layoutSig)
             {
                 _layoutSig = layoutSig;
+                bool shown = _panelGo != null && _panelGo.activeSelf;
                 Build(ed);
+                if (!shown) _panelGo.SetActive(false);   // a first show fades in; a rebuild while shown doesn't
             }
-            if (!_panelGo.activeSelf) _panelGo.SetActive(true);
+            UI.UiAnim.Open(_panelGo, UI.UiAnim.Kind.SlideLeft);   // sits at the right edge
             var pr = (RectTransform)_panelGo.transform;
             var spot = Spot();
             if ((pr.anchoredPosition - spot).sqrMagnitude > 1f) pr.anchoredPosition = spot;   // a dock opened or resized
@@ -106,8 +105,7 @@ namespace Sapphire
         internal static void Dispose()
         {
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
-            _canvasGo = null; _panelGo = null; _masterBg = null; _pbBg = null;
-            _typeRows.Clear(); _catRows.Clear();
+            _canvasGo = null; _panelGo = null; _paint = null;
         }
 
         // ── data ────────────────────────────────────────────────────────────
@@ -313,116 +311,33 @@ namespace Sapphire
         }
 
         // ── UI ──────────────────────────────────────────────────────────────
-        private const float PanelW = 236f, Pad = 8f, RowH = 22f, Gap = 4f, Indent = 14f;
+        private const float PanelW = 236f;
 
         private static void Build(scnEditor ed)
         {
             EnsureCanvas();
             EnsureTypeCat(ed);
             if (_panelGo != null) UnityEngine.Object.Destroy(_panelGo);
-            _typeRows.Clear(); _catRows.Clear();
-
             _panelGo = new GameObject("Panel", typeof(RectTransform));
             _panelGo.transform.SetParent(_canvasGo.transform, false);
             var r = (RectTransform)_panelGo.transform;
-            r.anchorMin = r.anchorMax = new Vector2(1f, 1f);
-            r.pivot = new Vector2(1f, 1f);
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(1f, 1f);
             r.anchoredPosition = Spot();
-            var bg = _panelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 10f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.94f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            bg.raycastTarget = true;
 
-            float y = -Pad;
-
-            if (!_inspMode)
+            var tree = new EditorPanels.CopyTree
             {
-                // Mirror section (multi-select mode only)
-                Label(Loc.T("Mirror"), Pad, y, 120f, 16f, Theme.TextMuted, TextAnchor.MiddleLeft); y -= 18f;
-                float halfW = (PanelW - Pad * 2f - Gap) * 0.5f;
-                Cell(Loc.T("Horizontal"), Pad, y, halfW, RowH, () => MirrorSelection(true), true);
-                Cell(Loc.T("Vertical"), Pad + halfW + Gap, y, halfW, RowH, () => MirrorSelection(false), true);
-                y -= RowH + Gap;
-                _pbBg = Cell(Loc.T("Preserve beats"), Pad, y, PanelW - Pad * 2f, RowH, () => { _preserveBeats = !_preserveBeats; SyncTints(); }, false, TextAnchor.MiddleLeft);
-                y -= RowH + 8f;
-            }
-
-            // Copy section (inspector mode: this tree IS the paste filter)
-            Label(Loc.T(_inspMode ? "Paste filter" : "Copy"), Pad, y, 120f, 16f, Theme.TextMuted, TextAnchor.MiddleLeft); y -= 18f;
-            const float allW = 40f, noneW = 46f;
-            float togW = PanelW - Pad * 2f - allW - noneW - Gap * 2f;
-            _masterBg = Cell(Loc.T("Events"), Pad, y, togW, RowH, () => { _eventsMaster = !_eventsMaster; _layoutSig = LayoutSigDirty; }, false, TextAnchor.MiddleLeft);
-            Cell(Loc.T("All"), Pad + togW + Gap, y, allW, RowH, () => SetAll(true), true);
-            Cell(Loc.T("None"), Pad + togW + Gap + allW + Gap, y, noneW, RowH, () => SetAll(false), true);
-            y -= RowH + Gap;
-
-            if (_eventsMaster)
-            {
-                var groups = Grouped();
-                if (groups.Count == 0) { Label(Loc.T("(no events)"), Pad + Indent, y, 160f, RowH, Theme.TextMuted, TextAnchor.MiddleLeft); y -= RowH + Gap; }
-                foreach (var g in groups)
-                {
-                    var catTypes = g.Value;
-                    var catBg = Cell(CatName(g.Key), Pad + Indent, y, PanelW - Pad * 2f - Indent, RowH,
-                        () => ToggleCategory(catTypes), false, TextAnchor.MiddleLeft);
-                    _catRows.Add(new KeyValuePair<List<int>, RoundedRectGraphic>(catTypes, catBg));
-                    y -= RowH + Gap;
-                    foreach (int type in catTypes)
-                    {
-                        int t = type;
-                        float rowW = PanelW - Pad * 2f - Indent * 2f;
-                        var cell = Cell(Name(t), Pad + Indent * 2f, y, rowW, RowH,
-                            () => Toggle(t), false, TextAnchor.MiddleLeft);
-                        // Bulk edit is a multi-selection action; in paste-filter mode this tree
-                        // describes the clipboard, not the chart, so there is nothing to edit.
-                        if (!_inspMode) BulkButton(cell.gameObject, rowW, t);
-                        _typeRows.Add(new KeyValuePair<int, RoundedRectGraphic>(t, cell));
-                        y -= RowH + Gap;
-                    }
-                }
-            }
-
-            y -= 4f;
-            if (!_inspMode)
-            {
-                const float copyW = 90f;
-                if (_oneShot)
-                {
-                    bool cut = _oneShotCut;
-                    float w2 = (PanelW - Pad * 2f - Gap) * 0.5f;
-                    Cell(cut ? Loc.T("Cut") : Loc.T("Copy"), Pad, y, w2, RowH + 2f,
-                        () => { if (cut) DoCut(); else DoCopy(); _oneShot = false; }, true);
-                    Cell(Loc.T("Cancel"), Pad + w2 + Gap, y, w2, RowH + 2f,
-                        () => { _oneShot = false; }, false);
-                }
-                else
-                {
-                    Cell(Loc.T("Copy"), PanelW * 0.5f - Gap * 0.5f - copyW, y, copyW, RowH + 2f, DoCopy, true);
-                    Cell(Loc.T("Delete"), PanelW * 0.5f + Gap * 0.5f, y, copyW, RowH + 2f, AskDelete, true)
-                        .color = new Color(0.80f, 0.22f, 0.26f, 0.4f);
-                }
-                y -= RowH + 2f + Pad;
-            }
-            else
-            {
-                y -= Pad - 4f;
-                // Credit: the event save/copy/paste concept came from EditorCustomModules.
-                var credGo = new GameObject("Credit", typeof(RectTransform));
-                credGo.transform.SetParent(_panelGo.transform, false);
-                var crt = (RectTransform)credGo.transform;
-                crt.anchorMin = crt.anchorMax = new Vector2(0f, 1f);
-                crt.pivot = new Vector2(0f, 1f);
-                crt.anchoredPosition = new Vector2(Pad, y);
-                crt.sizeDelta = new Vector2(PanelW - Pad * 2f, 24f);
-                UIBuilder.Tmp(credGo, Loc.T("Event save inspired by EditorCustomModules"), 9f,
-                    TextAnchor.UpperLeft, Theme.TextMuted, true);   // wraps: the Korean line is wider than the panel
-                y -= 26f;
-            }
-
-            r.sizeDelta = new Vector2(PanelW, -y);
-            SyncTints();
+                Filter = _inspMode, OneShot = _oneShot, Cut = _oneShotCut, Events = _eventsMaster,
+                Name = Name, On = _on.Contains, Beats = () => _preserveBeats,
+                Toggle = Toggle, ToggleGroup = ToggleCategory, Bulk = EditorBulkEdit.Open,
+                ToggleBeats = () => _preserveBeats = !_preserveBeats,
+                ToggleEvents = () => { _eventsMaster = !_eventsMaster; _layoutSig = LayoutSigDirty; },
+                All = () => SetAll(true), None = () => SetAll(false),
+                MirrorH = () => MirrorSelection(true), MirrorV = () => MirrorSelection(false),
+                Copy = () => { if (_oneShot && _oneShotCut) DoCut(); else DoCopy(); _oneShot = false; },
+                Delete = AskDelete, Cancel = () => _oneShot = false,
+            };
+            foreach (var g in Grouped()) tree.Groups.Add(new EditorPanels.CopyGroup { Name = CatName(g.Key), Types = g.Value });
+            r.sizeDelta = new Vector2(PanelW, Theme.Panels.Copy(r, PanelW, tree, out _paint));
         }
 
         private static void SetAll(bool on)
@@ -445,23 +360,7 @@ namespace Sapphire
             SyncTints();
         }
 
-        private static void SyncTints()
-        {
-            if (_pbBg != null) _pbBg.color = Tint(_preserveBeats);
-            if (_masterBg != null) _masterBg.color = Tint(_eventsMaster);
-            foreach (var kv in _typeRows) if (kv.Value != null) kv.Value.color = Tint(_on.Contains(kv.Key));
-            foreach (var kv in _catRows)
-            {
-                if (kv.Value == null) continue;
-                bool allOn = kv.Key.Count > 0;
-                foreach (var t in kv.Key) if (!_on.Contains(t)) { allOn = false; break; }
-                kv.Value.color = Tint(allOn);
-            }
-        }
-
-        private static Color Tint(bool on) => on
-            ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f)
-            : new Color(1f, 1f, 1f, 0.05f);
+        private static void SyncTints() => _paint?.Invoke();
 
         private static void EnsureCanvas()
         {
@@ -471,89 +370,8 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 906;
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
-        }
-
-        /* "Bulk edit" affordance on a type row, revealed on hover so the tree stays a clean list
-           of checkboxes. Sits INSIDE the row, so moving the pointer onto it never counts as
-           leaving the row. */
-        private static void BulkButton(GameObject row, float rowW, int type)
-        {
-            const float w = 64f;
-            var go = new GameObject("Bulk", typeof(RectTransform));
-            go.transform.SetParent(row.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f);
-            r.pivot = new Vector2(0f, 0.5f);
-            r.anchoredPosition = new Vector2(rowW - w - 3f, 0f);
-            r.sizeDelta = new Vector2(w, RowH - 6f);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 4f;
-            bg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.5f);
-            bg.raycastTarget = true;
-            var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = lr.offsetMax = Vector2.zero;
-            UIBuilder.Tmp(lGo, Loc.T("Bulk edit"), 10.5f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-            UI.ClickHandler.Attach(go, () => EditorBulkEdit.Open(type));
-            go.SetActive(false);
-            row.AddComponent<HoverReveal>().Target = go;
-        }
-
-        private class HoverReveal : MonoBehaviour,
-            UnityEngine.EventSystems.IPointerEnterHandler, UnityEngine.EventSystems.IPointerExitHandler
-        {
-            public GameObject Target;
-            public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e)
-            { if (Target != null) Target.SetActive(true); }
-            public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e)
-            { if (Target != null) Target.SetActive(false); }
-        }
-
-        private static void Label(string text, float x, float y, float w, float h, Color color, TextAnchor anchor)
-        {
-            var go = new GameObject("Lbl", typeof(RectTransform));
-            go.transform.SetParent(_panelGo.transform, false);
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(x, y);
-            rt.sizeDelta = new Vector2(w, h);
-            UIBuilder.Tmp(go, text, 12.5f, anchor, color);
-        }
-
-        private static RoundedRectGraphic Cell(string text, float x, float y, float w, float h,
-            Action onClick, bool button, TextAnchor anchor = TextAnchor.MiddleCenter)
-        {
-            var go = new GameObject("Cell", typeof(RectTransform));
-            go.transform.SetParent(_panelGo.transform, false);
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(x, y);
-            rt.sizeDelta = new Vector2(w, h);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = button ? new Color(1f, 1f, 1f, 0.08f) : new Color(1f, 1f, 1f, 0.05f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.1f);
-            bg.raycastTarget = true;
-            var lblGo = new GameObject("L", typeof(RectTransform));
-            lblGo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lblGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = new Vector2(anchor == TextAnchor.MiddleLeft ? 8f : 0f, 0f);
-            lr.offsetMax = Vector2.zero;
-            UIBuilder.Tmp(lblGo, text, 12.5f, anchor, Theme.Text);
-            UI.ClickHandler.Attach(go, onClick);
-            return bg;
         }
     }
 }

@@ -142,7 +142,7 @@ namespace Sapphire
            mid-flow costs more than the shortcut saves; the toolbar is one click away. Only the
            TOOLBAR binding: with a tile selected the digits still pick dock events. */
         public bool RemoveToolbarShortcuts = true;
-        public bool EditorWaveform = true;
+        public bool EditorWaveform = true;   // retired with the timeline audio track; kept so older Settings.xml loads
         public bool PlayModeEnabled = false;
         public bool PlayModeNoFail = true;
 

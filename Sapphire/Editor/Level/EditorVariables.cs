@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using Sapphire.UI;
@@ -12,8 +11,7 @@ namespace Sapphire
     internal static class EditorVariables
     {
         private static readonly PanelKit K = new PanelKit("SapphireVariables", 908, PanelW, focusable: true);
-        private const float PanelW = 340f, HeaderH = 28f, RowH = 26f, Pad = 8f, Gap = 4f;
-        private const float NameW = 90f, ValueW = 64f, DelW = 22f;
+        private const float PanelW = 340f, HeaderH = 28f;
         private static Vector2 _size = new Vector2(PanelW, 300f);
         private static RectTransform _viewport, _content;
         private static float _scroll;
@@ -130,61 +128,34 @@ namespace Sapphire
             if (_content == null) return;
             for (int i = _content.childCount - 1; i >= 0; i--)
                 Object.Destroy(_content.GetChild(i).gameObject);
-            float w = _size.x - Pad * 2f, y = -Pad;
-
-            var hint = MakeText(Loc.T("Write $name in any number field. The level saves the numbers, so it plays without Sapphire; the formulas are kept for editing."),
-                Pad, y, w, RowH * 2f, 11f, Theme.TextMuted);
-            hint.enableWordWrapping = true;
-            y -= RowH * 2f + Gap;
-
-            var vals = LevelVars.Values(t);
-            Dictionary<string, int> use = null;
-            try { use = LevelVars.Usage(scnEditor.instance.levelData); } catch { }
-            if (t != null)
-                foreach (var v in t.Vars) { VarRow(v, vals, use, Pad, y, w); y -= RowH + Gap; }
-
-            EventRows.Cell(_content, "+ " + Loc.T("Variable"), Pad, y, w, RowH, AddVar, true);
-            y -= RowH + Gap;
-            _content.sizeDelta = new Vector2(0f, -y + Pad);
+            _content.sizeDelta = new Vector2(0, Theme.Panels.Variables(_content, _size.x, Rows(t), AddVar));
             ClampScroll();
         }
 
-        private static void VarRow(LevelVars.Var v, Dictionary<string, double> vals, Dictionary<string, int> use,
-            float x, float y, float w)
+        private static IEnumerable<EditorPanels.Variable> Rows(LevelVars.Table t)
         {
-            var nameField = EventRows.InputRow(_content, x, y, NameW, v.Name, s => Rename(v, s));
-            float ex = x + NameW + Gap;
-            MakeText("=", ex, y, 12f, RowH, 13f, Theme.TextMuted).alignment = TextAlignmentOptions.Center;
-            ex += 12f + Gap;
-            float exprW = w - (ex - x) - ValueW - DelW - Gap * 2f;
-            EventRows.InputRow(_content, ex, y, exprW, v.Expr, s =>
+            if (t == null) yield break;
+            var vals = LevelVars.Values(t);
+            Dictionary<string, int> use = null;
+            try { use = LevelVars.Usage(scnEditor.instance.levelData); } catch { }
+            foreach (var v in t.Vars)
             {
-                s = (s ?? "").Trim();
-                if (s.Length == 0 || s == v.Expr) return;
-                Edit(_ => v.Expr = s);
-            });
-            double d;
-            bool ok = vals.TryGetValue(v.Name, out d);
-            var val = MakeText(ok ? d.ToString("0.####") : Loc.T("error"), ex + exprW + Gap, y, ValueW, RowH, 12f,
-                ok ? Theme.Text : new Color(1f, 0.45f, 0.45f, 1f));
-            val.alignment = TextAlignmentOptions.MidlineRight;
-            int n = 0;
-            if (use != null) use.TryGetValue(v.Name, out n);
-            HoverTip.Attach(nameField.gameObject, "$" + v.Name + " · " + n + " " + Loc.T(n == 1 ? "field" : "fields"));
-            var del = EventRows.Cell(_content, "×", x + w - DelW, y, DelW, RowH, () => Edit(tab => tab.Vars.Remove(v)), true);
-            HoverTip.Attach(del.gameObject, Loc.T("Remove"));
-        }
-
-        private static TextMeshProUGUI MakeText(string text, float x, float y, float w, float h, float size, Color col)
-        {
-            var go = new GameObject("T", typeof(RectTransform));
-            go.transform.SetParent(_content, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y); r.sizeDelta = new Vector2(w, h);
-            var t = UIBuilder.Tmp(go, text, size, TextAnchor.MiddleLeft, col);
-            t.raycastTarget = false;
-            return t;
+                int count = 0;
+                if (use != null) use.TryGetValue(v.Name, out count);
+                double value;
+                yield return new EditorPanels.Variable
+                {
+                    Name = v.Name, Formula = v.Expr, Uses = count,
+                    Value = vals.TryGetValue(v.Name, out value) ? value.ToString("0.####") : null,
+                    Rename = name => Rename(v, name),
+                    Edit = formula =>
+                    {
+                        formula = (formula ?? "").Trim();
+                        if (formula.Length > 0 && formula != v.Expr) Edit(_ => v.Expr = formula);
+                    },
+                    Remove = () => Edit(tab => tab.Vars.Remove(v))
+                };
+            }
         }
 
         private static void TickResize()

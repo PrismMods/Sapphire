@@ -259,11 +259,7 @@ namespace Sapphire
             var canvas = _uiCanvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 907;
-            var scaler = _uiCanvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_uiCanvasGo);
             _uiCanvasGo.AddComponent<GraphicRaycaster>(); // only the ▶ button is a raycast target
             _uiCanvasRect = (RectTransform)_uiCanvasGo.transform;
 
@@ -274,8 +270,8 @@ namespace Sapphire
             r.pivot = new Vector2(0f, 0f);
             r.sizeDelta = new Vector2(258f, 74f);
             var bg = _cardGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 8f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.94f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
             bg.BorderColor = new Color(1f, 0.85f, 0.3f, 0.5f);
             bg.raycastTarget = false; // clicks pass through the card body
@@ -296,7 +292,7 @@ namespace Sapphire
             br.anchoredPosition = new Vector2(-6f, 0f);
             br.sizeDelta = new Vector2(26f, 26f);
             var bbg = btnGo.AddComponent<RoundedRectGraphic>();
-            bbg.Radius = 6f;
+            bbg.Radius = UI.Theme.Corner;
             bbg.color = new Color(1f, 0.85f, 0.3f, 0.18f);
             bbg.BorderWidth = 1f;
             bbg.BorderColor = new Color(1f, 0.85f, 0.3f, 0.5f);

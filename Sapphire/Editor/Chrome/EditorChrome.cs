@@ -18,10 +18,23 @@ namespace Sapphire
         private static GameObject _canvasGo;
         private static RectTransform _canvasRect;
         private static GameObject _chipGo;
+        private static GameObject _bandGo;
+
+        /* The top band: one full-width strip behind the file chip, its icon chips and the tool
+           bar, so the top row reads as one app bar instead of separate boxes over the level.
+           Drawn with the file chip (Sapphire owns the top row then); the docks start under it. */
+        internal static bool BandShown => _bandGo != null && _bandGo.activeInHierarchy;
         private static RectTransform _chipRect;
         private static TextMeshProUGUI _chipLabel;
         private static RoundedRectGraphic _dot;
         private static GameObject _menuGo;
+        private static GameObject _menuPanel;   // what fades and grows in; the blocker behind it does not
+        private static float _menuAnim;
+        private static bool _menuClosing;
+        private static int _escFrame = -10;
+        // The file menu is up, or Esc closed it this frame: the game's own Esc actions (its
+        // file-actions toggle, deselect-all) and Sapphire's other Esc handlers stand down.
+        internal static bool OwnsEsc => (_menuGo != null && !_menuClosing) || _escFrame == Time.frameCount;
         private static CanvasGroup _fadedBar;
         private static string _shownName;
         private static bool _shownUnsaved = true;
@@ -90,7 +103,7 @@ namespace Sapphire
             catch { }
             if (!chipWant && !railWant && !dockWant)
             {
-                if (_canvasGo != null && _canvasGo.activeSelf) { _canvasGo.SetActive(false); CloseMenu(); }
+                if (_canvasGo != null && _canvasGo.activeSelf) { _canvasGo.SetActive(false); DestroyMenu(); }
                 // During play-testing keep the game chrome faded — the game re-shows it on
                 // exit and un-fading here made it flash before the next fade landed. But
                 // master-off in the editor must restore, or the file bar stays invisible.
@@ -107,9 +120,12 @@ namespace Sapphire
             if (_canvasGo == null) Build();
             if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
 
+            if (_bandGo != null && _bandGo.activeSelf != chipWant) _bandGo.SetActive(chipWant);
             if (chipWant)
             {
                 if (_chipGo != null && !_chipGo.activeSelf) _chipGo.SetActive(true);
+                if (_menuGo != null && !_menuClosing && Input.GetKeyDown(KeyCode.Escape)) { _escFrame = Time.frameCount; CloseMenu(); }
+                if (_menuPanel != null && !UI.UiAnim.Step(_menuPanel, !_menuClosing, ref _menuAnim, UI.UiAnim.Kind.Drop)) DestroyMenu();
                 // The game's preferences panel hangs off the faded top bar — un-fade while it's
                 // open (it was opening invisibly at alpha 0 = "settings button does nothing").
                 if (PrefsOpen(ed)) RestoreBar();
@@ -123,7 +139,7 @@ namespace Sapphire
             }
             else
             {
-                if (_chipGo != null && _chipGo.activeSelf) { _chipGo.SetActive(false); CloseMenu(); }
+                if (_chipGo != null && _chipGo.activeSelf) { _chipGo.SetActive(false); DestroyMenu(); }
                 RestoreBar();
             }
 
@@ -151,8 +167,8 @@ namespace Sapphire
             RestoreTabs();
             RestoreEventsBar();
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
-            _canvasGo = null; _canvasRect = null; _chipGo = null; _chipRect = null;
-            _chipLabel = null; _dot = null; _menuGo = null; _railGo = null; _dockGo = null;
+            _canvasGo = null; _canvasRect = null; _chipGo = null; _chipRect = null; _bandGo = null;
+            _chipLabel = null; _dot = null; _menuGo = null; _menuPanel = null; _menuClosing = false; _railGo = null; _dockGo = null;
             _railBgs.Clear(); _railSig = 0; _railSelected = -2; _railGameCanvas = null; _dockSig = 0;
             _dockCatBgs.Clear(); _dockCatColors.Clear(); _dockSelected = -2;
             _dockEvtBgs.Clear(); _dockEvtTypes.Clear(); _dockEvtSelected = int.MinValue;
@@ -260,7 +276,7 @@ namespace Sapphire
             if (unsaved != _shownUnsaved)
             {
                 _shownUnsaved = unsaved;
-                _dot.color = unsaved ? UI.Theme.Accent : new Color(0.45f, 0.45f, 0.5f, 1f);
+                _dot.color = unsaved ? UI.Theme.Accent : UI.Theme.TextMuted;
             }
         }
 
@@ -340,10 +356,10 @@ namespace Sapphire
             try { _railGameCanvas = tabRoots[0].GetComponentInParent<Canvas>()?.rootCanvas; }
             catch { _railGameCanvas = null; }
             var bg = _railGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 12f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.9f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true; // swallow clicks like a toolbar
 
             for (int i = 0; i < tabRoots.Count; i++)
@@ -357,8 +373,8 @@ namespace Sapphire
                 cr.anchoredPosition = new Vector2(0f, -pad - i * (btnSize + gap));
                 cr.sizeDelta = new Vector2(btnSize, btnSize);
                 var cellBg = cellGo.AddComponent<RoundedRectGraphic>();
-                cellBg.Radius = 9f;
-                cellBg.color = new Color(1f, 1f, 1f, 0.05f);
+                cellBg.Radius = UI.Theme.Corner;
+                cellBg.color = UI.Theme.ButtonBg;
                 cellBg.raycastTarget = true;
                 _railBgs.Add(cellBg);
 
@@ -477,13 +493,12 @@ namespace Sapphire
             catch { }
             if (sel == _railSelected) return;
             _railSelected = sel;
-            var accent = UI.Theme.Accent;
             for (int i = 0; i < _railBgs.Count; i++)
             {
                 if (_railBgs[i] == null) continue;
                 _railBgs[i].color = i == sel
-                    ? new Color(accent.r, accent.g, accent.b, 0.3f)
-                    : new Color(1f, 1f, 1f, 0.05f);
+                    ? UI.Theme.Selected
+                    : UI.Theme.ButtonBg;
             }
         }
 
@@ -601,7 +616,7 @@ namespace Sapphire
                     var cc = i < _dockCatColors.Count ? _dockCatColors[i] : Color.white;
                     _dockCatBgs[i].color = i == sel
                         ? new Color(cc.r, cc.g, cc.b, 0.4f)
-                        : new Color(1f, 1f, 1f, 0.05f);
+                        : UI.Theme.ButtonBg;
                 }
             }
 
@@ -616,8 +631,8 @@ namespace Sapphire
                     if (_dockEvtBgs[i] == null) continue;
                     bool on = _dockEvtTypes[i] == evtSel && evtSel >= 0;
                     _dockEvtBgs[i].color = on
-                        ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.5f)
-                        : new Color(1f, 1f, 1f, 0.05f);
+                        ? UI.Theme.Selected
+                        : UI.Theme.ButtonBg;
                 }
             }
 
@@ -704,10 +719,10 @@ namespace Sapphire
             r.pivot = new Vector2(0f, 1f);
             r.sizeDelta = new Vector2(width, height);
             var bg = _dockGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 12f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.9f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true; // toolbar: swallow clicks under it
 
             // Category column down the left, tinted by the timeline's category palette
@@ -750,7 +765,7 @@ namespace Sapphire
                 int type = ResolveEventType(edNow, evts[i]);
                 var evtBg = MakeDockCell(evts[i], evtSize,
                     new Vector2(0f, -i * (evtSize + evtGap)),
-                    new Color(1f, 1f, 1f, 0.1f), type, _dockEvtContent);
+                    UI.Theme.ButtonBg, type, _dockEvtContent);
                 _dockEvtBgs.Add(evtBg);
                 _dockEvtTypes.Add(type);
             }
@@ -781,8 +796,8 @@ namespace Sapphire
             cr.anchoredPosition = topLeft;
             cr.sizeDelta = new Vector2(size, size);
             var cellBg = cellGo.AddComponent<RoundedRectGraphic>();
-            cellBg.Radius = 7f;
-            cellBg.color = new Color(1f, 1f, 1f, 0.05f);
+            cellBg.Radius = UI.Theme.Corner;
+            cellBg.color = UI.Theme.ButtonBg;
             cellBg.BorderWidth = 1f;
             cellBg.BorderColor = border;
             cellBg.raycastTarget = true;
@@ -841,7 +856,8 @@ namespace Sapphire
 
         private static void ToggleMenu()
         {
-            if (_menuGo != null) { CloseMenu(); return; }
+            if (_menuGo != null && !_menuClosing) { CloseMenu(); return; }
+            DestroyMenu();   // a click mid-fade reopens at once
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             if (ed == null) return;
@@ -859,15 +875,17 @@ namespace Sapphire
 
             var panelGo = new GameObject("Panel", typeof(RectTransform));
             panelGo.transform.SetParent(_menuGo.transform, false);
+            _menuPanel = panelGo; _menuAnim = 0f;
+            UI.UiAnim.Step(panelGo, true, ref _menuAnim, UI.UiAnim.Kind.Drop);   // starts clear: no full-strength first frame
             var panel = (RectTransform)panelGo.transform;
             panel.anchorMin = panel.anchorMax = new Vector2(0f, 1f);
             panel.pivot = new Vector2(0f, 1f);
-            panel.anchoredPosition = new Vector2(12f, -46f); // just under the chip
+            panel.anchoredPosition = new Vector2(EditorMasterSwitch.RowStart, -46f); // just under the chip
             var bg = panelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 10f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.97f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             // The recent-level label ("<name> 열기") is only refreshed when the game's own
@@ -911,7 +929,7 @@ namespace Sapphire
                 row.sizeDelta = new Vector2(row.sizeDelta.x, rowH);
 
                 var rowBg = rowGo.AddComponent<RoundedRectGraphic>();
-                rowBg.Radius = 7f;
+                rowBg.Radius = UI.Theme.Corner;
                 rowBg.color = new Color(1f, 1f, 1f, 0f);
                 rowBg.raycastTarget = true;
                 rowGo.AddComponent<MenuRowHover>().Bg = rowBg;
@@ -924,7 +942,7 @@ namespace Sapphire
                 var t = txtGo.AddComponent<TextMeshProUGUI>();
                 t.font = UI.Theme.TmpFont;
                 t.fontSize = 15;
-                t.color = new Color(0.93f, 0.93f, 0.94f, 1f);
+                t.color = UI.Theme.Text;
                 t.alignment = TextAlignmentOptions.Left;
                 t.enableWordWrapping = false;
                 t.overflowMode = TextOverflowModes.Overflow;
@@ -944,7 +962,7 @@ namespace Sapphire
                     var k = kGo.AddComponent<TextMeshProUGUI>();
                     k.font = UI.Theme.TmpFont;
                     k.fontSize = 14;
-                    k.color = new Color(0.56f, 0.56f, 0.6f, 1f);
+                    k.color = UI.Theme.TextMuted;
                     k.alignment = TextAlignmentOptions.Right;
                     k.enableWordWrapping = false;
                     k.overflowMode = TextOverflowModes.Overflow;
@@ -980,7 +998,7 @@ namespace Sapphire
             div.offsetMin = new Vector2(14f, 0f); div.offsetMax = new Vector2(-14f, 0f);
             div.anchoredPosition = new Vector2(0f, y - 4f);
             div.sizeDelta = new Vector2(div.sizeDelta.x, 1f);
-            divGo.AddComponent<Image>().color = new Color(1f, 1f, 1f, 0.1f);
+            divGo.AddComponent<Image>().color = UI.Theme.PanelBorder;
             y -= 9f;
             AddRow(Loc.T("Back up .adofai only"), null, () => LevelBackup.Create(false));
             AddRow(Loc.T("Back up all files"), null, () => LevelBackup.Create(true));
@@ -1039,16 +1057,26 @@ namespace Sapphire
             return fallback;
         }
 
+        // Fades out (the chrome tick steps it); the blocker lets clicks through at once.
         private static void CloseMenu()
         {
+            if (_menuGo == null || _menuClosing) return;
+            _menuClosing = true;
+            var cg = _menuGo.GetComponent<CanvasGroup>() ?? _menuGo.AddComponent<CanvasGroup>();
+            cg.blocksRaycasts = false; cg.interactable = false;
+            if (!UI.UiAnim.Enabled) DestroyMenu();
+        }
+
+        private static void DestroyMenu()
+        {
             if (_menuGo != null) UnityEngine.Object.Destroy(_menuGo);
-            _menuGo = null;
+            _menuGo = null; _menuPanel = null; _menuClosing = false; _menuAnim = 0f;
         }
 
         private class MenuRowHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
         {
             public RoundedRectGraphic Bg;
-            public void OnPointerEnter(PointerEventData e) { if (Bg != null) Bg.color = new Color(1f, 1f, 1f, 0.08f); }
+            public void OnPointerEnter(PointerEventData e) { if (Bg != null) Bg.color = UI.Theme.ButtonBg; }
             public void OnPointerExit(PointerEventData e) { if (Bg != null) Bg.color = new Color(1f, 1f, 1f, 0f); }
         }
 
@@ -1061,27 +1089,54 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 952; // top chrome: file menu/rail/dock stays above floating windows
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
             _canvasRect = (RectTransform)_canvasGo.transform;
+
+            _bandGo = new GameObject("TopBand", typeof(RectTransform));
+            _bandGo.transform.SetParent(_canvasGo.transform, false);   // first child: under the chip
+            var band = (RectTransform)_bandGo.transform;
+            band.anchorMin = new Vector2(0f, 1f);
+            band.anchorMax = new Vector2(1f, 1f);
+            band.pivot = new Vector2(0.5f, 1f);
+            band.sizeDelta = new Vector2(0f, EditorMasterSwitch.BandH);
+            var bandImg = _bandGo.AddComponent<Image>();
+            bandImg.color = UI.Theme.PanelGlass;
+            bandImg.raycastTarget = true;   // swallows clicks so the scene under it doesn't react
+            var lineGo = new GameObject("Line", typeof(RectTransform));
+            lineGo.transform.SetParent(_bandGo.transform, false);
+            var lnr = (RectTransform)lineGo.transform;
+            lnr.anchorMin = new Vector2(0f, 0f);
+            lnr.anchorMax = new Vector2(1f, 0f);
+            lnr.pivot = new Vector2(0.5f, 0f);
+            lnr.sizeDelta = new Vector2(0f, 1f);
+            var lineImg = lineGo.AddComponent<Image>();
+            lineImg.color = UI.Theme.PanelBorder;
+            lineImg.raycastTarget = false;
 
             _chipGo = new GameObject("FileChip", typeof(RectTransform));
             _chipGo.transform.SetParent(_canvasGo.transform, false);
             _chipRect = (RectTransform)_chipGo.transform;
             _chipRect.anchorMin = _chipRect.anchorMax = new Vector2(0f, 1f);
             _chipRect.pivot = new Vector2(0f, 1f);
-            _chipRect.anchoredPosition = new Vector2(12f, -10f);
+            _chipRect.anchoredPosition = new Vector2(EditorMasterSwitch.RowStart, -EditorMasterSwitch.Top);
             _chipRect.sizeDelta = new Vector2(180f, 30f);
-            var bg = _chipGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
-            bg.color = new Color(0.08f, 0.08f, 0.1f, 0.85f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
-            bg.raycastTarget = true;
+            /* Plain on the band until hovered, like the icon chips beside it. The fill and its hover
+               sit on a child: the icon chips are children of the chip (they follow its width), and
+               uGUI enters every ancestor of what is under the pointer, so a hover on the chip
+               itself lit it whenever any icon chip was hovered. */
+            var faceGo = new GameObject("Face", typeof(RectTransform));
+            faceGo.transform.SetParent(_chipGo.transform, false);
+            var fr = (RectTransform)faceGo.transform;
+            fr.anchorMin = Vector2.zero; fr.anchorMax = Vector2.one;
+            fr.offsetMin = fr.offsetMax = Vector2.zero;
+            var bg = faceGo.AddComponent<RoundedRectGraphic>();
+            bg.Radius = UI.Theme.Corner;
+            bg.color = Color.clear;
+            bg.raycastTarget = true;   // clicks bubble up to the chip's ClickHandler
+            var chipHover = faceGo.AddComponent<ChipHover>();
+            chipHover.Bg = bg;
+            chipHover.Base = bg.color;
             UI.ClickHandler.Attach(_chipGo, ToggleMenu);
 
             var dotGo = new GameObject("Dot", typeof(RectTransform));
@@ -1104,7 +1159,7 @@ namespace Sapphire
             _chipLabel = lblGo.AddComponent<TextMeshProUGUI>();
             _chipLabel.font = UI.Theme.TmpFont;
             _chipLabel.fontSize = 14;
-            _chipLabel.color = new Color(0.93f, 0.93f, 0.94f, 1f);
+            _chipLabel.color = UI.Theme.Text;
             _chipLabel.alignment = TextAlignmentOptions.Left;
             _chipLabel.enableWordWrapping = false;
             _chipLabel.overflowMode = TextOverflowModes.Ellipsis;
@@ -1122,7 +1177,7 @@ namespace Sapphire
             var chev = chevGo.AddComponent<TextMeshProUGUI>();
             chev.font = UI.Theme.TmpFont;
             chev.fontSize = 15;
-            chev.color = new Color(0.58f, 0.58f, 0.62f, 1f);
+            chev.color = UI.Theme.TextMuted;
             chev.alignment = TextAlignmentOptions.Center;
             chev.raycastTarget = false;
             chev.text = "›";
@@ -1133,7 +1188,7 @@ namespace Sapphire
                buttonPreferences to it, but the button reference can be flaky — the menu
                row used to vanish); leave proxies the game's exit button. */
             var settingsGo = MakeSideChip("SettingsChip", 42f);
-            var iconCol = new Color(0.8f, 0.8f, 0.84f, 1f);
+            var iconCol = UI.Theme.Text;
             UI.PanelKit.Icon(settingsGo, "editor_settings", iconCol, 20f);
             UI.ClickHandler.Attach(settingsGo, () =>
             {
@@ -1170,7 +1225,7 @@ namespace Sapphire
             var hGlyph = hGlyphGo.AddComponent<TextMeshProUGUI>();
             hGlyph.font = UI.Theme.TmpFont;
             hGlyph.fontSize = 15f;
-            hGlyph.color = new Color(0.8f, 0.8f, 0.84f, 1f);
+            hGlyph.color = UI.Theme.Text;
             hGlyph.alignment = TMPro.TextAlignmentOptions.Center;
             hGlyph.raycastTarget = false;
             hGlyph.text = "?";
@@ -1185,7 +1240,8 @@ namespace Sapphire
             var x = xGo.AddComponent<TextMeshProUGUI>();
             x.font = UI.Theme.TmpFont;
             x.fontSize = 16;
-            x.color = new Color(0.85f, 0.6f, 0.62f, 1f);
+            x.color = UI.Theme.TextMuted;   // grey at rest: red only says "this closes" on hover
+            leaveGo.GetComponent<ChipHover>().Ink = x;
             x.alignment = TextAlignmentOptions.Center;
             x.raycastTarget = false;
             x.text = "×";
@@ -1211,10 +1267,8 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(xOffset, 0f);
             r.sizeDelta = new Vector2(30f, 30f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
-            bg.color = new Color(0.08f, 0.08f, 0.1f, 0.85f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = Color.clear;   // plain icon on the band; ChipHover lights it
             bg.raycastTarget = true;
             var hover = go.AddComponent<ChipHover>();
             hover.Bg = bg;
@@ -1222,16 +1276,16 @@ namespace Sapphire
             return go;
         }
 
-        // MenuRowHover resets to transparent on exit (menu rows have no fill); chips need
-        // their dark base back instead.
+        // Chips sit plain on the top band and light on hover; exit puts their base back.
         private class ChipHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
         {
             public RoundedRectGraphic Bg;
             public Color Base;
+            public TextMeshProUGUI Ink;   // the leave chip's ×: red while hovered
             public void OnPointerEnter(PointerEventData e)
-            { if (Bg != null) Bg.color = new Color(0.17f, 0.17f, 0.2f, 0.95f); }
+            { if (Bg != null) Bg.color = UI.Theme.ButtonHover; if (Ink != null) Ink.color = UI.Theme.DangerText; }
             public void OnPointerExit(PointerEventData e)
-            { if (Bg != null) Bg.color = Base; }
+            { if (Bg != null) Bg.color = Base; if (Ink != null) Ink.color = UI.Theme.TextMuted; }
         }
     }
 }

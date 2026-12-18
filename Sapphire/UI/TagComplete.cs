@@ -181,10 +181,10 @@ namespace Sapphire.UI
             r.pivot = new Vector2(0f, 1f);
             r.sizeDelta = new Vector2(w, h);
             var bg = _popupGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(0.05f, 0.05f, 0.07f, 0.98f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.16f);
+            bg.BorderColor = Theme.PanelBorder;
             bg.raycastTarget = true;
 
             float y = -Pad;
@@ -202,9 +202,8 @@ namespace Sapphire.UI
             r.anchoredPosition = new Vector2(Pad, y);
             r.sizeDelta = new Vector2(w - Pad * 2f, RowH);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 4f;
-            bg.color = first ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.30f)
-                             : new Color(1f, 1f, 1f, 0.03f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = first ? Theme.Selected : Theme.RowBg;
             bg.raycastTarget = true;
 
             var tGo = new GameObject("T", typeof(RectTransform));

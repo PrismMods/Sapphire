@@ -235,7 +235,7 @@ namespace Sapphire
                 var autoHelp = Loc.T("Fits Smoothness to the song by asking which value explains the audio with the fewest invented changes. Off by default: on songs that hop between half and double it prefers the hop, because hopping scores well.");
                 {
                     float hw2 = PanelW - Pad * 2f - 10f;
-                    var th = K.Label(autoHelp, Pad + 10f, y, hw2, 20f, new Color(1f, 1f, 1f, 0.52f), 10.5f);
+                    var th = K.Label(autoHelp, Pad + 10f, y, hw2, 20f, Theme.TextMuted, 10.5f);
                     th.alignment = TMPro.TextAlignmentOptions.TopLeft;
                     th.enableWordWrapping = true;
                     float hh2 = Mathf.Ceil(th.GetPreferredValues(autoHelp, hw2, 0f).y) + 2f;
@@ -255,7 +255,7 @@ namespace Sapphire
                 K.Cell(Loc.T("Reset"), Pad, y, 96f, RowH,
                        () => { AudioAnalysis.ResetTunables(); AudioAnalysis.Recurve(); }, true);
                 K.Label(Loc.T("Changes apply straight away."), Pad + 96f + Gap * 2f, y,
-                        PanelW - Pad * 2f - 96f - Gap * 2f, RowH, new Color(1f, 1f, 1f, 0.52f), 10.5f);
+                        PanelW - Pad * 2f - 96f - Gap * 2f, RowH, Theme.TextMuted, 10.5f);
                 y -= RowH + Gap + 8f;
             }
 
@@ -273,8 +273,8 @@ namespace Sapphire
             _waveRect.sizeDelta = new Vector2(-Pad * 2f, WaveH);
             _waveY0 = y;
             var back = waveGo.AddComponent<RoundedRectGraphic>();
-            back.Radius = 4f;
-            back.color = new Color(1f, 1f, 1f, 0.05f);
+            back.Radius = UI.Theme.Corner;
+            back.color = Theme.Field;
             back.raycastTarget = true;
 
             var imgGo = new GameObject("Img", typeof(RectTransform));
@@ -312,8 +312,8 @@ namespace Sapphire
             _curveRect.sizeDelta = new Vector2(-Pad * 2f, CurveH);
             _curveY0 = y;
             var cback = curveGo.AddComponent<RoundedRectGraphic>();
-            cback.Radius = 4f;
-            cback.color = new Color(1f, 1f, 1f, 0.05f);
+            cback.Radius = UI.Theme.Corner;
+            cback.color = Theme.Field;
             cback.raycastTarget = false;
             var cimgGo = new GameObject("Img", typeof(RectTransform));
             cimgGo.transform.SetParent(curveGo.transform, false);
@@ -520,7 +520,7 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(x, y - 5f);
             r.sizeDelta = new Vector2(w, RowH - 10f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 3f; bg.color = new Color(1f, 1f, 1f, 0.08f); bg.raycastTarget = true;
+            bg.Radius = UI.Theme.Corner; bg.color = Theme.ToggleOff; bg.raycastTarget = true;
 
             var fGo = new GameObject("F", typeof(RectTransform));
             fGo.transform.SetParent(go.transform, false);
@@ -529,8 +529,8 @@ namespace Sapphire
             fill.pivot = new Vector2(0f, 0.5f);
             fill.offsetMin = new Vector2(0f, 0f); fill.offsetMax = new Vector2(0f, 0f);
             var fg = fGo.AddComponent<RoundedRectGraphic>();
-            fg.Radius = 3f;
-            fg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.55f);
+            fg.Radius = UI.Theme.Corner;
+            fg.color = Theme.Accent;
             fg.raycastTarget = false;
             return r;
         }
@@ -576,7 +576,7 @@ namespace Sapphire
             r.pivot = new Vector2(0f, frac);
             r.anchoredPosition = new Vector2(3f, 0f);
             r.sizeDelta = new Vector2(46f, 12f);
-            var t = UIBuilder.Tmp(go, "", 9.5f, TextAnchor.UpperLeft, new Color(0.62f, 0.62f, 0.68f, 1f));
+            var t = UIBuilder.Tmp(go, "", 9.5f, TextAnchor.UpperLeft, Theme.TextMuted);
             t.raycastTarget = false;
             return t;
         }
@@ -629,7 +629,7 @@ namespace Sapphire
             if (!string.IsNullOrEmpty(help))
             {
                 float hw = PanelW - Pad * 2f - 10f;
-                var t = K.Label(help, Pad + 10f, y, hw, 20f, new Color(1f, 1f, 1f, 0.52f), 10.5f);
+                var t = K.Label(help, Pad + 10f, y, hw, 20f, Theme.TextMuted, 10.5f);
                 t.alignment = TMPro.TextAlignmentOptions.TopLeft;
                 t.enableWordWrapping = true;
                 float hh = Mathf.Ceil(t.GetPreferredValues(help, hw, 0f).y) + 2f;
@@ -1408,8 +1408,7 @@ namespace Sapphire
         {
             if (_metroBg != null)
             {
-                var ac = Theme.Accent;
-                var want = _metro ? new Color(ac.r, ac.g, ac.b, 0.45f) : new Color(1f, 1f, 1f, 0.08f);
+                var want = PanelKit.Tint(_metro);
                 if (_metroBg.color != want) _metroBg.color = want;
             }
             if (!_metro || _preview == null || !_preview.isPlaying) { _beatScheduled = int.MinValue; return; }

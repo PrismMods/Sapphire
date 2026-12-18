@@ -155,7 +155,8 @@ namespace Sapphire
             _wasPlaying = ed != null && ed.playMode;
             _hadNoSelection = ed == null || ed.selectedFloors == null || ed.selectedFloors.Count == 0;
             if (Active && editing && calm && Input.GetKeyDown(KeyCode.Escape) && !FieldNav.Typing && !ed.userIsEditingAnInputField
-                && !EditorQuickEdit.SwallowsEsc && !EditorEventPanel.SwallowsEsc && !UI.ConfirmBox.OwnsKeys)
+                && !EditorQuickEdit.SwallowsEsc && !EditorEventPanel.SwallowsEsc && !UI.ConfirmBox.OwnsKeys
+                && !EditorChrome.OwnsEsc)
                 Leave(true);
             ShowChip(Active && editing);
         }
@@ -362,11 +363,7 @@ namespace Sapphire
                 var canvas = _chipCanvas.AddComponent<Canvas>();
                 canvas.renderMode = RenderMode.ScreenSpaceOverlay;
                 canvas.sortingOrder = 946;
-                var scaler = _chipCanvas.AddComponent<CanvasScaler>();
-                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                scaler.referenceResolution = new Vector2(1920, 1080);
-                scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-                scaler.matchWidthOrHeight = 0.5f;
+                global::Sapphire.UI.Theme.Overlays.Attach(_chipCanvas);
                 _chipCanvas.AddComponent<GraphicRaycaster>();
 
                 _chip = new GameObject("Chip", typeof(RectTransform));
@@ -377,8 +374,8 @@ namespace Sapphire
                 r.anchoredPosition = new Vector2(0f, -64f);
                 r.sizeDelta = new Vector2(300f, 26f);
                 var bg = _chip.AddComponent<RoundedRectGraphic>();
-                bg.Radius = 7f;
-                bg.color = new Color(0.10f, 0.10f, 0.12f, 0.94f);
+                bg.Radius = UI.Theme.Corner;
+                bg.color = UI.Theme.Panel;
                 bg.BorderWidth = 1f;
                 bg.BorderColor = new Color(0.55f, 0.75f, 1f, 0.5f);
                 bg.raycastTarget = true;

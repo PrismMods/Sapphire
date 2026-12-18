@@ -44,18 +44,16 @@ namespace Sapphire
         private static RectTransform _markerArea;
         private static RawImage _markerImage;
         private static Texture2D _markerTex;
-        private static RectTransform _waveRect, _waveTrack;
-        private static RawImage _waveImage;
-        // Resizable by its own grip — see WaveTrackGrip.
-        private static float _waveTrackH = 24f;
-        internal static float WaveTrackH { get { return _waveTrackH; } }
-        private static Texture2D _waveTex;
-        private static string _waveClip;      // which song the texture was built from
-        private static float _waveLen;        // that song's length, for the uv mapping
-        private static bool _waveFailed;      // unreadable clip: do not retry every frame
         private static RectTransform _playhead;
         private static RectTransform _laneLabelHost;
-        private const float HeaderW = 96f;   // lane-label column
+        // Lane-name column width: fitted to the widest name (FitLaneColumn), 96 until measured.
+        private static float _headerW = 96f;
+        private static float HeaderW => _headerW;
+        private const float LabelPad = 8f;   // each side of a lane name
+        private static readonly List<TextMeshProUGUI> _laneNames = new List<TextMeshProUGUI>();
+        private static bool _laneFitPending;
+        private static Image _colDiv;        // the hairline between the names and the lanes
+        private static TextMeshProUGUI _emptyHint;   // a mode with no lanes says so
         private const float LaneH = 20f;     // canvas units per lane (category view)
         private const float CamInspH = 46f;  // inline keyframe-inspector row (cam mode)
         // Cam mode is a WORKSPACE, not a readout — people park here for whole sessions,
@@ -72,11 +70,27 @@ namespace Sapphire
            their enum value; the tag modes have no stable id, so they key on position. */
         private static readonly Dictionary<int, float> _laneExtra = new Dictionary<int, float>();
         private static bool _laneDragging;
+        /* Lane-height dividers, one per lane boundary: a 1px line across the strip with its grab
+           area in the label column (the marker area is the scrub/keyframe surface). They live on
+           the strip and survive structure rebuilds — they used to be children of the lane labels,
+           which a rebuild destroys, and the rebuild every few drag frames killed the drag. */
+        private static readonly List<LaneGrip> _laneDivs = new List<LaneGrip>();
+        private static readonly List<RectTransform> _laneRows = new List<RectTransform>();
+        // The strip height the user last set by hand: a mode switch refits that mode's lanes to it.
+        private static float _userStripH;
+        private static bool _keepStripH;
+        /* Solo: clicking a lane's name shows only that lane, clicking it again shows them all.
+           Per mode (TlMode -> category number or tag), this session only; CAM's three property
+           lanes are index-bound and keep their own click (expand). */
+        private static readonly Dictionary<int, string> _solo = new Dictionary<int, string>();
+        // A soloed tag lane keeps its unsoloed index for its colour and height key.
+        private static int _strHueOff;
+        private static bool Soloed => !CamMode && _solo.ContainsKey(TlMode);
         // Any live height drag: the marker texture must not be reallocated per frame.
         private static bool HeightDragging => StripHeightGrip.Dragging || _laneDragging;
 
         private static int LaneKey(int i) =>
-            TlMode >= 2 ? -1000 - i : (i >= 0 && i < _lanes.Count ? (int)_lanes[i] : -1);
+            TlMode >= 2 ? -1000 - i - _strHueOff : (i >= 0 && i < _lanes.Count ? (int)_lanes[i] : -1);
 
         internal static float LaneHOf(int i)
         {
@@ -137,17 +151,12 @@ namespace Sapphire
             }
             return -1;
         }
-        private const float TransBandH = 44f; // keyframe modes park the transport up top
         private const float SubRowH = 32f;   // expanded keyframe sub-row (label click)
         internal static int _expandedLane = -1;
         private const float StripPad = 7f;
         // The bottom edge carries more: the lowest lane (or the audio track) used to sit flush
         // against it, which reads as clipped the way the button column did.
         private const float StripPadBottom = 16f;
-        private const float ZoomW = 60f;     // zoom-button column on the right
-        // Breathing room between that column and the strip's right edge — the buttons used to
-        // sit 2px off it, which reads as clipped rather than as an edge.
-        private const float ZoomPad = 10f;
         // Marker texture is PADDED: it covers TEXPAD× the visible span so pure view movement
         // (pan / scrub / playback paging) just scrolls the RawImage's uvRect — no texture repaint.
         // Width scales with the pad so pixel DENSITY (px per frac) matches the old 1792-over-view,
@@ -165,11 +174,9 @@ namespace Sapphire
         // Clearance above the game's bottom event palette (until that bar is replaced).
         private const float BottomGap = 74f;
 
-        // ── transport (Sapphire play/rewind + clock, docked at the strip's left) ──
-        private const float TransportW = 252f;
+        // ── transport (Sapphire play/rewind + clock, at the header's left) ──
         private static GameObject _transportGo;
-        private static TextMeshProUGUI _playGlyph;
-        private static GameObject _pauseBars;
+        private static UI.IconGraphic _playIcon;
         private static TextMeshProUGUI _clockText;
         private static TextMeshProUGUI _bpmText;
         private static RoundedRectGraphic _autoBg;
@@ -208,8 +215,7 @@ namespace Sapphire
         private static bool _tlUserHidden;    // fold-arrow-toggled timeline visibility
         private static GameObject _foldCanvasGo;   // own canvas: must outlive the hidden strip
         private static RectTransform _foldRect;
-        private static TMPro.TextMeshProUGUI _foldGlyph;
-        private static bool _foldGlyphUp;
+        private static GameObject _foldDots;   // the grip pill, folded or open
         private static int _lastSelSeq = -1;
         private const double DefaultViewBeats = 64.0;
         private const double MinViewBeats = 4.0; // zoom-in limit
@@ -266,8 +272,38 @@ namespace Sapphire
         // EVENTS, not NORMAL: the chip now sits beside the difficulty chip, which reads NORMAL too
         private static readonly string[] TlModeNames = { "EVENTS", "CAM", "DECO", "FILTER" };
         private static RectTransform _tabBar;
+        private static Image _headBg;
+        private static GameObject _headLine;
         private static readonly RoundedRectGraphic[] _tabBg = new RoundedRectGraphic[4];
         private static readonly TextMeshProUGUI[] _tabLbl = new TextMeshProUGUI[4];
+        private static readonly GameObject[] _tabInd = new GameObject[4];
+
+        /* Header row: one band on the strip's top edge holds the transport, the mode tabs, the
+           pitch bar (own canvas, placed by EditorPitch) and the mode chips, instead of each
+           floating as its own island over the level. With the strip folded it rests where the
+           strip's bottom sits, so those controls stay reachable. */
+        internal const float HeadH = 32f;
+        private static RectTransform _headRect;
+        private const float ClockW = 175f;
+        /* One rhythm for every control in the header, like Celestine's bar: 24 tall, 4 apart
+           inside a group, 16 between groups, 8 from the band's ends, text padded 10 a side. */
+        private const float CtrlH = 24f, CtrlGap = 4f, GroupGap = 16f, HeadPad = 8f, BtnPadX = 10f;
+        private static GameObject _viewGo;   // zoom - +, AUDIO, GRAPH: up while the strip is
+        private static bool _viewOn;
+        private static readonly List<RectTransform> _viewItems = new List<RectTransform>();
+        /* Header cells sized from their labels, measured once the header is up: under an
+           inactive parent a TMP has no font loaded and GetPreferredValues reads near 0, which
+           collapsed every label to its padding (in game they overlapped). */
+        private sealed class Fit { internal RectTransform Cell; internal TextMeshProUGUI Text; internal string[] Alts; internal bool Done; }
+        private static readonly List<Fit> _fits = new List<Fit>();
+        private static bool _fitsPending, _fitLogged;
+        // The header's controls live here; scaled below 1 when they don't fit the band (a large
+        // overlay scale on a narrow screen), so nothing overlaps at any scale.
+        private static RectTransform _headContent;
+        private static float _headScale = 1f;
+        internal static float HeadScale => _headScale;
+        // Where the header's right-hand controls begin: the pitch bar ends here.
+        internal static float HeadRightUsed => HeadPad + ModeClusterW + GroupGap;
         // string-keyed lanes for deco (tags) / filter (filter names)
         private static readonly List<string> _strLanes = new List<string>();
         // Shared with EditorGraph (same view window + tempo mapping).
@@ -276,11 +312,10 @@ namespace Sapphire
         internal static float GraphFracOfFloor(int floor) => FracOfFloor(floor);
         internal static int GraphFloorAtFrac(float frac) => FloorAtFrac(frac);
         internal static float GraphFracEnd(LevelEvent e, float startFrac) => CamDurationFracEnd(e, startFrac);
-        internal static float GraphStripTop => BottomStripTop;
+        internal static float GraphStripTop => BottomChromeTop;
         internal static double GraphBeatAtFrac(float frac) => BeatAtTime(frac * _totalTime) - _beatOffset;
         private static GameObject _graphBtnGo;
         private static RoundedRectGraphic _graphBtnBg;
-        private static RoundedRectGraphic _waveBtnBg;
         private static RectTransform _diffRect;      // the difficulty chip the menu drops from
         private static RectTransform _camInspHost;
         private const int CamLanePos = -2, CamLaneRot = -3, CamLaneZoom = -4;
@@ -357,19 +392,12 @@ namespace Sapphire
             if (_foldCanvasGo == null) BuildFoldButton();
             if (!_foldCanvasGo.activeSelf) _foldCanvasGo.SetActive(true);
 
-            // Rides the strip's top edge down to the screen edge while it slides away.
-            float y = Mathf.Max(6f, BottomStripTop + 4f);
+            /* On the header's top edge, the edge it resizes: the middle of the band belongs to the
+               tabs. It reaches only the 4 units above the controls; without the header it rides
+               the strip's top edge. */
+            float y = HeaderShown ? HeaderY + HeadH - 4f : Mathf.Max(6f, BottomStripTop + 4f);
             if (!Mathf.Approximately(_foldRect.anchoredPosition.y, y))
                 _foldRect.anchoredPosition = new Vector2(0f, y);
-            // Folded → up-chevron (click to expand). Open → grip bars, because there it is also
-            // the lane-height drag handle.
-            bool up = _tlUserHidden;
-            if (up != _foldGlyphUp && _foldGlyph != null)
-            {
-                _foldGlyphUp = up;
-                _foldGlyph.text = up ? "\u203a" : "=";
-                _foldGlyph.rectTransform.localRotation = Quaternion.Euler(0f, 0f, up ? 90f : 0f);
-            }
         }
 
         private static void BuildFoldButton()
@@ -379,11 +407,7 @@ namespace Sapphire
             var canvas = _foldCanvasGo.AddComponent<UnityEngine.Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 910; // above the graph (909): its bottom resize edge overlaps the grip
-            var scaler = _foldCanvasGo.AddComponent<UnityEngine.UI.CanvasScaler>();
-            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = UnityEngine.UI.CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_foldCanvasGo);
             _foldCanvasGo.AddComponent<UnityEngine.UI.GraphicRaycaster>();
 
             var go = new GameObject("Fold", typeof(RectTransform));
@@ -392,56 +416,71 @@ namespace Sapphire
             _foldRect.anchorMin = _foldRect.anchorMax = new Vector2(0.5f, 0f);
             _foldRect.pivot = new Vector2(0.5f, 0f);
             _foldRect.anchoredPosition = new Vector2(0f, 6f);
-            _foldRect.sizeDelta = new Vector2(44f, 18f);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.9f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            bg.raycastTarget = true;
+            _foldRect.sizeDelta = new Vector2(44f, 10f);
+            // No plate: the grip alone, lit on hover. The clear image keeps the 44x10 hit area.
+            var hit = go.AddComponent<Image>();
+            hit.color = Color.clear;
+            hit.raycastTarget = true;
 
-            var glyphGo = new GameObject("G", typeof(RectTransform));
-            glyphGo.transform.SetParent(go.transform, false);
-            var gr = (RectTransform)glyphGo.transform;
-            gr.anchorMin = gr.anchorMax = new Vector2(0.5f, 0.5f);
-            gr.pivot = new Vector2(0.5f, 0.5f);
-            gr.sizeDelta = new Vector2(20f, 20f);
-            _foldGlyph = glyphGo.AddComponent<TMPro.TextMeshProUGUI>();
-            _foldGlyph.font = UI.Theme.TmpFont;
-            _foldGlyph.fontSize = 14f;
-            _foldGlyph.color = new Color(0.8f, 0.8f, 0.84f, 1f);
-            _foldGlyph.alignment = TMPro.TextAlignmentOptions.Center;
-            _foldGlyph.raycastTarget = false;
-            _foldGlyph.text = "="; // grip bars while open; chevron when folded
-            _foldGlyphUp = false;
+
+            /* A short pill lying on the bar's top edge, the sheet-handle mark for "drag this edge",
+               folded or open. The 2x3 dots and the folded state's text chevron both floated above
+               the middle tab and read as part of it. */
+            _foldDots = new GameObject("Pill", typeof(RectTransform));
+            _foldDots.transform.SetParent(go.transform, false);
+            var dotCols = new List<Graphic>();
+            {
+                var pr = (RectTransform)_foldDots.transform;
+                pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f);
+                pr.sizeDelta = new Vector2(36f, 4f);   // the side panels' divider pill (PanelKit.MakeDivider)
+                pr.anchoredPosition = new Vector2(0f, -1f);   // centred on the edge (the rect starts 4 below it)
+                var pill = _foldDots.AddComponent<RoundedRectGraphic>();
+                pill.Radius = 2f;
+                pill.color = UI.Theme.ButtonHover;
+                pill.raycastTarget = false;
+                dotCols.Add(pill);
+            }
 
             // Doubles as the lane-height grip: click folds, vertical drag resizes. One component
             // owns both, so a drag can never also fire the fold toggle on release.
             go.AddComponent<StripHeightGrip>().OnTap = () => { _tlUserHidden = !_tlUserHidden; };
+            var hov = go.AddComponent<UI.HoverHandler>();
+            // Rests in the divider pills' grey; a step brighter on hover, as it also folds on a click.
+            hov.OnEnter = () => PaintGrip(dotCols, UI.Theme.TextMuted);
+            hov.OnExit = () => PaintGrip(dotCols, UI.Theme.ButtonHover);
+        }
+
+        private static void PaintGrip(List<Graphic> dots, Color c)
+        {
+            foreach (var d in dots) if (d != null) d.color = c;
         }
 
         internal static float BottomStripTop =>
             _stripRect != null && _stripRect.gameObject.activeInHierarchy
                 ? _stripRect.anchoredPosition.y + _stripRect.sizeDelta.y : 0f;
 
-        // Top edge of the mode-chip row (0 when hidden). Same bottom-right corner as the key
-        // hints, which stack above it instead of printing over the chips.
-        internal static float ModeClusterTop =>
-            _modeCluster != null && _modeCluster.gameObject.activeInHierarchy
-                ? _modeCluster.anchoredPosition.y + _modeCluster.sizeDelta.y : 0f;
+        // The header's end inset as drawn (it scales down when crowded), for things lined up with it.
+        internal static float HeadEndInset => HeadPad * _headScale;
 
-        /* Clearance any docked or clamped panel needs at the bottom: the strip AND the chip rows
-           riding on top of it (STRICT/NO FAIL/AUTO, zoom/CAM/GRAPH). Measured, because the old
-           `strip + 100` guess was shorter than the chips and docked panels covered them. 0 when
-           the whole bottom chrome is hidden. */
+        internal static bool HeaderShown => _headRect != null && _headRect.gameObject.activeInHierarchy;
+        // Bottom edge of the header band, in the strip canvas's units (EditorPitch shares them).
+        internal static float HeaderY => _headRect != null ? _headRect.anchoredPosition.y : 0f;
+        internal static float HeaderTop => HeaderShown ? HeaderY + HeadH : 0f;
+        internal static float ModeClusterW => _modeCluster != null ? _modeCluster.sizeDelta.x : 0f;
+
+        // Top edge of the mode-chip row (0 when hidden): the chips live in the header now.
+        internal static float ModeClusterTop => HeaderTop;
+
+        /* Clearance any docked or clamped panel needs at the bottom: the header band when it is
+           up (docks butt against it), else the bare strip. 0 when the whole bottom chrome is
+           hidden. */
         internal static float BottomChromeTop
         {
             get
             {
-                float strip = BottomStripTop, chips = ModeClusterTop;
-                float t = strip > 0f ? strip + 8f : 0f;
-                if (chips > 0f) t = Mathf.Max(t, chips + 14f);
-                return t;
+                if (HeaderShown) return HeaderTop;
+                float strip = BottomStripTop;
+                return strip > 0f ? strip + 8f : 0f;
             }
         }
 
@@ -461,8 +500,8 @@ namespace Sapphire
                 {
                     if (_diffMenuGo != null) return true;
                     var mouse = Input.mousePosition;
-                    return HoverRect(_stripRect, mouse) || HoverRect(_modeCluster, mouse)
-                        || HoverRect(_tabBar, mouse) || HoverRect(_tooltipRect, mouse);
+                    return HoverRect(_stripRect, mouse) || HoverRect(_headRect, mouse)
+                        || HoverRect(_modeCluster, mouse) || HoverRect(_tabBar, mouse) || HoverRect(_tooltipRect, mouse);
                 }
                 catch { return false; }
             }
@@ -476,7 +515,7 @@ namespace Sapphire
             // An open difficulty dropdown counts wherever the pointer is — its blocker owns the
             // screen until a pick, and picking needs a cursor.
             if (playing && (_diffMenuGo != null
-                            || HoverRect(_stripRect, mouse) || HoverRect(_foldRect, mouse)
+                            || HoverRect(_stripRect, mouse) || HoverRect(_foldRect, mouse) || HoverRect(_headRect, mouse)
                             || HoverRect(_modeCluster, mouse) || HoverRect(_tabBar, mouse)
                             || HoverRect(EditorPitch.BarRect, mouse)))
             {
@@ -538,10 +577,10 @@ namespace Sapphire
             }
             catch { }
             // The GAME's own play/rewind cluster is redundant only while Sapphire's transport is
-            // actually on screen: with the strip folded or in quick-chart mode it is the only
-            // play control left, so it comes back.
+            // actually on screen. It stays on the header with the strip folded; in quick-chart
+            // mode the header has none, so the game's comes back.
             bool fadeGamePlay = ed != null && s != null && MainClass.EditorSuiteOn
-                && s.EditorTransport && wantTl;
+                && s.EditorTransport && wantFold;
             FadePlayCluster(fadeGamePlay ? ed : null, fadeGamePlay);
             // Outside the master gate: the arrow has its OWN canvas, so it must be told to
             // hide when the suite is switched off — it used to linger.
@@ -549,22 +588,11 @@ namespace Sapphire
             // Runs before the early-out below so the fold handle keeps the cursor alive even
             // when the strip itself is folded away.
             TickCursor(ed != null && ed.playMode, Input.mousePosition);
-            if (_waveBtnBg != null)
-            {
-                bool shown = WaveTrackShown, reading = !shown && WaveReading;
-                var ac2 = UI.Theme.Accent;
-                // Dim while the song is still being read, so an on-but-blank track explains itself.
-                var wc = shown || reading ? new Color(ac2.r, ac2.g, ac2.b, shown ? 0.5f : 0.25f)
-                                          : new Color(1f, 1f, 1f, 0.12f);
-                if (_waveBtnBg.color != wc) _waveBtnBg.color = wc;
-            }
 
             // graph view opens/closes independently of the mode — mirror its state per frame
             if (_graphBtnBg != null)
             {
-                var ac = UI.Theme.Accent;
-                var wantCol = EditorGraph.IsOpen
-                    ? new Color(ac.r, ac.g, ac.b, 0.5f) : new Color(1f, 1f, 1f, 0.12f);
+                var wantCol = EditorGraph.IsOpen ? ChipLit : UI.Theme.ButtonBg;
                 if (_graphBtnBg.color != wantCol) _graphBtnBg.color = wantCol;
             }
 
@@ -587,7 +615,7 @@ namespace Sapphire
             string tip = null;
             Vector2 tipAt = default;
             try { TickChips(ed, wantChips, ref tip, ref tipAt); } catch { }
-            try { TickTimeline(ed, wantTl, ref tip, ref tipAt); } catch { }
+            try { TickTimeline(ed, wantTl, wantFold, ref tip, ref tipAt); } catch { }
             ShowTooltip(tip, tipAt);
         }
 
@@ -616,21 +644,20 @@ namespace Sapphire
         {
             if (_canvasGo != null) Object.Destroy(_canvasGo);
             if (_foldCanvasGo != null) Object.Destroy(_foldCanvasGo);
-            _foldCanvasGo = null; _foldRect = null; _foldGlyph = null;
+            _foldCanvasGo = null; _foldRect = null; _foldDots = null;
             if (_markerTex != null) Object.Destroy(_markerTex);
-            if (_waveTex != null) Object.Destroy(_waveTex);
-            _waveRect = null; _waveTrack = null; _waveImage = null; _waveTex = null; _waveClip = null; _waveFailed = false;
             _canvasGo = null; _canvasRect = null; _canvas = null; _chipsRow = null;
-            _stripRect = null; _stripAnim = 1f; _markerArea = null; _markerImage = null; _markerTex = null; _graphBtnGo = null; _graphBtnBg = null; _waveBtnBg = null; _dragGhostGo = null;
-            _tabBar = null; System.Array.Clear(_tabBg, 0, 4); System.Array.Clear(_tabLbl, 0, 4);
-            _playhead = null; _laneLabelHost = null;
+            _stripRect = null; _stripAnim = 1f; _markerArea = null; _markerImage = null; _markerTex = null; _graphBtnGo = null; _graphBtnBg = null; _dragGhostGo = null;
+            _tabBar = null; _headRect = null; _headBg = null; _headLine = null; _viewGo = null; _viewOn = false; _viewItems.Clear();
+            _headContent = null; _headScale = 1f; _fits.Clear(); _fitsPending = false; System.Array.Clear(_tabBg, 0, 4); System.Array.Clear(_tabLbl, 0, 4); System.Array.Clear(_tabInd, 0, 4);
+            _playhead = null; _laneLabelHost = null; _laneDivs.Clear(); _laneRows.Clear(); _laneNames.Clear(); _colDiv = null; _laneFitPending = false; _emptyHint = null;
             _tooltipGo = null; _tooltipRect = null; _tooltipText = null;
             _chipRects.Clear(); _chipEvents.Clear(); _lanes.Clear(); _laneEvents = null; _laneExtra.Clear();
             _timePrefix = null; _beatPrefix = null; _bpmPrefix = null; _tileBpmPrefix = null; _baseBpmPrefix = null; _tempo.Clear(); _chipFloor = -2; _tlSig = int.MinValue;
             _zoom = 1f; _viewStart = 0f; _lastSelSeq = -1; _userZoomed = false; _draggingHead = false;
             _cursorForced = false;
             FadePlayCluster(null, false);
-            _transportGo = null; _playGlyph = null; _pauseBars = null; _clockText = null; _bpmText = null;
+            _transportGo = null; _playIcon = null; _clockText = null; _bpmText = null;
             _autoBg = null; _autoLabel = null; _autoShown = false; _diffMenuGo = null;
             _transportOn = false;
             _modeCluster = null; _emBg = null; _emIcon = null; _diffLabel = null; _diffRect = null;
@@ -746,8 +773,8 @@ namespace Sapphire
                 MakeChip(label, CategoryColor(PrimaryCategory(e)), e, Row(w));
                 made++;
             }
-            if (skipped > 0) MakeChip("+" + skipped + " more", new Color(0.62f, 0.62f, 0.66f), null, Row(100f));
-            if (made == 0) MakeChip("No events", new Color(0.55f, 0.55f, 0.6f), null, Row(100f));
+            if (skipped > 0) MakeChip(string.Format(Loc.T("+{0} more"), skipped), UI.Theme.TextMuted, null, Row(100f));
+            if (made == 0) MakeChip(Loc.T("No events"), UI.Theme.TextMuted, null, Row(100f));
         }
 
         private static void MakeChip(string label, Color cat, LevelEvent evt, Transform parent = null)
@@ -755,8 +782,8 @@ namespace Sapphire
             var go = new GameObject("Chip", typeof(RectTransform));
             go.transform.SetParent(parent != null ? parent : _chipsRow, false);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 8f;
-            bg.color = new Color(0.08f, 0.08f, 0.1f, 0.78f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
             bg.BorderColor = evt != null && !evt.active
                 ? new Color(cat.r, cat.g, cat.b, 0.35f)
@@ -771,7 +798,7 @@ namespace Sapphire
             var t = txtGo.AddComponent<TextMeshProUGUI>();
             t.font = UI.Theme.TmpFont;
             t.fontSize = 14;
-            t.color = evt != null && !evt.active ? new Color(0.75f, 0.75f, 0.78f, 0.6f) : Color.white;
+            t.color = evt != null && !evt.active ? UI.Theme.TextMuted : UI.Theme.Text;
             t.alignment = TextAlignmentOptions.Center;
             t.enableWordWrapping = false;
             t.overflowMode = TextOverflowModes.Overflow;
@@ -794,6 +821,7 @@ namespace Sapphire
         private static void SlideStrip(bool want)
         {
             if (_stripRect == null) return;
+            if (_viewOn != want) { _viewOn = want; if (_viewGo != null) _viewGo.SetActive(want); }
             bool keep = UI.UiAnim.Advance(_stripRect.gameObject, want, ref _stripAnim, out float k);
             // With the Sapphire event dock replacing the game's bottom palette, the strip
             // can sit flush against the screen edge.
@@ -806,14 +834,19 @@ namespace Sapphire
             if (!keep && _stripRect.gameObject.activeSelf) _stripRect.gameObject.SetActive(false);
         }
 
-        private static void TickTimeline(scnEditor ed, bool want, ref string tip, ref Vector2 tipAt)
+        /* keepTransport: the strip is folded away but the header stays, so the transport and its
+           readout keep running there (structure and playhead are still tracked, nothing drawn). */
+        private static void TickTimeline(scnEditor ed, bool want, bool keepTransport, ref string tip, ref Vector2 tipAt)
         {
             /* The strip folds rather than blinking out. It keeps being laid out while it moves,
                so the fold reads as the strip leaving rather than the contents rearranging on the
                way. */
-            if (!want)
+            if (!want && !keepTransport)
             {
                 SlideStrip(false);
+                // The transport sits in the header, which outlives the strip: with the strip gone
+                // the game's own play cluster is back, so ours steps down.
+                if (_transportOn) ApplyTransportLayout(false);
                 return; // cursor + mode chips are ticked from Tick — they outlive the strip
             }
             var events = LevelEventList();
@@ -821,10 +854,11 @@ namespace Sapphire
             if (events == null || floors == null || floors.Count == 0)
             {
                 SlideStrip(false);
+                if (_transportOn) ApplyTransportLayout(false);
                 return;
             }
-            SlideStrip(true);
-            TickZoomKeys();
+            SlideStrip(want);
+            if (want) TickZoomKeys();
 
             bool wantTransport = false;
             try
@@ -854,15 +888,18 @@ namespace Sapphire
                         sig = sig * 31 + (int)(floors[i].angleLength * 1000.0) * 17
                             + (int)(floors[i].speed * 1000f) * 7
                             + (int)(floors[i].extraBeats * 100f);
+                int dataSig = sig;   // the level itself; below, only what the lanes depend on
                 if (TlMode >= 2)
                     sig = sig * 31 + (int)(_viewStart * _zoom * 4f) * 13 + (int)(Mathf.Log(Mathf.Max(1f, _zoom), 1.5f));
-                // The audio track changes the strip's HEIGHT, so toggling it has to invalidate
-                // the layout — otherwise the change waited for an unrelated edit to land.
-                sig = sig * 31 + (WaveTrackShown ? 1 : 0);
                 if (sig != _tlSig)
                 {
                     _tlSig = sig;
-                    RebuildStructure(events, floors);
+                    /* A mode switch or a pan in DECO/FILTER changes only the lanes: the song-time
+                       axis, tempo map and time signature stand, and recomputing them was most of
+                       the hitch on switching modes. */
+                    bool timing = dataSig != _dataSig || _beatPrefix == null || _beatPrefix.Length != floors.Count;
+                    _dataSig = dataSig;
+                    RebuildStructure(events, floors, timing);
                     _viewDirty = true;
                 }
             }
@@ -917,6 +954,7 @@ namespace Sapphire
             }
 
             if (_transportOn) UpdateTransport(ed, playing, selSeq);
+            if (!want) return;   // folded: the header's transport and readout only
             TickCamInspector(ed);
 
             Vector2 mouse = Input.mousePosition;
@@ -961,14 +999,29 @@ namespace Sapphire
                 }
             }
 
-            // Wheel pans while hovering the strip (only meaningful when zoomed in).
-            if (hoverStrip && _zoom > 1f)
+            /* Wheel over the strip: Ctrl/Cmd+wheel zooms around the pointer; plain wheel pans when
+               zoomed in. Before, the wheel did nothing at all until the view was zoomed with the
+               - + buttons, so it read as broken. Pow keeps a trackpad's small deltas smooth. */
+            if (hoverStrip)
             {
                 float wheel = MainClass.WheelY;
                 if (wheel != 0f)
                 {
-                    _viewStart = Mathf.Clamp(_viewStart - wheel * 0.08f / _zoom, 0f, 1f - 1f / _zoom);
-                    _viewDirty = true;
+                    bool zoomKey = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                        || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand);
+                    if (zoomKey)
+                    {
+                        float anchor = 0.5f;
+                        Vector2 zp;
+                        if (_markerArea != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(_markerArea, mouse, null, out zp))
+                            anchor = Mathf.Clamp01((zp.x - _markerArea.rect.xMin) / Mathf.Max(1f, _markerArea.rect.width));
+                        Zoom(Mathf.Pow(1.25f, wheel), anchor);
+                    }
+                    else if (_zoom > 1f)
+                    {
+                        _viewStart = Mathf.Clamp(_viewStart - wheel * 0.1f / _zoom, 0f, 1f - 1f / _zoom);
+                        _viewDirty = true;
+                    }
                 }
             }
 
@@ -1000,8 +1053,7 @@ namespace Sapphire
                     _markerImage.uvRect = new Rect(uvX, 0f, uvW, 1f);
             }
 
-            TickWaveform(viewSpanF);
-
+            if (_laneFitPending) FitLaneColumn();
             // Playhead placement (hidden when the selection sits outside the view).
             float areaW = _markerArea.rect.width;
             float px = (selFrac - _viewStart) * _zoom * areaW;
@@ -1203,7 +1255,7 @@ namespace Sapphire
                 _camInspHost.anchorMax = new Vector2(1f, 1f);
                 _camInspHost.pivot = new Vector2(0.5f, 1f);
                 _camInspHost.offsetMin = new Vector2(12f, -CamInspH); // transport lives in its own band now
-                _camInspHost.offsetMax = new Vector2(-ZoomW - 8f - ZoomPad, 0f);
+                _camInspHost.offsetMax = new Vector2(-StripPad, 0f);
             }
             _camInspHost.gameObject.SetActive(true);
             for (int i = _camInspHost.childCount - 1; i >= 0; i--)
@@ -1336,8 +1388,8 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(x, 0f);
             r.sizeDelta = new Vector2(w, 30f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(1f, 1f, 1f, 0.08f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Field;
             bg.raycastTarget = true;
             var txtGo = new GameObject("T", typeof(RectTransform));
             txtGo.transform.SetParent(go.transform, false);
@@ -1369,8 +1421,8 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(x, 0f);
             r.sizeDelta = new Vector2(w, 30f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.3f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             var txtGo = new GameObject("T", typeof(RectTransform));
             txtGo.transform.SetParent(go.transform, false);
@@ -1445,7 +1497,7 @@ namespace Sapphire
         }
 
         private static Color StrLaneColor(int i) =>
-            Color.HSVToRGB((0.11f + i * 0.618034f) % 1f, 0.55f, 0.95f);
+            Color.HSVToRGB((0.11f + (i + _strHueOff) * 0.618034f) % 1f, 0.55f, 0.95f);
 
         /* Per-property keyframe independence: retiming ONE property of an event that
            carries several must SPLIT it — a clone carrying just that property moves to the
@@ -1655,7 +1707,8 @@ namespace Sapphire
             if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)) Zoom(1.5f);
         }
 
-        private static void Zoom(float factor)
+        // anchor: where in the view (0 left .. 1 right) stays put — the pointer for wheel zoom.
+        private static void Zoom(float factor, float anchor = 0.5f)
         {
             _userZoomed = true;
             float old = _zoom;
@@ -1663,8 +1716,8 @@ namespace Sapphire
             float max = Mathf.Max(1f, (float)(_totalTime / (MinViewBeats * _secPerBeat)));
             _zoom = Mathf.Clamp(_zoom * factor, 1f, max);
             if (Mathf.Approximately(old, _zoom)) return;
-            float center = _viewStart + 0.5f / old;
-            _viewStart = Mathf.Clamp(center - 0.5f / _zoom, 0f, 1f - 1f / _zoom);
+            float at = _viewStart + anchor / old;
+            _viewStart = Mathf.Clamp(at - anchor / _zoom, 0f, 1f - 1f / _zoom);
             _viewDirty = true;
         }
 
@@ -1716,33 +1769,56 @@ namespace Sapphire
            and only the rebuild waits. */
         private static float _lastTransH, _lastInspH;
 
+        // The strip never takes more than this share of the screen, so the level above it stays in view.
+        private const float MaxStripShare = 0.6f;
+
+        // The most the lanes may add up to (canvas units), given the strip's fixed parts.
+        private static float LaneRoom()
+        {
+            float canvasH = _canvasRect != null ? _canvasRect.rect.height : 1080f;
+            float subH = CamMode && _expandedLane >= 0 ? SubRowH : 0f;
+            return canvasH * MaxStripShare - StripPad - StripPadBottom - subH - _lastTransH - _lastInspH;
+        }
+
         private static void ApplyStripGeometry(int laneCount, float transH, float inspH)
         {
             _lastTransH = transH; _lastInspH = inspH;
+            // Past the cap (a smaller window, a mode with more lanes, a height kept from before): shrink every lane to fit.
+            float over = LanesTotalH() - LaneRoom();
+            if (over > 0.5f) _laneHExtra = Mathf.Max(KeyframeMode ? -18f : -6f, _laneHExtra - over / Mathf.Max(1, laneCount));
             float subH = CamMode && _expandedLane >= 0 ? SubRowH : 0f;
-            float waveH = WaveTrackShown ? WaveTrackH : 0f;
             _stripRect.sizeDelta = new Vector2(0f,
-                Mathf.Max(66f, StripPad + StripPadBottom + LanesTotalH() + subH + transH + waveH) + inspH);
+                Mathf.Max(66f, StripPad + StripPadBottom + LanesTotalH() + subH + transH) + inspH);
             if (_markerArea != null)
             {
-                _markerArea.offsetMax = new Vector2(-ZoomW - 8f - ZoomPad, -StripPad - inspH - transH);
-                _markerArea.offsetMin = new Vector2(HeaderW, StripPadBottom + waveH);
+                _markerArea.offsetMax = new Vector2(-StripPad, -StripPad - inspH - transH);
+                _markerArea.offsetMin = new Vector2(HeaderW + 6f, StripPadBottom);
             }
             if (_laneLabelHost != null)
             {
-                _laneLabelHost.offsetMax = new Vector2(HeaderW - 6f, -StripPad - inspH - transH);
-                _laneLabelHost.offsetMin = new Vector2(4f, StripPadBottom + waveH);
+                _laneLabelHost.offsetMax = new Vector2(HeaderW - 1f, -StripPad - inspH - transH);
+                _laneLabelHost.offsetMin = new Vector2(4f, StripPadBottom);
             }
-            if (_waveTrack != null)
+            // Names | lanes: one screen pixel over the lanes' full height.
+            if (_colDiv == null && _stripRect != null)
             {
-                if (_waveTrack.gameObject.activeSelf != WaveTrackShown) _waveTrack.gameObject.SetActive(WaveTrackShown);
-                if (WaveTrackShown)
-                {
-                    // Same x-range as the marker area, so a moment lines up vertically.
-                    _waveTrack.offsetMin = new Vector2(HeaderW, StripPadBottom);
-                    _waveTrack.offsetMax = new Vector2(-ZoomW - 8f - ZoomPad, StripPadBottom + WaveTrackH);
-                }
+                var cdGo = new GameObject("ColDiv", typeof(RectTransform));
+                cdGo.transform.SetParent(_stripRect, false);
+                var cdr = (RectTransform)cdGo.transform;
+                cdr.anchorMin = new Vector2(0f, 0f); cdr.anchorMax = new Vector2(0f, 1f);
+                cdr.pivot = new Vector2(0.5f, 0.5f);
+                _colDiv = cdGo.AddComponent<Image>();
+                _colDiv.color = UI.Theme.PanelBorder;
+                _colDiv.raycastTarget = false;
             }
+            if (_colDiv != null)
+            {
+                float hp = 0.5f / Mathf.Max(0.01f, _canvas != null ? _canvas.scaleFactor : 1f);
+                var cdr = _colDiv.rectTransform;
+                cdr.offsetMin = new Vector2(HeaderW - hp, StripPadBottom);
+                cdr.offsetMax = new Vector2(HeaderW + hp, -StripPad - inspH - transH);
+            }
+            LayoutLanes(-StripPad - inspH - transH);
 
             /* A fresh Texture2D holds UNINITIALISED memory, and it was handed to the RawImage
                before anything rendered into it — which is the white flash while dragging the
@@ -1754,6 +1830,103 @@ namespace Sapphire
                to the cost of not doing it. */
         }
 
+        // Narrows the freshly built lanes to the solo one; a solo whose lane is gone is dropped.
+        private static void ApplySolo()
+        {
+            _strHueOff = 0;
+            string solo;
+            if (CamMode || !_solo.TryGetValue(TlMode, out solo)) return;
+            if (TlMode >= 2)
+            {
+                int si = _strLanes.IndexOf(solo);
+                if (si < 0) { _solo.Remove(TlMode); return; }
+                _strLanes.Clear(); _strLanes.Add(solo);
+                _lanes.Clear(); _lanes.Add((LevelEventCategory)(-100));
+                _strHueOff = si;
+                return;
+            }
+            int c;
+            if (!int.TryParse(solo, out c) || !_lanes.Contains((LevelEventCategory)c)) { _solo.Remove(TlMode); return; }
+            _lanes.Clear(); _lanes.Add((LevelEventCategory)c);
+        }
+
+        private static void ToggleSolo(int i)
+        {
+            if (CamMode || i < 0 || i >= _lanes.Count) return;
+            if (_solo.ContainsKey(TlMode)) _solo.Remove(TlMode);
+            else if (TlMode < 2) _solo[TlMode] = ((int)_lanes[i]).ToString();
+            else if (i < _strLanes.Count) _solo[TlMode] = _strLanes[i];
+            else return;
+            // The strip keeps its height; the lanes left refit to it.
+            if (_stripRect != null)
+            {
+                if (_userStripH <= 0f) _userStripH = _stripRect.sizeDelta.y;
+                _keepStripH = true;
+            }
+            _tlSig = 0; _scanCooldown = 0; _viewDirty = true;
+        }
+
+        // Label rows and dividers follow the lane heights on every geometry pass, so a drag moves
+        // them live rather than on the next structure rebuild. top: the lanes' top, strip-local.
+        private static void LayoutLanes(float top)
+        {
+            int n = _lanes.Count;
+            for (int i = 0; i < _laneRows.Count && i < n; i++)
+            {
+                var r = _laneRows[i];
+                if (r == null) continue;
+                float h = LaneHOf(i), y = -LaneTop(i);
+                if (!Mathf.Approximately(r.sizeDelta.y, h)) r.sizeDelta = new Vector2(0f, h);
+                if (!Mathf.Approximately(r.anchoredPosition.y, y)) r.anchoredPosition = new Vector2(0f, y);
+            }
+            while (_laneDivs.Count < n) _laneDivs.Add(MakeLaneDivider());
+            // One screen pixel, not one canvas unit (that is 1.5-2 px at a large overlay scale).
+            float half = 0.5f / Mathf.Max(0.01f, _canvas != null ? _canvas.scaleFactor : 1f);
+            for (int i = 0; i < _laneDivs.Count; i++)
+            {
+                var d = _laneDivs[i];
+                bool on = i < n;
+                if (d.gameObject.activeSelf != on) { d.gameObject.SetActive(on); d.Line.gameObject.SetActive(on); }
+                if (!on) continue;
+                d.Key = LaneKey(i);
+                float y = top - LaneTop(i) - LaneHOf(i);
+                var r = (RectTransform)d.transform;
+                if (!Mathf.Approximately(r.anchoredPosition.y, y)) r.anchoredPosition = new Vector2(4f, y);
+                if (!Mathf.Approximately(r.sizeDelta.x, HeaderW - 5f)) r.sizeDelta = new Vector2(HeaderW - 5f, 9f);
+                var lr = d.Line.rectTransform;
+                if (!Mathf.Approximately(lr.offsetMax.y, y + half))
+                {
+                    lr.offsetMin = new Vector2(4f, y - half);
+                    lr.offsetMax = new Vector2(-StripPad, y + half);
+                }
+            }
+        }
+
+        private static LaneGrip MakeLaneDivider()
+        {
+            var lineGo = new GameObject("LaneLine", typeof(RectTransform));
+            lineGo.transform.SetParent(_stripRect, false);
+            var lr = (RectTransform)lineGo.transform;
+            lr.anchorMin = new Vector2(0f, 1f); lr.anchorMax = new Vector2(1f, 1f);
+            lr.pivot = new Vector2(0.5f, 0.5f);
+            var line = lineGo.AddComponent<Image>();
+            line.color = UI.Theme.PanelBorder;
+            line.raycastTarget = false;
+
+            var go = new GameObject("LaneGrip", typeof(RectTransform));
+            go.transform.SetParent(_stripRect, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
+            r.pivot = new Vector2(0f, 0.5f);
+            r.sizeDelta = new Vector2(HeaderW - 10f, 9f);   // taller than the line: easy to catch
+            var img = go.AddComponent<Image>();
+            img.color = Color.clear;
+            img.raycastTarget = true;
+            var g = go.AddComponent<LaneGrip>();
+            g.Line = line;
+            return g;
+        }
+
         // Re-runs the geometry with the counts the last rebuild established.
         private static void RefreshGeometryNow()
         {
@@ -1761,7 +1934,15 @@ namespace Sapphire
             try { ApplyStripGeometry(Mathf.Max(1, _lanes.Count), _lastTransH, _lastInspH); } catch { }
         }
 
-        private static void RebuildStructure(List<LevelEvent> events, List<scrFloor> floors)
+        private static int _dataSig;
+
+        private static void RebuildStructure(List<LevelEvent> events, List<scrFloor> floors, bool timing = true)
+        {
+            if (timing) RebuildTiming(floors);
+            RebuildLanes(events, floors);
+        }
+
+        private static void RebuildTiming(List<scrFloor> floors)
         {
             // The axis is real song time, straight from the game: CalculateFloorEntryTimes
             // fills scrFloor.entryTime with the full semantics — speed/magicshapes, pauses
@@ -1847,7 +2028,11 @@ namespace Sapphire
             if (!_userZoomed)
                 _zoom = Mathf.Max(1f, (float)(_totalTime / (DefaultViewBeats * _secPerBeat)));
             _viewStart = Mathf.Clamp(_viewStart, 0f, 1f - 1f / _zoom);
+        }
 
+        private static void RebuildLanes(List<LevelEvent> events, List<scrFloor> floors)
+        {
+            int len = floors.Count;
             _lanes.Clear();
             if (CamMode)
             {
@@ -1878,24 +2063,31 @@ namespace Sapphire
                     if (present.Contains(LaneOrder[i])) _lanes.Add(LaneOrder[i]);
                 if (other) _lanes.Add((LevelEventCategory)(-1));
             }
+            ApplySolo();
             int laneCount = Mathf.Max(1, _lanes.Count);
 
             // Min height: the 2-line transport cluster clips on 1-lane charts otherwise.
             float inspH = CamMode && _camSel != null ? CamInspH : 0f;
             if (!CamMode) _expandedLane = -1;
-            // The transport lives in a TOP band in every mode — as a full-height left
-            // column its clock text always collided with the lane labels.
-            float transH = _transportGo != null ? TransBandH : 0f;
-            if (_transportGo != null)
+            /* After a mode switch the shared lane height is refit so the strip keeps the height
+               the user set. It used to carry over as-is, so DECO's many tag lanes at EVENTS'
+               lane height shot the strip up to the top of the screen. */
+            if (_keepStripH)
             {
-                var trr = (RectTransform)_transportGo.transform;
-                trr.anchorMin = new Vector2(0f, 1f);
-                trr.anchorMax = new Vector2(0f, 1f);
-                trr.pivot = new Vector2(0f, 1f);
-                trr.sizeDelta = new Vector2(TransportW + 160f, TransBandH);
-                trr.anchoredPosition = new Vector2(8f, -inspH);
+                _keepStripH = false;
+                float subH = CamMode && _expandedLane >= 0 ? SubRowH : 0f;
+                float lanesH = _userStripH - inspH - StripPad - StripPadBottom - subH;
+                float baseH = KeyframeMode ? 44f : LaneH, fixedH = 0f;
+                for (int k = 0; k < _lanes.Count; k++)
+                {
+                    float ex;
+                    fixedH += baseH + (_laneExtra.TryGetValue(LaneKey(k), out ex) ? ex : 0f);
+                }
+                if (_lanes.Count == 0) fixedH = baseH;
+                _laneHExtra = Mathf.Clamp((lanesH - fixedH) / laneCount, KeyframeMode ? -18f : -6f, 400f);
             }
-            ApplyStripGeometry(laneCount, transH, inspH);
+            // The transport lives in the header band, so the strip keeps no band of its own for it.
+            ApplyStripGeometry(laneCount, 0f, inspH);
 
             int texH = TexLanesTotal() + (CamMode && _expandedLane >= 0 ? (int)SubRowH : 0);
             if ((_markerTex == null || _markerTex.height != texH)
@@ -1904,8 +2096,11 @@ namespace Sapphire
                 if (_markerTex != null) Object.Destroy(_markerTex);
                 _markerTex = new Texture2D(TexW, texH, TextureFormat.RGBA32, false);
                 _markerTex.filterMode = FilterMode.Point;
-                var clear = new Color32[TexW * texH];
-                _markerTex.SetPixels32(clear);
+                // The paint buffer doubles as the clear: RenderMarkers reuses it at this size.
+                int need = TexW * texH;
+                if (_px == null || _px.Length != need) _px = new Color32[need];
+                else System.Array.Clear(_px, 0, need);
+                _markerTex.SetPixels32(_px);
                 _markerTex.Apply(false);
                 _markerImage.texture = _markerTex;
                 _texStart = -999f;      // forces the out-of-range re-render below, this frame
@@ -1953,6 +2148,8 @@ namespace Sapphire
 
             for (int i = _laneLabelHost.childCount - 1; i >= 0; i--)
                 Object.Destroy(_laneLabelHost.GetChild(i).gameObject);
+            _laneRows.Clear();
+            _laneNames.Clear();
             for (int i = 0; i < _lanes.Count; i++)
             {
                 var go = new GameObject("Lane", typeof(RectTransform));
@@ -1962,8 +2159,46 @@ namespace Sapphire
                 r.pivot = new Vector2(0.5f, 1f);
                 r.sizeDelta = new Vector2(0f, LaneHOf(i));
                 r.anchoredPosition = new Vector2(0f, -LaneTop(i));
-                MakeLaneGrip(go.transform, LaneKey(i));
-                var t = go.AddComponent<TextMeshProUGUI>();
+                _laneRows.Add(r);
+                var textGo = go;
+                if (!CamMode)
+                {
+                    // The name is the solo toggle: a face behind it lights on hover, and the
+                    // soloed name (the strip's only lane then) keeps it with an accent bar.
+                    bool lit = Soloed;
+                    var face = go.AddComponent<RoundedRectGraphic>();
+                    face.Radius = UI.Theme.Corner;
+                    face.color = lit ? UI.Theme.ButtonBg : Color.clear;
+                    face.raycastTarget = true;
+                    // This column has its own canvas above the strip's: leave the bands along the
+                    // lane boundaries to the divider grips underneath (LaneGrip, 9 tall).
+                    face.raycastPadding = new Vector4(0f, 4.5f, 0f, 4.5f);
+                    var hh = go.AddComponent<UI.HoverHandler>();
+                    hh.OnEnter = () => { if (face != null) face.color = lit ? UI.Theme.ButtonBg : UI.Theme.RowBg; };
+                    hh.OnExit = () => { if (face != null) face.color = lit ? UI.Theme.ButtonBg : Color.clear; };
+                    int soloIdx = i;
+                    UI.ClickHandler.Attach(go, () => ToggleSolo(soloIdx));
+                    UI.HoverTip.Attach(go, lit ? Loc.T("Show all lanes") : Loc.T("Show only this lane"));
+                    if (lit)
+                    {
+                        var barGo = new GameObject("SoloBar", typeof(RectTransform));
+                        barGo.transform.SetParent(go.transform, false);
+                        var br = (RectTransform)barGo.transform;
+                        br.anchorMin = new Vector2(0f, 0f); br.anchorMax = new Vector2(0f, 1f);
+                        br.pivot = new Vector2(0f, 0.5f);
+                        br.offsetMin = new Vector2(0f, 3f); br.offsetMax = new Vector2(2f, -3f);
+                        var bar = barGo.AddComponent<Image>();
+                        bar.color = UI.Theme.Accent;
+                        bar.raycastTarget = false;
+                    }
+                    textGo = new GameObject("Name", typeof(RectTransform));
+                    textGo.transform.SetParent(go.transform, false);
+                    var nr = (RectTransform)textGo.transform;
+                    nr.anchorMin = Vector2.zero; nr.anchorMax = Vector2.one;
+                    nr.offsetMin = new Vector2(LabelPad, 0f); nr.offsetMax = new Vector2(-LabelPad, 0f);
+                }
+                var t = textGo.AddComponent<TextMeshProUGUI>();
+                _laneNames.Add(t);
                 t.font = UI.Theme.TmpFont;
                 t.fontSize = CamMode ? 16 : 13;
                 if (CamMode)
@@ -1972,6 +2207,7 @@ namespace Sapphire
                     // the only place timeline keyframes can be retimed.
                     int laneIdx = i;
                     t.raycastTarget = true;
+                    t.raycastPadding = new Vector4(0f, 4.5f, 0f, 4.5f);   // see the solo face below
                     UI.ClickHandler.Attach(go, () =>
                     {
                         _expandedLane = _expandedLane == laneIdx ? -1 : laneIdx;
@@ -1996,7 +2232,8 @@ namespace Sapphire
                     // Left-aligned label with the chevron RIGHT AFTER the text — the
                     // right-aligned layout wasted the whole column as a gap.
                     t.alignment = TextAlignmentOptions.Left;
-                    float tw = t.GetPreferredValues(t.text).x;
+                    t.margin = new Vector4(LabelPad, 0f, LabelPad, 0f);
+                    float tw = LabelPad + t.GetPreferredValues(t.text).x;
                     var chevGo = new GameObject("Chev", typeof(RectTransform));
                     chevGo.transform.SetParent(go.transform, false);
                     var cr = (RectTransform)chevGo.transform;
@@ -2016,6 +2253,59 @@ namespace Sapphire
                     ct.text = "›";
                 }
             }
+            FitLaneColumn();
+            SyncEmptyHint();
+        }
+
+        // A mode with nothing to show left the strip blank, which read as broken.
+        private static void SyncEmptyHint()
+        {
+            bool empty = !CamMode && _lanes.Count == 0;
+            if (empty && _emptyHint == null && _stripRect != null)
+            {
+                // Across the whole strip, not the event area: with no lanes the name column is
+                // empty too, and the message sat right of centre, off the fold grip above it.
+                var go = new GameObject("EmptyHint", typeof(RectTransform));
+                go.transform.SetParent(_stripRect, false);
+                var r = (RectTransform)go.transform;
+                r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
+                r.offsetMin = new Vector2(0f, StripPadBottom); r.offsetMax = new Vector2(0f, -StripPad);
+                _emptyHint = UI.UIBuilder.Tmp(go, "", 12f, TextAnchor.MiddleCenter, UI.Theme.TextMuted);
+                _emptyHint.raycastTarget = false;
+            }
+            if (_emptyHint == null) return;
+            if (_emptyHint.gameObject.activeSelf != empty) _emptyHint.gameObject.SetActive(empty);
+            if (_colDiv != null && _colDiv.gameObject.activeSelf == empty) _colDiv.gameObject.SetActive(!empty);
+            if (!empty) return;
+            string t = TlMode == 0 ? Loc.T("No events on this level yet")
+                : TlMode == 2 ? Loc.T("No tagged decorations in view")
+                : Loc.T("No filters in view");
+            if (_emptyHint.text != t) _emptyHint.text = t;
+        }
+
+        /* The name column fits its widest name plus padding (8 a side, 4 to the panel edge, the
+           divider), so "Convenience" and the Korean names stop clipping. TMP measures ~0 under an
+           inactive canvas, so an implausible reading waits for a frame with the strip up. */
+        private static void FitLaneColumn()
+        {
+            _laneFitPending = false;
+            if (_laneNames.Count == 0 || _stripRect == null) return;
+            if (!_stripRect.gameObject.activeInHierarchy) { _laneFitPending = true; return; }
+            float w = 0f;
+            for (int i = 0; i < _laneNames.Count; i++)
+            {
+                var t = _laneNames[i];
+                if (t == null || string.IsNullOrEmpty(t.text)) continue;
+                t.ForceMeshUpdate();
+                float pw = t.GetPreferredValues(t.text).x;
+                if (pw < t.text.Length * t.fontSize * 0.25f) { _laneFitPending = true; return; }
+                w = Mathf.Max(w, pw + (CamMode ? 20f : 0f));   // CAM: the expand chevron
+            }
+            float want = Mathf.Clamp(Mathf.Ceil(w) + LabelPad * 2f + 5f, 72f, 240f);
+            if (Mathf.Abs(want - _headerW) < 0.5f) return;
+            _headerW = want;
+            RefreshGeometryNow();
+            _viewDirty = true;
         }
 
         /* "Touches" = the event actually animates that property. ADOFAI's null-means-keep
@@ -2075,106 +2365,6 @@ namespace Sapphire
 
         // Paint the events inside the current view window (3×9 blocks, category-colored,
         // dim when off). Called on structure change, zoom, pan and selection auto-scroll.
-        /* Song waveform behind the timeline.
-
-           The texture is the WHOLE song at a fixed bucket count, built once per clip, and the
-           view is expressed as a uvRect — so panning and zooming cost two floats rather than a
-           re-render. The axis conversion is the offset relation from the game's own timing:
-           audio time = chart time + AudioAnalysis.SongShift (offset/1000, minus the count-in
-           when separateCountdownTime), so a chart fraction f maps to (f * totalTime + shift) / clipLength. */
-        /* Whether the track has anything to show — the layout pass reserves its band on this, so
-           a level with an unreadable song loses no strip height to an empty row. */
-        private static bool _waveReady;
-        internal static bool WaveTrackShown
-        {
-            get
-            {
-                var s = MainClass.Settings;
-                return s != null && s.EditorWaveform && _waveReady;
-            }
-        }
-
-        /* On and its song asked for but not read yet. The AUDIO button lights only for this or a
-           shown track, never for the setting alone: that defaults on and persists, but nothing
-           analyses a song unasked, so after a restart (or a failed read, or turning it on from
-           the Features tab) the button glowed over no track. */
-        private static bool WaveReading
-        {
-            get
-            {
-                var s = MainClass.Settings;
-                return s != null && s.EditorWaveform && !_waveReady && AudioAnalysis.Requested
-                    && AudioAnalysis.Status != AudioAnalysis.State.Failed;
-            }
-        }
-
-        private static void TickWaveform(float viewSpanF)
-        {
-            var s = MainClass.Settings;
-            bool want = s != null && s.EditorWaveform && _waveImage != null;
-            if (!want) { _waveReady = false; return; }
-            _waveReady = EnsureWaveTex();
-            if (!_waveReady) return;
-
-            double off = 0.0;
-            try { off = AudioAnalysis.SongShift(scnGame.instance != null ? scnGame.instance.levelData : null); }
-            catch { }
-            double t0 = _viewStart * _totalTime + off;
-            double span = viewSpanF * _totalTime;
-            float uvX = (float)(t0 / _waveLen);
-            float uvW = (float)(span / _waveLen);
-            var uv = _waveImage.uvRect;
-            if (Mathf.Abs(uv.x - uvX) > 1e-5f || Mathf.Abs(uv.width - uvW) > 1e-5f)
-                _waveImage.uvRect = new Rect(uvX, 0f, uvW, 1f);
-            var ac = UI.Theme.Accent;
-            var wc = new Color(ac.r, ac.g, ac.b, 0.45f);
-            if (_waveImage.color != wc) _waveImage.color = wc;
-        }
-
-        private static bool EnsureWaveTex()
-        {
-            // AudioAnalysis decodes the song file on a coroutine, so a null here usually means
-            // "not yet" — only a Failed status is worth remembering.
-            var res = AudioAnalysis.Get();
-            if (res == null || res.Peak == null)
-            {
-                _waveFailed = AudioAnalysis.Status == AudioAnalysis.State.Failed;
-                return false;
-            }
-            if (_waveTex != null && _waveClip == res.ClipName) return true;
-            _waveClip = res.ClipName;
-            _waveFailed = false;
-            _waveLen = Mathf.Max(0.001f, res.Length);
-
-            const int H = 64;
-            int w = res.Peak.Length;
-            if (_waveTex == null || _waveTex.width != w)
-            {
-                if (_waveTex != null) Object.Destroy(_waveTex);
-                // Point filtering: the strip magnifies this by uvRect, and bilinear turns the
-                // envelope into a smear at any real zoom.
-                _waveTex = new Texture2D(w, H, TextureFormat.RGBA32, false)
-                { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point };
-            }
-            var px = new Color32[w * H];
-            var body = new Color32(255, 255, 255, 255);
-            var quiet = new Color32(255, 255, 255, 40);
-            for (int x = 0; x < w; x++)
-            {
-                // sqrt curve: a linear envelope leaves everything but the loudest bar invisible
-                int half = Mathf.Clamp(Mathf.RoundToInt(Mathf.Sqrt(Mathf.Clamp01(res.Peak[x])) * (H * 0.5f)), 1, H / 2);
-                for (int y = 0; y < H; y++)
-                {
-                    int d = y - H / 2; if (d < 0) d = -d;
-                    px[y * w + x] = d <= half ? body : quiet;
-                }
-            }
-            _waveTex.SetPixels32(px);
-            _waveTex.Apply(false);
-            _waveImage.texture = _waveTex;
-            return true;
-        }
-
         private static void RenderMarkers()
         {
             if (_markerTex == null || _laneEvents == null) return;
@@ -2585,8 +2775,8 @@ namespace Sapphire
         }
 
         private static string BpmLine(int seq) =>
-            "base " + BpmNum(BpmAtTile(seq)) + "  ·  eff " + BpmNum(EffBpmAtTile(seq))
-            + " bpm  ·  " + _timeSigNum + "/4";
+            string.Format(Loc.T("base {0}"), BpmNum(BpmAtTile(seq))) + "  ·  "
+            + string.Format(Loc.T("eff {0} BPM"), BpmNum(EffBpmAtTile(seq))) + "  ·  " + _timeSigNum + "/4";
 
         private static string BpmNum(double bpm)
         {
@@ -2699,10 +2889,10 @@ namespace Sapphire
             sb.Append("<b>").Append(EventName(e)).Append("</b>");
             if (withFloor)
             {
-                sb.Append("  <color=#94949E>tile ").Append(e.floor);
+                sb.Append("  <color=#94949E>").Append(string.Format(Loc.T("tile {0}"), e.floor));
                 if (_beatPrefix != null && e.floor >= 0 && e.floor < _beatPrefix.Length)
-                    sb.Append(" · beat ").Append(
-                        (_beatPrefix[e.floor] - _beatOffset).ToString("0.#"));
+                    sb.Append(" · ").Append(string.Format(Loc.T("beat {0}"),
+                        (_beatPrefix[e.floor] - _beatOffset).ToString("0.#")));
                 sb.Append("</color>");
             }
             if (!e.active) sb.Append("  <color=#C77>(off)</color>");
@@ -2775,11 +2965,7 @@ namespace Sapphire
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 899; // just under the tile-angle text
             _canvas = canvas;
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>(); // zoom buttons only
             _canvasRect = (RectTransform)_canvasGo.transform;
 
@@ -2794,7 +2980,7 @@ namespace Sapphire
             _stripRect.anchoredPosition = new Vector2(0f, BottomGap);
             _stripRect.sizeDelta = new Vector2(0f, Mathf.Max(66f, StripPad + StripPadBottom + LaneH));
             var stripBg = stripGo.AddComponent<Image>();
-            stripBg.color = new Color(0f, 0f, 0f, 0.55f);
+            stripBg.color = UI.Theme.PanelGlass;
             // The strip acts like a toolbar: it swallows clicks/wheel over itself so the
             // editor scene underneath doesn't react to them.
             stripBg.raycastTarget = true;
@@ -2806,7 +2992,7 @@ namespace Sapphire
             _laneLabelHost.anchorMax = new Vector2(0f, 1f);
             _laneLabelHost.pivot = new Vector2(0f, 0.5f);
             _laneLabelHost.offsetMin = new Vector2(4f, StripPadBottom);
-            _laneLabelHost.offsetMax = new Vector2(HeaderW - 6f, -StripPad);
+            _laneLabelHost.offsetMax = new Vector2(HeaderW - 1f, -StripPad);
             // Something in the strip stack outraces the labels for pointer raycasts (the cam
             // lane expand chevrons read dead) — give the label column its own sorting layer
             // so its clicks always land, above the strip (899) / fold (903), under menus (905+).
@@ -2820,57 +3006,11 @@ namespace Sapphire
             _markerArea = (RectTransform)areaGo.transform;
             _markerArea.anchorMin = new Vector2(0f, 0f);
             _markerArea.anchorMax = new Vector2(1f, 1f);
-            _markerArea.offsetMin = new Vector2(HeaderW, StripPadBottom);
-            _markerArea.offsetMax = new Vector2(-ZoomW - 8f - ZoomPad, -StripPad);
+            _markerArea.offsetMin = new Vector2(HeaderW + 6f, StripPadBottom);
+            _markerArea.offsetMax = new Vector2(-StripPad, -StripPad);
             _markerImage = areaGo.AddComponent<RawImage>();
             _markerImage.color = Color.white;
             _markerImage.raycastTarget = false;
-
-            /* The song gets its own TRACK rather than a wash behind the markers: it is a
-               different kind of information (continuous audio, not discrete events) and it reads
-               on a different clock — markers are a padded window in CHART fraction, the waveform
-               is the whole song in AUDIO time, which the level offset shifts. */
-            var trackGo = new GameObject("WaveTrack", typeof(RectTransform));
-            trackGo.transform.SetParent(stripGo.transform, false);
-            _waveTrack = (RectTransform)trackGo.transform;
-            _waveTrack.anchorMin = new Vector2(0f, 0f);
-            _waveTrack.anchorMax = new Vector2(1f, 0f);
-            _waveTrack.pivot = new Vector2(0f, 0f);
-            var trackBg = trackGo.AddComponent<RoundedRectGraphic>();
-            trackBg.Radius = 0f;
-            trackBg.color = new Color(1f, 1f, 1f, 0.03f);
-            trackBg.raycastTarget = false;
-
-            var wgGo = new GameObject("WaveGrip", typeof(RectTransform));
-            wgGo.transform.SetParent(trackGo.transform, false);
-            var wgr = (RectTransform)wgGo.transform;
-            wgr.anchorMin = new Vector2(0f, 1f); wgr.anchorMax = new Vector2(1f, 1f);
-            wgr.pivot = new Vector2(0.5f, 1f);
-            wgr.offsetMin = new Vector2(0f, -7f); wgr.offsetMax = new Vector2(0f, 3f);
-            var wgImg = wgGo.AddComponent<Image>();
-            wgImg.color = new Color(1f, 1f, 1f, 0.05f);
-            wgImg.raycastTarget = true;
-            wgGo.AddComponent<WaveTrackGrip>();
-
-            var waveGo = new GameObject("Wave", typeof(RectTransform));
-            waveGo.transform.SetParent(trackGo.transform, false);
-            _waveRect = (RectTransform)waveGo.transform;
-            _waveRect.anchorMin = Vector2.zero; _waveRect.anchorMax = Vector2.one;
-            _waveRect.offsetMin = new Vector2(0f, 1f); _waveRect.offsetMax = new Vector2(0f, -1f);
-            _waveImage = waveGo.AddComponent<RawImage>();
-            _waveImage.raycastTarget = false;
-            _waveImage.color = new Color(1f, 1f, 1f, 0.5f);
-
-            var wlGo = new GameObject("L", typeof(RectTransform));
-            wlGo.transform.SetParent(trackGo.transform, false);
-            var wlr = (RectTransform)wlGo.transform;
-            wlr.anchorMin = new Vector2(0f, 0f); wlr.anchorMax = new Vector2(0f, 1f);
-            wlr.pivot = new Vector2(0f, 0.5f);
-            wlr.anchoredPosition = new Vector2(4f, 0f);
-            wlr.sizeDelta = new Vector2(HeaderW - 10f, 0f);
-            var wl = UI.UIBuilder.Tmp(wlGo, Loc.T("AUDIO"), 10f, TextAnchor.MiddleLeft, new Color(0.62f, 0.62f, 0.68f, 1f));
-            wl.raycastTarget = false;
-            trackGo.SetActive(false);
 
             // Playhead: line + a small handle at the top, tracking the selected tile.
             var headGo = new GameObject("Playhead", typeof(RectTransform));
@@ -2909,10 +3049,16 @@ namespace Sapphire
             gripImg.raycastTarget = true;
             gripGo.AddComponent<StripHeightGrip>();
 
-            MakeZoomButton(stripGo.transform, "-", -ZoomW + 2f - ZoomPad, () => Zoom(1f / 1.5f));
-            MakeZoomButton(stripGo.transform, "+", -ZoomW / 2f + 3f - ZoomPad, () => Zoom(1.5f));
-            BuildGraphButton(stripGo.transform);
-            BuildWaveButton(stripGo.transform);
+            // The strip's own buttons ride the header (one line); _viewGo shows them with the strip.
+            _viewGo = new GameObject("View", typeof(RectTransform));
+            _viewGo.transform.SetParent(EnsureHeader(), false);
+            var vr = (RectTransform)_viewGo.transform;
+            vr.anchorMin = Vector2.zero; vr.anchorMax = Vector2.one;
+            vr.offsetMin = vr.offsetMax = Vector2.zero;
+            _viewGo.SetActive(_viewOn);
+            MakeZoomButton(vr, UI.IconGraphic.Kind.Minus, "Zoom out", () => Zoom(1f / 1.5f));
+            MakeZoomButton(vr, UI.IconGraphic.Kind.Plus, "Zoom in", () => Zoom(1.5f));
+            BuildGraphButton(vr);
             BuildTransport(stripGo.transform);
             BuildModeCluster();
             _stripRect.gameObject.SetActive(false);
@@ -2949,10 +3095,10 @@ namespace Sapphire
             tipCanvas.overrideSorting = true;
             tipCanvas.sortingOrder = 940;
             var tipBg = tipGo.AddComponent<RoundedRectGraphic>();
-            tipBg.Radius = 8f;
-            tipBg.color = new Color(0.07f, 0.07f, 0.09f, 0.95f);
+            tipBg.Radius = UI.Theme.Corner;
+            tipBg.color = UI.Theme.Panel;
             tipBg.BorderWidth = 1f;
-            tipBg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            tipBg.BorderColor = UI.Theme.PanelBorder;
             tipBg.raycastTarget = false;
 
             var tipTxtGo = new GameObject("Text", typeof(RectTransform));
@@ -2973,53 +3119,84 @@ namespace Sapphire
         // Play/rewind proxy the game's own buttons (scnEditor.playPause/rewind) so behavior
         // and shortcuts stay identical; only the chrome is ours. Built once, shown when the
         // "Transport in timeline" toggle is on (ApplyTransportLayout shifts the lanes over).
+        private static RectTransform EnsureHeader()
+        {
+            if (_headRect != null) return _headContent;
+            var go = new GameObject("Header", typeof(RectTransform));
+            go.transform.SetParent(_canvasGo.transform, false);
+            _headRect = (RectTransform)go.transform;
+            _headRect.anchorMin = new Vector2(0f, 0f);
+            _headRect.anchorMax = new Vector2(1f, 0f);
+            _headRect.pivot = new Vector2(0.5f, 0f);
+            _headRect.sizeDelta = new Vector2(0f, HeadH);
+            var bg = _headBg = go.AddComponent<Image>();
+            bg.color = UI.Theme.PanelGlass;
+            bg.raycastTarget = true;   // swallows clicks like the strip, so the scene doesn't react
+            var lineGo = new GameObject("Line", typeof(RectTransform));
+            lineGo.transform.SetParent(go.transform, false);
+            var lr = (RectTransform)lineGo.transform;
+            lr.anchorMin = new Vector2(0f, 0f);
+            lr.anchorMax = new Vector2(1f, 0f);
+            lr.pivot = new Vector2(0.5f, 0f);
+            lr.sizeDelta = new Vector2(0f, 1f);
+            var line = lineGo.AddComponent<Image>();
+            line.color = UI.Theme.PanelBorder;
+            line.raycastTarget = false;
+            _headLine = lineGo;
+            var cGo = new GameObject("Content", typeof(RectTransform));
+            cGo.transform.SetParent(go.transform, false);
+            _headContent = (RectTransform)cGo.transform;
+            _headContent.anchorMin = _headContent.anchorMax = Vector2.zero;
+            _headContent.pivot = Vector2.zero;
+            _headContent.sizeDelta = new Vector2(1920f, HeadH);   // LayoutHeader keeps it at the band's width
+            go.SetActive(false);
+            return _headContent;
+        }
+
         private static void BuildTransport(Transform strip)
         {
             _transportGo = new GameObject("Transport", typeof(RectTransform));
-            _transportGo.transform.SetParent(strip, false);
+            _transportGo.transform.SetParent(EnsureHeader(), false);
             var r = (RectTransform)_transportGo.transform;
-            r.anchorMin = new Vector2(0f, 0f);
-            r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 0.5f);
-            r.offsetMin = new Vector2(0f, 0f);
-            r.offsetMax = new Vector2(TransportW, 0f);
+            // Spans the band, so its children sit in header coordinates; LayoutHeader places the clock.
+            r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
+            r.offsetMin = r.offsetMax = Vector2.zero;
 
-            MakeTransportButton(r, "Rewind", 8f, 24f, go =>
-            {
-                var t = MakeGlyph(go.transform, "←", 15);
-                t.color = Color.white;
-            }, () =>
+            /* One segmented control on a shared plate: back to the first tile | play/pause, with
+               drawn icons (the font's ← and ▶ never lined up). Play gets the wider segment. */
+            var grpGo = new GameObject("TransportGroup", typeof(RectTransform));
+            grpGo.transform.SetParent(r, false);
+            var gr = (RectTransform)grpGo.transform;
+            gr.anchorMin = gr.anchorMax = new Vector2(0f, 0.5f);
+            gr.pivot = new Vector2(0f, 0.5f);
+            gr.anchoredPosition = new Vector2(HeadPad, 0f);
+            const float RewW = 22f, GroupW = CtrlH * 2f + CtrlGap;   // LayoutHeader reserves GroupW
+            gr.sizeDelta = new Vector2(GroupW, CtrlH);
+            var plate = grpGo.AddComponent<RoundedRectGraphic>();
+            plate.Radius = UI.Theme.Corner;
+            plate.color = UI.Theme.ButtonBg;
+            plate.raycastTarget = false;
+
+            // The game's rewind button: SelectFirstFloor.
+            var rew = MakeSegment(gr, "Rewind", 0f, RewW, () =>
             {
                 try { var ed = scnEditor.instance; if (ed != null && ed.rewind != null) ed.rewind.onClick.Invoke(); }
                 catch { }
             });
+            MakeIcon(rew.transform, UI.IconGraphic.Kind.SkipStart, 9f, 9f, 0f);
+            UI.HoverTip.Attach(rew, Loc.T("Back to the first tile"));
 
-            MakeTransportButton(r, "Play", 40f, 28f, go =>
-            {
-                _playGlyph = MakeGlyph(go.transform, "▶", 14);
-                _playGlyph.color = Color.white;
-                // Pause = two procedural bars (user fonts have no reliable ❚ glyph).
-                _pauseBars = new GameObject("Pause", typeof(RectTransform));
-                _pauseBars.transform.SetParent(go.transform, false);
-                var pb = (RectTransform)_pauseBars.transform;
-                pb.anchorMin = Vector2.zero; pb.anchorMax = Vector2.one;
-                pb.offsetMin = pb.offsetMax = Vector2.zero;
-                for (int i = 0; i < 2; i++)
-                {
-                    var bar = new GameObject("Bar", typeof(RectTransform));
-                    bar.transform.SetParent(pb, false);
-                    var br = (RectTransform)bar.transform;
-                    br.anchorMin = br.anchorMax = new Vector2(0.5f, 0.5f);
-                    br.pivot = new Vector2(0.5f, 0.5f);
-                    br.anchoredPosition = new Vector2(i == 0 ? -3.5f : 3.5f, 0f);
-                    br.sizeDelta = new Vector2(3.5f, 12f);
-                    var bg = bar.AddComponent<RoundedRectGraphic>();
-                    bg.Radius = 1.5f;
-                    bg.color = Color.white;
-                    bg.raycastTarget = false;
-                }
-                _pauseBars.SetActive(false);
-            }, () =>
+            var sepGo = new GameObject("Sep", typeof(RectTransform));
+            sepGo.transform.SetParent(gr, false);
+            var sr = (RectTransform)sepGo.transform;
+            sr.anchorMin = new Vector2(0f, 0f); sr.anchorMax = new Vector2(0f, 1f);
+            sr.pivot = new Vector2(0.5f, 0.5f);
+            sr.offsetMin = new Vector2(RewW - 0.5f, 6f); sr.offsetMax = new Vector2(RewW + 0.5f, -6f);
+            var sep = sepGo.AddComponent<Image>();
+            sep.color = UI.Theme.PanelBorder;
+            sep.raycastTarget = false;
+
+            var play = MakeSegment(gr, "Play", RewW, GroupW - RewW, () =>
             {
                 try
                 {
@@ -3041,24 +3218,27 @@ namespace Sapphire
                 }
                 catch { }
             });
+            // Optically centred: a triangle's visual centre sits left of its box's.
+            _playIcon = MakeIcon(play.transform, UI.IconGraphic.Kind.Play, 9f, 10f, 1f);
+            UI.HoverTip.Attach(play, () => _playIcon != null && _playIcon.Shape == UI.IconGraphic.Kind.Pause
+                ? Loc.T("Pause") : Loc.T("Play"));
 
-            // (AUTO moved to the mode cluster, right of NO FAIL.) Clock on the top line,
-            // detected base BPM on the line below it — both top-anchored in the strip.
+            // (AUTO moved to the mode cluster, right of NO FAIL.) Clock and detected BPM share
+            // the header line in fixed columns, so the tabs after them never shift as it ticks.
             var clockGo = new GameObject("Clock", typeof(RectTransform));
             clockGo.transform.SetParent(r, false);
+            // Clock over the beat detail line, the pair centred in the header (15 + 12 tall), so
+            // the detail never competes with the row for width.
             var cr = (RectTransform)clockGo.transform;
-            cr.anchorMin = new Vector2(0f, 1f);
-            cr.anchorMax = new Vector2(1f, 1f);
-            cr.pivot = new Vector2(0f, 1f);
-            cr.offsetMin = new Vector2(76f, 0f);
-            cr.offsetMax = new Vector2(-4f, 0f);
-            cr.anchoredPosition = new Vector2(76f, -5f);
-            cr.sizeDelta = new Vector2(cr.sizeDelta.x, 17f);
+            cr.anchorMin = cr.anchorMax = new Vector2(0f, 0.5f);
+            cr.pivot = new Vector2(0f, 0f);
+            cr.anchoredPosition = new Vector2(0f, -1.5f);
+            cr.sizeDelta = new Vector2(ClockW, 15f);
             _clockText = clockGo.AddComponent<TextMeshProUGUI>();
             _clockText.font = UI.Theme.TmpFont;
             _clockText.fontSize = 13;
-            _clockText.color = new Color(0.85f, 0.85f, 0.88f, 1f);
-            _clockText.alignment = TextAlignmentOptions.TopLeft;
+            _clockText.color = UI.Theme.Text;
+            _clockText.alignment = TextAlignmentOptions.Left;
             _clockText.enableWordWrapping = false;
             _clockText.overflowMode = TextOverflowModes.Overflow;
             _clockText.raycastTarget = false;
@@ -3066,18 +3246,15 @@ namespace Sapphire
             var bpmGo = new GameObject("Bpm", typeof(RectTransform));
             bpmGo.transform.SetParent(r, false);
             var bpr = (RectTransform)bpmGo.transform;
-            bpr.anchorMin = new Vector2(0f, 1f);
-            bpr.anchorMax = new Vector2(1f, 1f);
+            bpr.anchorMin = bpr.anchorMax = new Vector2(0f, 0.5f);
             bpr.pivot = new Vector2(0f, 1f);
-            bpr.offsetMin = new Vector2(76f, 0f);
-            bpr.offsetMax = new Vector2(-4f, 0f);
-            bpr.anchoredPosition = new Vector2(76f, -22f);
-            bpr.sizeDelta = new Vector2(bpr.sizeDelta.x, 16f);
+            bpr.anchoredPosition = new Vector2(0f, -1.5f);
+            bpr.sizeDelta = new Vector2(ClockW, 12f);
             _bpmText = bpmGo.AddComponent<TextMeshProUGUI>();
             _bpmText.font = UI.Theme.TmpFont;
-            _bpmText.fontSize = 12;
-            _bpmText.color = new Color(0.6f, 0.62f, 0.68f, 1f);
-            _bpmText.alignment = TextAlignmentOptions.TopLeft;
+            _bpmText.fontSize = 10;
+            _bpmText.color = UI.Theme.TextMuted;
+            _bpmText.alignment = TextAlignmentOptions.Left;
             _bpmText.enableWordWrapping = false;
             _bpmText.overflowMode = TextOverflowModes.Overflow;
             _bpmText.raycastTarget = false;
@@ -3091,32 +3268,32 @@ namespace Sapphire
         private static void BuildModeCluster()
         {
             var go = new GameObject("ModeCluster", typeof(RectTransform));
-            go.transform.SetParent(_canvasGo.transform, false);
+            go.transform.SetParent(EnsureHeader(), false);
             _modeCluster = (RectTransform)go.transform;
-            _modeCluster.anchorMin = _modeCluster.anchorMax = new Vector2(1f, 0f);
-            _modeCluster.pivot = new Vector2(1f, 0f);
-            // MODE 30 · HITS 30 (icons) · NORMAL 78 · NO FAIL 64 · AUTO 46, 6px between each.
-            _modeCluster.sizeDelta = new Vector2(30f + 30f + 78f + 64f + 46f + 24f, 24f);
+            _modeCluster.anchorMin = _modeCluster.anchorMax = new Vector2(1f, 0.5f);
+            _modeCluster.pivot = new Vector2(1f, 0.5f);
+            _modeCluster.anchoredPosition = new Vector2(-HeadPad, 0f);
 
             BuildModeTabs();
 
             /* One chip, not two. EDIT and PLAY are the only modes and they are mutually
                exclusive, so a pair of switches could express a third state — neither — that
                means nothing. The chip reads as the mode you are IN and clicking swaps it. */
-            _emBg = MakeModeChip(0f, 30f, null, out _, Tweaks.TogglePlayMode);
+            _emBg = MakeModeChip(CtrlH, null, out _, Tweaks.TogglePlayMode);
             _emIcon = UI.PanelKit.Icon(_emBg.gameObject, "mode_edit", Color.white);
             _pmShown = null;
             UI.HoverTip.Attach(_emBg.gameObject, Loc.T("Edit / play mode") + " (" + Keybinds.Label(Bind.ModeToggle) + ")");
             // Lit = hitsounds audible, like AUTO lit = autoplay on. Beside the mode: both are what
             // a run sounds and acts like.
-            _hitBg = MakeModeChip(36f, 30f, null, out _, Tweaks.ToggleHitsounds);
+            _hitBg = MakeModeChip(CtrlH, null, out _, Tweaks.ToggleHitsounds);
             _hitIcon = UI.PanelKit.Icon(_hitBg.gameObject, "hits_on", Color.white);
             _hitShown = null;
             UI.HoverTip.Attach(_hitBg.gameObject, Loc.T("Hitsounds on/off") + " (" + Keybinds.Label(Bind.HitsoundToggle) + ")");
             // Keep the chip: the menu anchors to it, and a hardcoded offset went stale the
             // moment the cluster reflowed (EDITOR and PLAY merging left it pointing 58px right).
-            _diffRect = (RectTransform)MakeModeChip(72f, 78f, "NORMAL", out _diffLabel, ToggleDiffMenu).transform;
-            _nfBg = MakeModeChip(156f, 64f, "NO FAIL", out _nfLabel, () =>
+            // Sized for the widest difficulty, so picking one never reflows the row.
+            _diffRect = (RectTransform)MakeModeChip(0f, Loc.T("NORMAL"), out _diffLabel, ToggleDiffMenu, Loc.T("LENIENT"), Loc.T("STRICT")).transform;
+            _nfBg = MakeModeChip(0f, Loc.T("NO FAIL"), out _nfLabel, () =>
             {
                 try
                 {
@@ -3127,61 +3304,67 @@ namespace Sapphire
                 catch { }
             });
             // The game's ToggleAuto, not a bare RDC.auto flip: it also clears Otto's miss face.
-            _autoBg = MakeModeChip(226f, 46f, "AUTO", out _autoLabel,
+            _autoBg = MakeModeChip(0f, Loc.T("AUTO"), out _autoLabel,
                 () => { try { var e = scnEditor.instance; if (e != null) e.ToggleAuto(); else RDC.auto = !RDC.auto; } catch { } });
+            Row(_modeCluster);
             _autoShown = false;
             SyncCamButton();
-            _modeCluster.gameObject.SetActive(false);
         }
 
-        /* The timeline's mode (EVENTS / CAM / DECO / FILTER) as tabs at the bottom-left, beside
-           the pitch bar: all four always shown, the active one lit, so the mode reads at a glance
-           (as a dropdown in the right-hand chips it was easy to miss; user call). Off the strip,
+        /* The timeline's mode (EVENTS / CAM / DECO / FILTER) as tabs in the header, after the
+           transport: all four always shown, the active one lifted onto a fill (the suite's k.Tab)
+           and underlined like every other tab in the suite, so the mode reads at a glance. In the header rather than the strip,
            so it still switches with the strip folded away. The bar keeps the name the help
            overlay maps. FILTER pins the filter manager to the left sidebar. */
-        private const float TabW = 60f, TabBarH = 30f, TabPad = 3f;
 
         private static void BuildModeTabs()
         {
             var go = new GameObject("CamMode", typeof(RectTransform));
-            go.transform.SetParent(_canvasGo.transform, false);
+            go.transform.SetParent(EnsureHeader(), false);
             _tabBar = (RectTransform)go.transform;
-            _tabBar.anchorMin = _tabBar.anchorMax = Vector2.zero;
-            _tabBar.pivot = Vector2.zero;
-            _tabBar.sizeDelta = new Vector2(TabPad * 2f + TabW * 4f, TabBarH);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.92f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
-            bg.raycastTarget = true;
+            _tabBar.anchorMin = _tabBar.anchorMax = new Vector2(0f, 0.5f);
+            _tabBar.pivot = new Vector2(0f, 0.5f);
             for (int i = 0; i < 4; i++)
             {
                 int mode = i;
                 var tGo = new GameObject("Tab_" + TlModeNames[i], typeof(RectTransform));
                 tGo.transform.SetParent(_tabBar, false);
                 var r = (RectTransform)tGo.transform;
-                r.anchorMin = new Vector2(0f, 0f);
-                r.anchorMax = new Vector2(0f, 1f);
+                r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f);
                 r.pivot = new Vector2(0f, 0.5f);
-                r.anchoredPosition = new Vector2(TabPad + i * TabW, 0f);
-                r.sizeDelta = new Vector2(TabW, -TabPad * 2f);
                 var tb = tGo.AddComponent<RoundedRectGraphic>();
-                tb.Radius = 6f;
+                tb.Radius = UI.Theme.Corner;
                 tb.raycastTarget = true;
                 _tabBg[i] = tb;
                 var btn = tGo.AddComponent<Button>();
                 btn.targetGraphic = tb;
-                // Alpha > 1 so hover shows on the near-clear idle tabs, not only on the lit one.
-                var c = btn.colors;
-                c.highlightedColor = new Color(1.4f, 1.4f, 1.4f, 3f);
-                c.pressedColor = new Color(1.8f, 1.8f, 1.8f, 4f);
-                btn.colors = c;
+                // Idle tabs have no fill for a tint to act on: hover is painted by hand instead.
+                btn.transition = Selectable.Transition.None;
                 btn.onClick.AddListener(() => SetMode(mode));
                 btn.onClick.AddListener(Deselect);
-                _tabLbl[i] = MakeGlyph(tGo.transform, TlModeNames[i], 12);
+                var hh = tGo.AddComponent<UI.HoverHandler>();
+                hh.OnEnter = () =>
+                {
+                    if (mode != TlMode) _tabBg[mode].color = UI.Theme.RowBg;
+                    _tabLbl[mode].color = UI.Theme.Text;
+                };
+                hh.OnExit = SyncCamButton;
+                _tabLbl[i] = MakeGlyph(tGo.transform, Loc.T(TlModeNames[i]), 12);
+                Track(r, _tabLbl[i]);
+                // Same marker as the dock tabs and OverlayPalette's tabs: 2 high, inset 4.
+                var indGo = new GameObject("Ind", typeof(RectTransform));
+                indGo.transform.SetParent(tGo.transform, false);
+                var ir = (RectTransform)indGo.transform;
+                ir.anchorMin = new Vector2(0f, 0f);
+                ir.anchorMax = new Vector2(1f, 0f);
+                ir.pivot = new Vector2(0.5f, 0f);
+                ir.sizeDelta = new Vector2(-8f, 2f);
+                var indBar = UI.Theme.Overlays.Plate(indGo, Facet.Role.Accent);
+                indBar.raycastTarget = false; indBar.AAFringe = 0f; indBar.Radius = 0f;
+                _tabInd[i] = indGo;
             }
-            go.SetActive(false);
+            Row(_tabBar);
+            SyncCamButton();
         }
 
         // Small dropdown above the difficulty chip; picking a row sets GCS.difficulty.
@@ -3207,26 +3390,28 @@ namespace Sapphire
             const float rowH = 26f, width = 86f, pad = 4f;
             var panelGo = new GameObject("Panel", typeof(RectTransform));
             panelGo.transform.SetParent(_diffMenuGo.transform, false);
+            _diffPanelGo = panelGo;
             var panel = (RectTransform)panelGo.transform;
             panel.anchorMin = panel.anchorMax = new Vector2(1f, 0f);
             panel.pivot = new Vector2(0f, 0f);
-            // Read the chip's own x inside the right-anchored cluster, so a reflow carries it.
-            var cp = _modeCluster.anchoredPosition;
-            float chipX = _diffRect != null ? _diffRect.anchoredPosition.x : 70f;
-            panel.anchoredPosition = new Vector2(cp.x - _modeCluster.sizeDelta.x + chipX - 4f,
-                cp.y + 24f + 6f);
+            // Just above the chip, read from where it is drawn: the header may be scaled to fit.
+            panel.anchorMin = panel.anchorMax = Vector2.zero;
+            var crt = (RectTransform)_canvasGo.transform;
+            var corners = new Vector3[4];
+            (_diffRect != null ? _diffRect : _modeCluster).GetWorldCorners(corners);
+            Vector2 bl = crt.InverseTransformPoint(corners[0]), tl = crt.InverseTransformPoint(corners[1]);
+            panel.anchoredPosition = new Vector2(bl.x - crt.rect.xMin - 4f, tl.y - crt.rect.yMin + 6f);
             panel.sizeDelta = new Vector2(width, rowH * 3f + pad * 2f);
             var bg = panelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.97f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             int current = 1;
             try { current = (int)GCS.difficulty; } catch { }
-            var accent = UI.Theme.Accent;
-            string[] names = { "LENIENT", "NORMAL", "STRICT" };
+            string[] names = { Loc.T("LENIENT"), Loc.T("NORMAL"), Loc.T("STRICT") };
             for (int i = 0; i < 3; i++)
             {
                 int idx = i;
@@ -3241,10 +3426,8 @@ namespace Sapphire
                 rr.anchoredPosition = new Vector2(0f, -pad - (2 - i) * rowH); // STRICT on top
                 rr.sizeDelta = new Vector2(rr.sizeDelta.x, rowH);
                 var rowBg = rowGo.AddComponent<RoundedRectGraphic>();
-                rowBg.Radius = 6f;
-                rowBg.color = i == current
-                    ? new Color(accent.r, accent.g, accent.b, 0.35f)
-                    : new Color(1f, 1f, 1f, 0f);
+                rowBg.Radius = UI.Theme.Corner;
+                rowBg.color = i == current ? UI.Theme.Selected : Color.clear;
                 rowBg.raycastTarget = true;
                 var rowBtn = rowGo.AddComponent<Button>();
                 rowBtn.targetGraphic = rowBg;
@@ -3260,18 +3443,20 @@ namespace Sapphire
                 });
                 rowBtn.onClick.AddListener(Deselect);
                 var t = MakeGlyph(rowGo.transform, names[i], 11);
-                t.color = i == current ? Color.white : new Color(0.78f, 0.78f, 0.81f, 1f);
+                t.color = i == current ? UI.Theme.Text : UI.Theme.TextMuted;
             }
         }
 
         private static float _diffAnim;
+        private static GameObject _diffPanelGo;
+        private static GameObject _tabIndLast;   // the mode marker last shown: the next one glides from it   // unfolds upward off the chip; the blocker only fades
         private static bool _diffClosing;
 
         // Ticked from UpdateModeCluster, which already runs every frame the cluster is up.
         private static void TickDiffMenu()
         {
             if (_diffMenuGo == null) return;
-            if (!UI.UiAnim.Step(_diffMenuGo, !_diffClosing, ref _diffAnim)) DestroyDiffMenu();
+            if (!UI.UiAnim.Step(_diffMenuGo, !_diffClosing, ref _diffAnim, UI.UiAnim.Kind.Rise, _diffPanelGo)) DestroyDiffMenu();
         }
 
         // Begins the fade; the blocker stops catching clicks at once so the next one lands.
@@ -3290,37 +3475,155 @@ namespace Sapphire
             _diffMenuGo = null; _diffClosing = false; _diffAnim = 0f;
         }
 
-        // label null = an icon chip: the caller adds a PanelKit.Icon and text comes back null.
-        private static RoundedRectGraphic MakeModeChip(float x, float w, string label,
-            out TextMeshProUGUI text, UnityEngine.Events.UnityAction onClick)
+        /* label null = an icon chip of width w: the caller adds a PanelKit.Icon and text comes
+           back null. A label chip is sized from its label (and any alts) once the header is up.
+           Row(_modeCluster) places them. */
+        private static RoundedRectGraphic MakeModeChip(float w, string label,
+            out TextMeshProUGUI text, UnityEngine.Events.UnityAction onClick, params string[] alts)
         {
             var go = new GameObject("Chip_" + (label ?? "Icon"), typeof(RectTransform));
             go.transform.SetParent(_modeCluster, false);
             var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 0f);
-            r.anchorMax = new Vector2(0f, 1f);
+            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f);
             r.pivot = new Vector2(0f, 0.5f);
-            r.anchoredPosition = new Vector2(x, 0f);
-            r.sizeDelta = new Vector2(w, 0f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 7f;
-            bg.color = new Color(0.08f, 0.08f, 0.1f, 0.85f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = bg;
-            var colors = btn.colors;
-            colors.highlightedColor = new Color(1.4f, 1.4f, 1.4f, 1f);
-            colors.pressedColor = new Color(1.8f, 1.8f, 1.8f, 1f);
-            btn.colors = colors;
+            UI.Theme.SuiteTint(btn);
             btn.onClick.AddListener(onClick);
             btn.onClick.AddListener(Deselect);
             text = null;
-            if (label == null) return bg;
-            text = MakeGlyph(go.transform, label, 11);
-            text.color = new Color(0.75f, 0.75f, 0.78f, 1f);
+            r.sizeDelta = new Vector2(w, CtrlH);
+            if (label != null)
+            {
+                text = MakeGlyph(go.transform, label, 12);
+                text.color = UI.Theme.Text;
+                Track(r, text, alts);
+            }
             return bg;
+        }
+
+        // An on/off chip that is on: the navy Selected fill sat too close to the idle fill to read.
+        private static Color ChipLit => UI.Theme.Selected;   // the editor's one "on" fill (Theme.ApplyAccent)
+
+        private static float FitW(TextMeshProUGUI t, string s) => Mathf.Ceil(t.GetPreferredValues(s).x) + BtnPadX * 2f;
+
+        // A cell to size from its label; a rough width stands in until the header is up.
+        private static void Track(RectTransform cell, TextMeshProUGUI text, params string[] alts)
+        {
+            _fits.Add(new Fit { Cell = cell, Text = text, Alts = alts });
+            _fitsPending = true;
+            cell.sizeDelta = new Vector2(BtnPadX * 2f + text.text.Length * 8f, CtrlH);
+        }
+
+        // Measures the cells whose labels are live now; one still hidden (GRAPH outside CAM)
+        // waits for a later frame.
+        private static void FitPending()
+        {
+            bool any = false, left = false;
+            for (int i = 0; i < _fits.Count; i++)
+            {
+                var f = _fits[i];
+                if (f.Done || f.Cell == null || f.Text == null) continue;
+                if (!f.Text.isActiveAndEnabled) { left = true; continue; }
+                f.Text.ForceMeshUpdate();
+                float raw = f.Text.GetPreferredValues(f.Text.text).x;
+                // A font not loaded yet reads a few units for a whole word: keep the stand-in
+                // width and measure again next frame rather than collapse the cell.
+                if (raw < f.Text.text.Length * f.Text.fontSize * 0.25f) { left = true; continue; }
+                float w = Mathf.Ceil(raw) + BtnPadX * 2f;
+                if (f.Alts != null) foreach (var a in f.Alts) w = Mathf.Max(w, FitW(f.Text, a));
+                f.Cell.sizeDelta = new Vector2(w, CtrlH);
+                f.Done = true;
+                any = true;
+            }
+            if (any) { Row(_tabBar); Row(_modeCluster); }
+            _fitsPending = left;
+            if (any && !_fitLogged)
+            {
+                _fitLogged = true;
+                var sb = new System.Text.StringBuilder("Header fit:");
+                foreach (var f in _fits) if (f.Done) sb.Append(' ').Append(f.Text.text).Append('=').Append(f.Cell.sizeDelta.x.ToString("0"));
+                SapphireLog.Log(sb.ToString());
+            }
+        }
+
+        // A row's active children left to right, CtrlGap apart; the row takes their width.
+        private static void Row(RectTransform row)
+        {
+            if (row == null) return;
+            float x = 0f;
+            for (int i = 0; i < row.childCount; i++)
+            {
+                var c = row.GetChild(i) as RectTransform;
+                if (c == null || !c.gameObject.activeSelf) continue;
+                c.anchoredPosition = new Vector2(x, 0f);
+                x += c.sizeDelta.x + CtrlGap;
+            }
+            row.sizeDelta = new Vector2(Mathf.Max(0f, x - CtrlGap), CtrlH);
+        }
+
+        /* Three groups: playback and its readout from the left edge; the mode tabs and the
+           strip's view buttons centred; pitch and the mode chips from the right edge (laid out
+           there by the cluster and EditorPitch). The middle slides off centre before it would
+           crowd a side, and when the three don't fit (a large overlay scale) the whole header
+           scales down until they do. */
+        private static void LayoutHeader()
+        {
+            if (_headContent == null) return;
+            if (_fitsPending) FitPending();
+            float x = HeadPad;
+            if (_transportOn)
+            {
+                // The readout rides with the transport it reports on, in a fixed column so the
+                // tabs never shift as it ticks.
+                x += CtrlH * 2f + CtrlGap + GroupGap;
+                if (_clockText != null && _bpmText != null)
+                {
+                    Put(_clockText.rectTransform, x);
+                    Put(_bpmText.rectTransform, x);
+                }
+                x += ClockW;
+            }
+            float leftW = x + GroupGap;
+            float tabsW = _tabBar != null ? _tabBar.sizeDelta.x : 0f, viewW = 0f;
+            if (_viewOn)
+                for (int i = 0; i < _viewItems.Count; i++)
+                {
+                    var it = _viewItems[i];
+                    if (it == null || !it.gameObject.activeSelf) continue;
+                    viewW += (viewW > 0f ? CtrlGap : 0f) + it.sizeDelta.x;
+                }
+            float midW = tabsW + (tabsW > 0f && viewW > 0f ? GroupGap : 0f) + viewW;
+            float rightW = HeadRightUsed + EditorPitch.HeadW + GroupGap;
+            float cw = _headRect.rect.width;
+            float s = Mathf.Clamp(cw / (leftW + midW + rightW), 0.5f, 1f);
+            float fullW = cw / s;
+            x = Mathf.Clamp((fullW - midW) * 0.5f, leftW, Mathf.Max(leftW, fullW - rightW - midW));
+            if (_tabBar != null) { Put(_tabBar, x); x += tabsW + (viewW > 0f ? GroupGap : 0f); }
+            if (_viewOn)
+                for (int i = 0; i < _viewItems.Count; i++)
+                {
+                    var it = _viewItems[i];
+                    if (it == null || !it.gameObject.activeSelf) continue;
+                    Put(it, x);
+                    x += it.sizeDelta.x + CtrlGap;
+                }
+            var size = new Vector2(cw / s, HeadH / s);
+            if (!Mathf.Approximately(s, _headScale) || (_headContent.sizeDelta - size).sqrMagnitude > 0.25f)
+            {
+                _headScale = s;
+                _headContent.localScale = new Vector3(s, s, 1f);
+                _headContent.sizeDelta = size;
+            }
+        }
+
+        private static void Put(RectTransform r, float x)
+        {
+            if (!Mathf.Approximately(r.anchoredPosition.x, x)) r.anchoredPosition = new Vector2(x, r.anchoredPosition.y);
         }
 
         // Tweaks drops the game's corner icons while this is up — it duplicates them.
@@ -3331,11 +3634,10 @@ namespace Sapphire
 
         private static void TickModeCluster(bool want)
         {
-            if (_modeCluster == null) return;
-            if (_modeCluster.gameObject.activeSelf != want)
+            if (_modeCluster == null || _headRect == null) return;
+            if (_headRect.gameObject.activeSelf != want)
             {
-                _modeCluster.gameObject.SetActive(want);
-                if (_tabBar != null) _tabBar.gameObject.SetActive(want);
+                _headRect.gameObject.SetActive(want);
                 if (!want) CloseDiffMenu();
             }
             if (want) UpdateModeCluster();
@@ -3346,25 +3648,15 @@ namespace Sapphire
             if (_modeCluster == null) return;
             if (_diffMenuGo != null && !_modeCluster.gameObject.activeInHierarchy) CloseDiffMenu();
             TickDiffMenu();
-            // Track the strip's top-right corner (lane count changes its height); with the strip
-            // folded away, sit on the screen edge like the fold arrow does.
-            float top = BottomStripTop;
-            float y = top > 0f ? top + 8f : 8f;
-            if (!Mathf.Approximately(_modeCluster.anchoredPosition.y, y))
-                _modeCluster.anchoredPosition = new Vector2(-8f, y);
-            // Right of the pitch bar and centred on it (same canvas scaler, same units); the
-            // chips' corner when that bar is off.
-            if (_tabBar != null)
-            {
-                var bar = EditorPitch.BarRect;
-                var tp = bar != null && bar.gameObject.activeInHierarchy
-                    ? new Vector2(bar.anchoredPosition.x + bar.sizeDelta.x + 8f,
-                                  bar.anchoredPosition.y + (bar.sizeDelta.y - TabBarH) * 0.5f)
-                    : new Vector2(8f, y);
-                if (_tabBar.anchoredPosition != tp) _tabBar.anchoredPosition = tp;
-            }
+            // Flush on the strip's top edge (lane count changes its height); folding, the band
+            // rests where the strip's bottom sits, clear of the game's bottom palette.
+            bool dockOn = false;
+            try { dockOn = MainClass.Settings != null && MainClass.Settings.EditorEventDock; } catch { }
+            float y = Mathf.Max(BottomStripTop, dockOn ? 0f : BottomGap);
+            if (!Mathf.Approximately(_headRect.anchoredPosition.y, y))
+                _headRect.anchoredPosition = new Vector2(0f, y);
+            LayoutHeader();
 
-            var accent = UI.Theme.Accent;
             var s = MainClass.Settings;
             bool pm = false;
             try { pm = s != null && s.PlayModeEnabled; } catch { }
@@ -3374,7 +3666,7 @@ namespace Sapphire
                 // Amber for PLAY: it is the mode where the level runs and edits are refused, so
                 // it should not wear the same accent as every other lit control in the suite.
                 _emBg.color = pm ? new Color(0.95f, 0.6f, 0.25f, 0.5f)
-                                 : new Color(accent.r, accent.g, accent.b, 0.45f);
+                                 : ChipLit;
                 if (_emIcon != null) { _emIcon.sprite = UI.PanelKit.IconSprite(pm ? "mode_play" : "mode_edit"); _emIcon.enabled = _emIcon.sprite != null; }
             }
 
@@ -3383,7 +3675,7 @@ namespace Sapphire
             if (diff != _diffShown && _diffLabel != null)
             {
                 _diffShown = diff;
-                _diffLabel.text = diff == 0 ? "LENIENT" : diff == 2 ? "STRICT" : "NORMAL";
+                _diffLabel.text = Loc.T(diff == 0 ? "LENIENT" : diff == 2 ? "STRICT" : "NORMAL");
             }
 
             bool nf = false;
@@ -3399,9 +3691,8 @@ namespace Sapphire
             if (nf != _nfShown && _nfBg != null)
             {
                 _nfShown = nf;
-                _nfBg.color = nf ? new Color(accent.r, accent.g, accent.b, 0.45f)
-                                 : new Color(0.08f, 0.08f, 0.1f, 0.85f);
-                if (_nfLabel != null) _nfLabel.color = nf ? Color.white : new Color(0.75f, 0.75f, 0.78f, 1f);
+                _nfBg.color = nf ? ChipLit : UI.Theme.ButtonBg;
+
             }
 
             bool auto = false;
@@ -3409,50 +3700,75 @@ namespace Sapphire
             if (auto != _autoShown && _autoBg != null)
             {
                 _autoShown = auto;
-                _autoBg.color = auto ? new Color(accent.r, accent.g, accent.b, 0.45f)
-                                     : new Color(0.08f, 0.08f, 0.1f, 0.85f);
-                if (_autoLabel != null) _autoLabel.color = auto ? Color.white : new Color(0.75f, 0.75f, 0.78f, 1f);
+                _autoBg.color = auto ? ChipLit : UI.Theme.ButtonBg;
+
             }
 
             bool hits = !Tweaks.HitsoundsMuted;
             if (hits != _hitShown && _hitBg != null)
             {
                 _hitShown = hits;
-                _hitBg.color = hits ? new Color(accent.r, accent.g, accent.b, 0.45f)
-                                    : new Color(0.08f, 0.08f, 0.1f, 0.85f);
+                _hitBg.color = hits ? ChipLit
+                                    : UI.Theme.ButtonBg;
                 if (_hitIcon != null)
                 {
                     _hitIcon.sprite = UI.PanelKit.IconSprite(hits ? "hits_on" : "hits_off");
                     _hitIcon.enabled = _hitIcon.sprite != null;
-                    _hitIcon.color = hits ? Color.white : new Color(0.75f, 0.75f, 0.78f, 1f);
+                    _hitIcon.color = UI.Theme.Text;
                 }
             }
         }
 
-        private static void MakeTransportButton(Transform parent, string name, float x, float size,
-            System.Action<GameObject> buildFace, UnityEngine.Events.UnityAction onClick)
+        // A transport segment: a hover face inset in the shared plate, and the whole segment clickable.
+        private static GameObject MakeSegment(RectTransform parent, string name, float x, float w,
+            UnityEngine.Events.UnityAction onClick)
         {
             var go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); // top-anchored, aligned with the clock line
-            r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, -3f);
-            r.sizeDelta = new Vector2(size, size);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(1f, 1f, 1f, 0.1f);
-            bg.raycastTarget = true;
+            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f);
+            r.pivot = new Vector2(0f, 0.5f);
+            r.anchoredPosition = new Vector2(x, 0f);
+            r.sizeDelta = new Vector2(w, CtrlH);
+            var hit = go.AddComponent<Image>();
+            hit.color = Color.clear;
+            hit.raycastTarget = true;
+            var faceGo = new GameObject("Face", typeof(RectTransform));
+            faceGo.transform.SetParent(go.transform, false);
+            var fr = (RectTransform)faceGo.transform;
+            fr.anchorMin = Vector2.zero; fr.anchorMax = Vector2.one;
+            fr.offsetMin = new Vector2(2f, 2f); fr.offsetMax = new Vector2(-2f, -2f);
+            var face = faceGo.AddComponent<RoundedRectGraphic>();
+            face.Radius = Mathf.Max(2f, UI.Theme.Corner - 2f);
+            face.color = Color.white;   // the tint below is the whole colour
+            face.raycastTarget = false;
             var btn = go.AddComponent<Button>();
-            btn.targetGraphic = bg;
-            var colors = btn.colors;
-            colors.highlightedColor = new Color(1.7f, 1.7f, 1.7f, 1f);
-            colors.pressedColor = new Color(2.4f, 2.4f, 2.4f, 1f);
-            btn.colors = colors;
+            btn.targetGraphic = face;
+            var cb = btn.colors;
+            cb.normalColor = Color.clear; cb.selectedColor = Color.clear; cb.disabledColor = Color.clear;
+            cb.highlightedColor = UI.Theme.ButtonHover;
+            cb.pressedColor = UI.Theme.PanelBorder;
+            cb.colorMultiplier = 1f; cb.fadeDuration = 0.06f;
+            btn.colors = cb;
             btn.onClick.AddListener(onClick);
             btn.onClick.AddListener(Deselect);
-            buildFace(go);
+            return go;
+        }
+
+        private static UI.IconGraphic MakeIcon(Transform parent, UI.IconGraphic.Kind kind, float w, float h, float dx)
+        {
+            var go = new GameObject("Icon", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
+            r.pivot = new Vector2(0.5f, 0.5f);
+            r.anchoredPosition = new Vector2(dx, 0f);
+            r.sizeDelta = new Vector2(w, h);
+            var icon = go.AddComponent<UI.IconGraphic>();
+            icon.Shape = kind;
+            icon.color = UI.Theme.Text;
+            icon.raycastTarget = false;
+            return icon;
         }
 
         // uGUI keeps the clicked button SELECTED, and Space/Enter re-submits the selection
@@ -3487,10 +3803,6 @@ namespace Sapphire
         {
             _transportOn = on;
             if (_transportGo != null) _transportGo.SetActive(on);
-            float tw = on ? TransportW : 0f;
-            _laneLabelHost.offsetMin = new Vector2(tw + 4f, StripPadBottom);
-            _laneLabelHost.offsetMax = new Vector2(tw + HeaderW - 6f, -StripPad);
-            _markerArea.offsetMin = new Vector2(tw + HeaderW, StripPadBottom);
         }
 
         private static void UpdateTransport(scnEditor ed, bool playing, int selSeq)
@@ -3503,10 +3815,11 @@ namespace Sapphire
                 try { var c = scrController.instance; if (c != null && c.paused) showPause = false; }
                 catch { }
             }
-            if (_playGlyph != null && _playGlyph.gameObject.activeSelf == showPause)
+            var want = showPause ? UI.IconGraphic.Kind.Pause : UI.IconGraphic.Kind.Play;
+            if (_playIcon != null && _playIcon.Shape != want)
             {
-                _playGlyph.gameObject.SetActive(!showPause);
-                if (_pauseBars != null) _pauseBars.SetActive(showPause);
+                _playIcon.Shape = want;
+                _playIcon.color = showPause ? UI.Theme.Accent : UI.Theme.Text;   // lit while it runs
             }
 
             if (_clockText == null) return;
@@ -3548,11 +3861,28 @@ namespace Sapphire
                 sig = 2000000000L + (long)System.Math.Round(beat * 10.0) * 131L + (long)(selSeq + 2) * 1000003L;
                 if (sig != _transportSig)
                 {
-                    txt = "tile " + selSeq + "  ·  beat " + beat.ToString("0.#");
+                    txt = string.Format(Loc.T("tile {0}"), selSeq) + "  ·  " + string.Format(Loc.T("beat {0}"), beat.ToString("0.#"));
                     bpm = BpmLine(selSeq);
                 }
             }
-            else { sig = -1L; if (sig != _transportSig) { txt = ""; bpm = ""; } }
+            else
+            {
+                // Nothing selected: the level at a glance, where the readout used to go blank.
+                int tiles = _beatPrefix != null ? Mathf.Max(0, _beatPrefix.Length - 1) : 0;
+                sig = -2L - tiles * 1000003L - (long)(_totalTime * 10.0);
+                if (sig != _transportSig)
+                {
+                    float lp = 1f;
+                    try
+                    {
+                        var ld = scnGame.instance != null ? scnGame.instance.levelData : null;
+                        if (ld != null && ld.pitch > 0) lp = ld.pitch / 100f;
+                    }
+                    catch { }
+                    txt = "— / " + FormatClock(_totalTime / lp) + "  ·  " + string.Format(Loc.T("{0} tiles"), tiles);
+                    bpm = _beatPrefix != null ? BpmLine(0) : "";
+                }
+            }
             _transportSig = sig;
             if (txt != null && _clockText.text != txt) _clockText.text = txt;
             if (bpm != null && _bpmText != null && _bpmText.text != bpm) _bpmText.text = bpm;
@@ -3602,6 +3932,12 @@ namespace Sapphire
         // The filter manager follows FILTER mode: it opens on entering it and closes on leaving.
         internal static void SetMode(int mode)
         {
+            // Keep the strip as tall as the user has it; the rebuild refits the new mode's lanes.
+            if (mode != TlMode && _stripRect != null)
+            {
+                if (_userStripH <= 0f) _userStripH = _stripRect.sizeDelta.y;
+                _keepStripH = true;
+            }
             TlMode = mode;
             if (!CamMode) { _camSel = null; _camSelDirty = true; _expandedLane = -1; }
             SyncCamButton();
@@ -3610,14 +3946,13 @@ namespace Sapphire
 
         private static void SyncCamButton()
         {
-            var a = UI.Theme.Accent;
             for (int i = 0; i < 4; i++)
             {
                 if (_tabBg[i] == null) continue;
                 bool on = i == TlMode;
-                _tabBg[i].color = on ? new Color(a.r, a.g, a.b, 0.9f) : new Color(1f, 1f, 1f, 0.05f);
-                _tabLbl[i].color = on ? Color.white : new Color(0.62f, 0.62f, 0.66f, 1f);
-                _tabLbl[i].fontStyle = on ? FontStyles.Bold : FontStyles.Normal;
+                _tabBg[i].color = on ? UI.Theme.ButtonBg : Color.clear;
+                _tabLbl[i].color = on ? UI.Theme.Text : UI.Theme.TextMuted;
+                UI.UiAnim.Mark(_tabInd[i], on, ref _tabIndLast);
             }
             if (_graphBtnGo != null && _graphBtnGo.activeSelf != CamMode) _graphBtnGo.SetActive(CamMode);
             // (the GRAPH chip's open-state accent is synced per frame in Tick)
@@ -3630,16 +3965,15 @@ namespace Sapphire
             go.transform.SetParent(parent, false);
             _graphBtnGo = go;
             var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(1f, 0.5f);
-            r.anchorMax = new Vector2(1f, 0.5f);
+            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f);
             r.pivot = new Vector2(0f, 0.5f);
-            r.sizeDelta = new Vector2(ZoomW - 4f, 22f);
-            r.anchoredPosition = new Vector2(-ZoomW + 2f - ZoomPad, -26f);   // the mode button's old slot
+            _viewItems.Add(r);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.12f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             _graphBtnBg = bg;
+            UI.Theme.SuiteTint(go.AddComponent<Button>());   // hover only; ClickHandler acts
             var txtGo = new GameObject("Label", typeof(RectTransform));
             txtGo.transform.SetParent(go.transform, false);
             var tr = (RectTransform)txtGo.transform;
@@ -3647,93 +3981,50 @@ namespace Sapphire
             tr.offsetMin = tr.offsetMax = Vector2.zero;
             var t = txtGo.AddComponent<TextMeshProUGUI>();
             t.font = UI.Theme.TmpFont;
-            t.fontSize = 11;
-            t.color = Color.white;
+            t.fontSize = 12;
+            t.color = UI.Theme.Text;
             t.alignment = TextAlignmentOptions.Center;
             t.raycastTarget = false;
             t.text = "GRAPH";
+            Track(r, t);
             UI.ClickHandler.Attach(go, () => EditorGraph.Open(_camSel != null ? _camSelLane : 2));
             go.SetActive(false);
         }
 
-        /* AUDIO toggle, in the same right-hand column as the zoom and mode buttons. The setting
-           it flips lives on the Features tab, but the track it shows is a timeline surface and
-           charters turn it on and off while working — a trip through Alt+E for that is a trip
-           away from the thing being looked at. */
-        private static void BuildWaveButton(Transform parent)
-        {
-            var go = new GameObject("WaveBtn", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(1f, 0.5f);
-            r.anchorMax = new Vector2(1f, 0.5f);
-            r.pivot = new Vector2(0f, 0.5f);
-            r.sizeDelta = new Vector2(ZoomW - 4f, 22f);
-            r.anchoredPosition = new Vector2(-ZoomW + 2f - ZoomPad, 26f);
-            _waveBtnBg = go.AddComponent<RoundedRectGraphic>();
-            _waveBtnBg.Radius = 5f;
-            _waveBtnBg.color = new Color(1f, 1f, 1f, 0.12f);
-            _waveBtnBg.raycastTarget = true;
-            var txtGo = new GameObject("Label", typeof(RectTransform));
-            txtGo.transform.SetParent(go.transform, false);
-            var tr = (RectTransform)txtGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = tr.offsetMax = Vector2.zero;
-            var t = txtGo.AddComponent<TextMeshProUGUI>();
-            t.font = UI.Theme.TmpFont;
-            t.fontSize = 11;
-            t.color = Color.white;
-            t.alignment = TextAlignmentOptions.Center;
-            t.raycastTarget = false;
-            t.text = "♪ AUDIO";
-            UI.ClickHandler.Attach(go, () =>
-            {
-                var s = MainClass.Settings;
-                if (s == null) return;
-                // Flip what the button SHOWS: unlit with the setting already on means "show it".
-                bool lit = WaveTrackShown || WaveReading;
-                s.EditorWaveform = !lit;
-                // Turning the track on IS the request — nothing analyses a song unasked. A failed
-                // read is retried; a finished one is kept (Request would throw it away).
-                if (!lit && (!AudioAnalysis.Requested || AudioAnalysis.Status == AudioAnalysis.State.Failed))
-                    AudioAnalysis.Request();
-                UI.UICore.OnSettingsChanged?.Invoke();
-            });
-        }
-
         // Dragging the strip's top edge scales lane height; rebuilds throttled to whole
         // pixels so the texture isn't re-allocated every frame of the drag.
-        /* Drag the audio track's top edge to resize just that track. Kept separate from
-           StripHeightGrip, which scales the EVENT lanes: the two are different kinds of content
-           and one control for both means neither can be set. */
         /* Drag the boundary under a lane's LABEL to resize that lane alone. It lives in the
            label column rather than over the markers: the marker area is already the scrub and
            keyframe surface, and a grip there would eat clicks meant for events. */
-        private static void MakeLaneGrip(Transform parent, int key)
-        {
-            var go = new GameObject("LaneGrip", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 0f); r.anchorMax = new Vector2(1f, 0f);
-            r.pivot = new Vector2(0.5f, 0.5f);
-            r.offsetMin = new Vector2(0f, -3f);
-            r.offsetMax = new Vector2(0f, 3f);
-            var img = go.AddComponent<Image>();
-            img.color = new Color(1f, 1f, 1f, 0.05f);
-            img.raycastTarget = true;
-            go.AddComponent<LaneGrip>().Key = key;
-        }
-
         private class LaneGrip : MonoBehaviour,
             UnityEngine.EventSystems.IDragHandler, UnityEngine.EventSystems.IPointerDownHandler,
-            UnityEngine.EventSystems.IPointerUpHandler
+            UnityEngine.EventSystems.IPointerUpHandler, UnityEngine.EventSystems.IPointerEnterHandler,
+            UnityEngine.EventSystems.IPointerExitHandler
         {
             public int Key;
+            public Image Line;
             private float _acc;
             private int _lastRebuildFrame;
+            private bool _hover, _down;
+
+            // The line lights while hovered or dragged, with the vertical resize cursor.
+            private void Paint() { if (Line != null) Line.color = _hover || _down ? UI.Theme.Accent : UI.Theme.PanelBorder; }
+            public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e)
+            { _hover = true; Paint(); UI.ResizeCursor.Enter(this, UI.ResizeCursor.Vertical); }
+            public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e)
+            { _hover = false; Paint(); UI.ResizeCursor.Exit(this); }
+            private void Update() => UI.ResizeCursor.Tick(this, UI.ResizeCursor.Vertical);
+            private void OnDisable()
+            {
+                if (_down) _laneDragging = false;
+                _hover = _down = false; Paint(); UI.ResizeCursor.Drop(this);
+            }
 
             public void OnPointerDown(UnityEngine.EventSystems.PointerEventData e)
-            { _acc = 0f; _lastRebuildFrame = 0; _laneDragging = true; }
+            {
+                _acc = 0f; _lastRebuildFrame = 0; _laneDragging = true;
+                _down = true; Paint(); UI.ResizeCursor.Begin(this);
+            }
 
             public void OnDrag(UnityEngine.EventSystems.PointerEventData e)
             {
@@ -3746,6 +4037,9 @@ namespace Sapphire
                 float cur;
                 _laneExtra.TryGetValue(Key, out cur);
                 _laneExtra[Key] = Mathf.Clamp(cur + step, -8f, 400f);
+                // Growing stops at the strip's cap instead of squeezing the other lanes.
+                float over = LanesTotalH() - LaneRoom();
+                if (step > 0f && over > 0f) _laneExtra[Key] = Mathf.Max(cur, _laneExtra[Key] - over);
                 _viewDirty = true;
                 RefreshGeometryNow();
                 // Same split as the strip grip: geometry every frame, the structure rebuild
@@ -3755,21 +4049,11 @@ namespace Sapphire
             }
 
             public void OnPointerUp(UnityEngine.EventSystems.PointerEventData e)
-            { _laneDragging = false; _tlSig = 0; _scanCooldown = 0; _viewDirty = true; }
-        }
-
-        private class WaveTrackGrip : MonoBehaviour,
-            UnityEngine.EventSystems.IDragHandler, UnityEngine.EventSystems.IPointerUpHandler
-        {
-            public void OnDrag(UnityEngine.EventSystems.PointerEventData e)
             {
-                // The track hangs below the lanes, so its top edge moving up is it growing.
-                _waveTrackH = Mathf.Clamp(_waveTrackH - e.delta.y, 14f, 400f);
-                _viewDirty = true;
+                _laneDragging = false; _tlSig = 0; _scanCooldown = 0; _viewDirty = true;
+                _down = false; Paint(); UI.ResizeCursor.End(this);
+                if (_stripRect != null) _userStripH = _stripRect.sizeDelta.y;
             }
-
-            public void OnPointerUp(UnityEngine.EventSystems.PointerEventData e)
-            { _tlSig = 0; _scanCooldown = 0; _viewDirty = true; }
         }
 
         private class StripHeightGrip : MonoBehaviour,
@@ -3855,45 +4139,32 @@ namespace Sapphire
             {
                 Dragging = false;                 // the texture can size itself properly again
                 _tlSig = 0; _scanCooldown = 0; _viewDirty = true;
+                if (_stripRect != null && _travel >= 6f) _userStripH = _stripRect.sizeDelta.y;
                 if (OnTap != null && _travel < 6f) OnTap();
             }
         }
 
-        private static void MakeZoomButton(Transform parent, string label, float x, UnityEngine.Events.UnityAction onClick)
+        private static void MakeZoomButton(Transform parent, UI.IconGraphic.Kind kind, string tip, UnityEngine.Events.UnityAction onClick)
         {
-            var go = new GameObject("Zoom" + label, typeof(RectTransform));
+            var go = new GameObject("Zoom" + kind, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(1f, 0.5f);
-            r.anchorMax = new Vector2(1f, 0.5f);
+            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f);
             r.pivot = new Vector2(0f, 0.5f);
-            r.sizeDelta = new Vector2(24f, 24f);
-            r.anchoredPosition = new Vector2(x, 0f);
+            r.sizeDelta = new Vector2(CtrlH, CtrlH);
+            _viewItems.Add(r);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.12f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = bg;
-            var colors = btn.colors;
-            colors.highlightedColor = new Color(1.6f, 1.6f, 1.6f, 1f);
-            colors.pressedColor = new Color(2.2f, 2.2f, 2.2f, 1f);
-            btn.colors = colors;
+            UI.Theme.SuiteTint(btn);
             btn.onClick.AddListener(onClick);
             btn.onClick.AddListener(Deselect);
 
-            var txtGo = new GameObject("Label", typeof(RectTransform));
-            txtGo.transform.SetParent(go.transform, false);
-            var tr = (RectTransform)txtGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = tr.offsetMax = Vector2.zero;
-            var t = txtGo.AddComponent<TextMeshProUGUI>();
-            t.font = UI.Theme.TmpFont;
-            t.fontSize = 17;
-            t.color = Color.white;
-            t.alignment = TextAlignmentOptions.Center;
-            t.raycastTarget = false;
-            t.text = label;
+            MakeIcon(go.transform, kind, 10f, 10f, 0f);
+            UI.HoverTip.Attach(go, Loc.T(tip));
         }
     }
 }

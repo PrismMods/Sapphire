@@ -149,14 +149,13 @@ namespace Sapphire
 
         internal static void Close()
         {
-            if (_panelGo != null) UnityEngine.Object.Destroy(_panelGo);
-            if (_plotTex != null) UnityEngine.Object.Destroy(_plotTex);
+            // The plot texture goes with the panel once it has faded; the canvas, empty after, draws nothing.
+            if (_plotTex != null) UI.UiAnim.Own(_panelGo, new UnityEngine.Object[] { _plotTex });
+            UI.UiAnim.Close(_panelGo, true);
             _panelGo = null; _plotTex = null; _plotImg = null; _plotArea = null;
             _infoText = null; _tabBgs.Clear(); _keys.Clear(); _linkBg = null;
             _yLabels.Clear(); _xLabels.Clear();
             _sel = null; _drag = null; _panning = false;
-            // Idle the canvas so its render batch + raycaster stop costing while closed.
-            if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
         }
 
         // ── per-component access (0=posX 1=posY 2=rotation 3=zoom) ──────────
@@ -560,9 +559,7 @@ namespace Sapphire
         private static void SyncLink()
         {
             if (_linkBg == null) return;
-            _linkBg.color = _linkXY
-                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.35f)
-                : new Color(1f, 1f, 1f, 0.06f);
+            _linkBg.color = _linkXY ? UI.Theme.Selected : UI.Theme.ButtonBg;
         }
 
         private static void SyncTabs()
@@ -570,9 +567,7 @@ namespace Sapphire
             for (int i = 0; i < _tabBgs.Count; i++)
             {
                 if (_tabBgs[i] == null) continue;
-                _tabBgs[i].color = i == _tab
-                    ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.5f)
-                    : new Color(1f, 1f, 1f, 0.08f);
+                _tabBgs[i].color = i == _tab ? UI.Theme.Selected : UI.Theme.ButtonBg;
             }
         }
 
@@ -584,6 +579,7 @@ namespace Sapphire
 
             _panelGo = new GameObject("GraphPanel", typeof(RectTransform));
             _panelGo.transform.SetParent(_canvasGo.transform, false);
+            UI.UiAnim.Appear(_panelGo, UI.UiAnim.Kind.SlideUp);   // rises off the timeline
             var r = (RectTransform)_panelGo.transform;
             r.anchorMin = new Vector2(0.5f, 0f);
             r.anchorMax = new Vector2(0.5f, 0f);
@@ -592,11 +588,19 @@ namespace Sapphire
             r.anchoredPosition = _userMoved
                 ? _userPos
                 : new Vector2(0f, EditorEvents.GraphStripTop + 30f + r.sizeDelta.y * 0.5f); // clear of the strip's fold grip
+            // Never up under the top band (a tall strip or a large overlay scale pushed it there).
+            float canvasH = ((RectTransform)_canvasGo.transform).rect.height;
+            if (canvasH > 0f)
+            {
+                float maxY = canvasH - EditorMasterSwitch.ChromeBottom - 4f - r.sizeDelta.y * 0.5f;
+                if (r.anchoredPosition.y > maxY)
+                    r.anchoredPosition = new Vector2(r.anchoredPosition.x, Mathf.Max(r.sizeDelta.y * 0.5f + 4f, maxY));
+            }
             var bg = _panelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 12f;
-            bg.color = new Color(0.05f, 0.05f, 0.07f, 0.97f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.PanelGlass;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             // drag header: full-width band behind the tab row; "Graph View" title center
@@ -607,7 +611,7 @@ namespace Sapphire
             hr.pivot = new Vector2(0.5f, 1f);
             hr.offsetMin = new Vector2(4f, -40f); hr.offsetMax = new Vector2(-4f, -2f);
             var hImg = headGo.AddComponent<Image>();
-            hImg.color = new Color(1f, 1f, 1f, 0.02f);
+            hImg.color = UI.Theme.RowBg;
             hImg.raycastTarget = true;
             headGo.AddComponent<DragHandle>();
             var htGo = new GameObject("T", typeof(RectTransform));
@@ -659,8 +663,8 @@ namespace Sapphire
             xr.anchoredPosition = new Vector2(-10f, -7f);
             xr.sizeDelta = new Vector2(24f, 24f);
             var xbg = xGo.AddComponent<RoundedRectGraphic>();
-            xbg.Radius = 6f;
-            xbg.color = new Color(1f, 1f, 1f, 0.07f);
+            xbg.Radius = UI.Theme.Corner;
+            xbg.color = UI.Theme.ButtonBg;
             xbg.raycastTarget = true;
             var xlGo = new GameObject("L", typeof(RectTransform));
             xlGo.transform.SetParent(xGo.transform, false);
@@ -742,8 +746,8 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(x, -8f);
             r.sizeDelta = new Vector2(w, 26f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(1f, 1f, 1f, 0.08f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             var lblGo = new GameObject("L", typeof(RectTransform));
             lblGo.transform.SetParent(go.transform, false);
@@ -763,11 +767,7 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 909; // above chrome, below popups
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
             _canvasRect = (RectTransform)_canvasGo.transform;
             // A just-created ScreenSpaceOverlay canvas isn't sized until the next canvas update, so

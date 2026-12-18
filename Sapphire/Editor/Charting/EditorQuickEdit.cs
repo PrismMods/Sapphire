@@ -173,9 +173,13 @@ namespace Sapphire
             float w = _size.x - Pad * 2f, y = -Pad;
             if (_edit == null)
             {
-                Text(Loc.T("Tile") + " #" + _floor + " · " + Loc.T("pick an event (1–9)"), Pad, y, w, 20f, 12f, Theme.TextMuted);
-                y -= 20f + Gap;
-                for (int i = 0; i < _events.Count; i++) y = PickRow(i, _events[i], Pad, y, w) - Gap;
+                y = Theme.Panels.EventPicker(_content, _size.x, _floor, _events.Select(e => new EditorPanels.Event
+                {
+                    Title = EditorEventPanel.EventTitle(e) + EditorEventPanel.TagSuffix(e),
+                    Description = Preview(e),
+                    Icon = EditorEventSelector.TypeIcon((int)e.eventType),
+                    Pick = () => Pick(e)
+                }));
             }
             else
             {
@@ -200,43 +204,6 @@ namespace Sapphire
             }
             _content.sizeDelta = new Vector2(0f, -y + Pad);
             ClampScroll();
-        }
-
-        // Badge, icon, title, then every parameter's current value — enough to tell two apart.
-        private static float PickRow(int i, ADOFAI.LevelEvent e, float x, float y, float w)
-        {
-            string preview = Preview(e);
-            var go = new GameObject("Pick", typeof(RectTransform));
-            go.transform.SetParent(_content, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f; bg.color = new Color(1f, 1f, 1f, 0.07f); bg.raycastTarget = true;
-
-            var badge = RowText(go, i < 9 ? (i + 1).ToString() : "", 6f, 6f, 16f, 18f, 12f, Theme.Accent);
-            badge.fontStyle = FontStyles.Bold;
-            var sp = EditorEventSelector.TypeIcon((int)e.eventType);
-            if (sp != null)
-            {
-                var iGo = new GameObject("I", typeof(RectTransform));
-                iGo.transform.SetParent(go.transform, false);
-                var ir = (RectTransform)iGo.transform;
-                ir.anchorMin = ir.anchorMax = new Vector2(0f, 1f); ir.pivot = new Vector2(0f, 1f);
-                ir.anchoredPosition = new Vector2(24f, -7f); ir.sizeDelta = new Vector2(16f, 16f);
-                var img = iGo.AddComponent<Image>();
-                img.sprite = sp; img.preserveAspect = true; img.raycastTarget = false;
-            }
-            RowText(go, EditorEventPanel.EventTitle(e) + EditorEventPanel.TagSuffix(e), 44f, 6f, w - 50f, 18f, 12.5f, Theme.Text);
-            var pv = RowText(go, preview, 24f, 26f, w - 30f, 0f, 11f, Theme.TextMuted);
-            pv.enableWordWrapping = true;
-            float ph = Mathf.Min(pv.GetPreferredValues(preview, w - 30f, 0f).y, 70f);
-            ((RectTransform)pv.transform).sizeDelta = new Vector2(w - 30f, ph);
-            float h = 30f + ph + 6f;
-            r.sizeDelta = new Vector2(w, h);
-            var ev = e;
-            ClickHandler.Attach(go, () => Pick(ev));
-            return y - h;
         }
 
         internal static string Preview(ADOFAI.LevelEvent e)
@@ -269,20 +236,6 @@ namespace Sapphire
             var s = v.ToString();
             if (v is string) s = s.Length == 0 ? "\"\"" : (s.Length > 18 ? s.Substring(0, 17) + "…" : s);
             return s.Replace("<", "‹");
-        }
-
-        private static TextMeshProUGUI RowText(GameObject row, string s, float x, float top, float w, float h, float size, Color col)
-        {
-            var go = new GameObject("T", typeof(RectTransform));
-            go.transform.SetParent(row.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, -top); r.sizeDelta = new Vector2(w, h);
-            var t = UIBuilder.Tmp(go, s, size, TextAnchor.UpperLeft, col);
-            t.enableWordWrapping = false;
-            t.overflowMode = TextOverflowModes.Ellipsis;
-            t.raycastTarget = false;
-            return t;
         }
 
         private static void Text(string s, float x, float y, float w, float h, float size, Color col)

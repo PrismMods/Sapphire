@@ -74,10 +74,10 @@ namespace Sapphire.UI
             x = Mathf.Max(x, r.xMin + 6f); y = Mathf.Min(y, r.yMax - 6f);
             var pos = new Vector2(x, y);
             if (_card.anchoredPosition != pos) _card.anchoredPosition = pos;
-            if (!_cardGo.activeSelf) _cardGo.SetActive(true);
+            UiAnim.Open(_cardGo, UiAnim.Kind.Fade);
         }
 
-        private static void Hide() { if (_cardGo != null && _cardGo.activeSelf) _cardGo.SetActive(false); }
+        private static void Hide() => UiAnim.Close(_cardGo, false, false);
 
         private static void Ensure()
         {
@@ -87,11 +87,7 @@ namespace Sapphire.UI
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 970;   // over the key-hint card (960); nothing here raycasts
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasRect = (RectTransform)_canvasGo.transform;
 
             _cardGo = new GameObject("Card", typeof(RectTransform));
@@ -100,7 +96,7 @@ namespace Sapphire.UI
             _card.anchorMin = _card.anchorMax = new Vector2(0.5f, 0.5f);
             _card.pivot = new Vector2(0f, 1f);
             var bg = _cardGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
+            bg.Radius = UI.Theme.Corner;
             bg.color = new Color(0.05f, 0.05f, 0.07f, 0.96f);
             bg.BorderWidth = 1f;
             bg.BorderColor = new Color(1f, 1f, 1f, 0.16f);

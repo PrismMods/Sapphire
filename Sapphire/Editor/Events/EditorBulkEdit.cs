@@ -294,25 +294,8 @@ namespace Sapphire
             ResizeHandle.AttachAll(panel, true, 300f, 260f);
             K.OnDragEnd = () => K.SnapDockOnDragEnd();
 
-            var vpGo = new GameObject("View", typeof(RectTransform));
-            vpGo.transform.SetParent(K.PanelGo.transform, false);
-            _viewport = (RectTransform)vpGo.transform;
-            _viewport.anchorMin = new Vector2(0f, 0f);
-            _viewport.anchorMax = new Vector2(1f, 1f);
-            _viewport.offsetMin = new Vector2(0f, 8f);
-            _viewport.offsetMax = new Vector2(0f, -HeaderH - 2f);
-            vpGo.AddComponent<RectMask2D>();
-            var vpImg = vpGo.AddComponent<Image>();
-            vpImg.color = new Color(0f, 0f, 0f, 0.01f);
-            vpImg.raycastTarget = true;   // wheel target
-
-            var cGo = new GameObject("Content", typeof(RectTransform));
-            cGo.transform.SetParent(vpGo.transform, false);
-            _content = (RectTransform)cGo.transform;
-            _content.anchorMin = new Vector2(0f, 1f);
-            _content.anchorMax = new Vector2(1f, 1f);
-            _content.pivot = new Vector2(0.5f, 1f);
-            _content.anchoredPosition = new Vector2(0f, _scroll);
+            _viewport = Theme.Panels.Scroller(K.PanelGo.transform, new Vector2(0f, 8f), new Vector2(0f, -HeaderH - 2f),
+                _scroll, out _content);
         }
 
         private static void BuildContent(scnEditor ed)
@@ -323,8 +306,6 @@ namespace Sapphire
             _ctx.Content = _content;
             _ctx.PanelW = _size.x;
 
-            float w = _size.x - Pad * 2f;
-            float y = -2f;
             var targets = Targets(ed);
             var keys = Changed();
             _targetFloors.Clear();
@@ -334,54 +315,36 @@ namespace Sapphire
                 if (t != null && t.floor >= 0 && (decoSel == null || !decoSel.Contains(t)) && seen.Add(t.floor))
                     _targetFloors.Add(t.floor);
 
-            EventRows.Label(_content, targets.Count + " " + Loc.T("matching events") + " · "
-                + keys.Count + " " + Loc.T("field(s) set"), Pad, y, w, RowH, Theme.TextMuted);
-            y -= RowH + Gap;
-
-            EventRows.Label(_content, Loc.T("Tag filter (blank = all)"), Pad, y, w, 16f, Theme.TextMuted);
-            y -= 18f;
-            const float OpW = 40f;
-            float fw = w - (OpW + Gap) * 3f;
             Action<string> commit = v => { _tagFilter = v ?? ""; _sig = 0; };
-            var ff = EventRows.InputRow(_content, Pad, y, fw, _tagFilter, commit);
-            UI.TagComplete.Bind(ff, SelectionTags, commit);
-            string[] ops = { "AND", "OR", "NOT" };
-            for (int i = 0; i < ops.Length; i++)
+            float h = Theme.Panels.BulkEdit(_content, _size.x, new EditorPanels.Bulk
             {
-                string op = ops[i];
-                EventRows.Cell(_content, op, Pad + fw + Gap + i * (OpW + Gap), y, OpW, RowH, () => InsertOp(op), true);
-            }
-            if (_refocusFilter && ff != null)
-            {
-                _refocusFilter = false;
-                ff.onFocusSelectAll = false;
-                ff.stringPosition = ff.text.Length;
-                try { UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(ff.gameObject); } catch { }
-                ff.ActivateInputField();
-            }
-            y -= RowH + Gap + 4f;
-
-            ADOFAI.LevelEventInfo info = null;
-            try { GCS.levelEventsInfo.TryGetValue(((ADOFAI.LevelEventType)_type).ToString(), out info); } catch { }
-            if (info == null)
-            {
-                EventRows.Label(_content, Loc.T("(settings unavailable)"), Pad, y, w, RowH, Theme.TextMuted);
-                y -= RowH + Gap;
-            }
-            else y = EventRows.Render(_ctx, ed, info, _template, y);
-
-            y -= 6f;
-            var applyBg = EventRows.Cell(_content, Loc.T("Apply to") + " " + targets.Count, Pad, y, w, RowH + 4f,
-                () => AskApply(ed), true);
-            applyBg.color = keys.Count > 0 && targets.Count > 0
-                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.06f);
-            y -= RowH + 4f + Gap;
-            EventRows.Cell(_content, Loc.T("Reset fields"), Pad, y, w, RowH,
-                () => { _template = NewEvent(_type); _sig = 0; }, true);
-            y -= RowH + Gap;
-
-            _content.sizeDelta = new Vector2(0f, -y + 6f);
+                Targets = targets.Count,
+                Changed = keys.Count,
+                Tags = _tagFilter,
+                SetTags = commit,
+                Op = InsertOp,
+                Bind = ff =>
+                {
+                    UI.TagComplete.Bind(ff, SelectionTags, commit);
+                    if (!_refocusFilter) return;
+                    _refocusFilter = false;
+                    ff.onFocusSelectAll = false;
+                    ff.stringPosition = ff.text.Length;
+                    try { UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(ff.gameObject); } catch { }
+                    ff.ActivateInputField();
+                },
+                Fields = y =>
+                {
+                    ADOFAI.LevelEventInfo info = null;
+                    try { GCS.levelEventsInfo.TryGetValue(((ADOFAI.LevelEventType)_type).ToString(), out info); } catch { }
+                    if (info != null) return EventRows.Render(_ctx, ed, info, _template, y);
+                    EventRows.Label(_content, Loc.T("(settings unavailable)"), Pad, y, _size.x - Pad * 2f, RowH, Theme.TextMuted);
+                    return y - RowH - Gap;
+                },
+                Apply = () => AskApply(ed),
+                Reset = () => { _template = NewEvent(_type); _sig = 0; },
+            });
+            _content.sizeDelta = new Vector2(0f, h);
             ClampScroll();
         }
 

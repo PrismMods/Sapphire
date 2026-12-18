@@ -28,8 +28,8 @@ namespace Sapphire
     internal static class EditorChartHelper
     {
         private static readonly PanelKit K = new PanelKit("SapphireChartHelper", 906, PanelW, focusable: true);
-        private const float PanelW = 520f, HeaderH = 28f + Gap, RowStep = 18f;
-        private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
+        private const float PanelW = 520f, HeaderH = 28f + Gap;
+        private const float Pad = PanelKit.Pad, Gap = PanelKit.Gap;
         private const string Owner = "ChartHelper";
 
         private static bool _open;
@@ -428,98 +428,68 @@ namespace Sapphire
             _content.anchoredPosition = new Vector2(0f, _scroll);
         }
 
-        private static readonly Color Warn = new Color(1f, 0.55f, 0.5f, 1f);
-        private static readonly Color Good = new Color(0.6f, 0.9f, 0.65f, 1f);
-
         private static void BuildContent()
         {
             if (_content == null) return;
             for (int i = _content.childCount - 1; i >= 0; i--)
                 UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
-            _statusTxt = null;
 
-            float w = _size.x - Pad * 2f;
-            float y = -2f;
-
+            var m = new EditorPanels.ChartHelp
+            {
+                Onsets = new List<EditorPanels.Onset>(),
+                Findings = new List<KeyValuePair<string, Action>>(),
+            };
             if (_res == null)
             {
-                var go = EventRows.Label(_content, AudioAnalysis.StatusNote ?? Loc.T("The song is not analysed yet."),
-                    0f, y, w, RowH, Theme.TextMuted);
-                _statusTxt = go.GetComponentInChildren<TMP_Text>();
-                y -= RowH + Gap;
-                EventRows.Cell(_content, Loc.T("Analyse"), 0f, y, 120f, RowH, () => AudioAnalysis.Request(), true);
-                y -= RowH + Gap;
-                _content.sizeDelta = new Vector2(0f, -y + 6f);
-                return;
+                m.Status = AudioAnalysis.StatusNote ?? Loc.T("The song is not analysed yet.");
+                m.Analyse = () => AudioAnalysis.Request();
             }
+            else Fill(m);
+            float h = Theme.Panels.ChartHelper(_content, _size.x - Pad * 2f, m, out var status);
+            _statusTxt = status;
+            _content.sizeDelta = new Vector2(0f, h);
+            ClampScroll();
+        }
 
-            // Next angle.
-            Section(ref y, w, Loc.T("Next tile"));
-            if (_tileLine != null) { EventRows.Label(_content, _tileLine, 0f, y, w, RowStep, Theme.Text); y -= RowStep; }
+        private static void Fill(EditorPanels.ChartHelp m)
+        {
+            m.Tile = _tileLine;
+            m.Refresh = () => { _dirty = true; };
             if (_ok)
             {
-                string tgt = string.Format(CultureInfo.InvariantCulture, "{0} +{1:0} ms {2}{3}", Loc.T("onset"), _dtMs,
+                m.Target = string.Format(CultureInfo.InvariantCulture, "{0} +{1:0} ms {2}{3}", Loc.T("onset"), _dtMs,
                     _targetNote ?? "", _targetT >= 0f ? "  (" + Loc.T("picked") + ")" : "");
-                EventRows.Label(_content, tgt, 0f, y, w, RowStep, Theme.TextMuted); y -= RowStep;
                 string grid = _snapGrid > 0f ? string.Format(CultureInfo.InvariantCulture, "{0:0.###} {1}", _snap / 180f, Loc.T("beats"))
                                              : Loc.T("no clean subdivision");
-                string ang = string.Format(CultureInfo.InvariantCulture, "{0} {1:0.0}°   →   {2} {3:0.#}°   ({4})",
+                m.Angle = string.Format(CultureInfo.InvariantCulture, "{0} {1:0.0}°   →   {2} {3:0.#}°   ({4})",
                     Loc.T("raw"), _raw, Loc.T("snapped"), _snap, grid);
-                EventRows.Label(_content, ang, 0f, y, w, RowStep, Good); y -= RowStep + Gap;
-                float bx = 0f;
-                EventRows.Cell(_content, string.Format(CultureInfo.InvariantCulture, "{0} {1:0.#}°", Loc.T("Place"), _snap),
-                    bx, y, 120f, RowH, () => Safe(() => Place(Ed())), true);
-                bx += 120f + Gap;
-                if (_targetT >= 0f)
-                {
-                    EventRows.Cell(_content, Loc.T("Next onset"), bx, y, 110f, RowH, () => { _targetT = -1f; _dirty = true; }, true);
-                    bx += 110f + Gap;
-                }
-                EventRows.Cell(_content, Loc.T("Refresh"), bx, y, 90f, RowH, () => { _dirty = true; }, true);
-                y -= RowH + Gap;
+                m.PlaceLabel = string.Format(CultureInfo.InvariantCulture, "{0} {1:0.#}°", Loc.T("Place"), _snap);
+                m.Place = () => Safe(() => Place(Ed()));
+                if (_targetT >= 0f) m.NextOnset = () => { _targetT = -1f; _dirty = true; };
             }
-            else if (_why != null)
+            else m.Why = _why;
+
+            foreach (var r in _rows)
             {
-                EventRows.Label(_content, _why, 0f, y, w, RowStep, Warn); y -= RowStep + Gap;
-                EventRows.Cell(_content, Loc.T("Refresh"), 0f, y, 90f, RowH, () => { _dirty = true; }, true);
-                y -= RowH + Gap;
+                float t = r.T;
+                float frac = r.Beats - Mathf.Round(r.Beats);
+                float half = r.Beats * 2f - Mathf.Round(r.Beats * 2f);
+                m.Onsets.Add(new EditorPanels.Onset
+                {
+                    Mark = Mathf.Abs(frac) <= 0.06f ? "♩" : Mathf.Abs(half) <= 0.12f ? "♪" : "",
+                    Ms = (r.Precise ? "" : "~") + r.DtMs.ToString("+0;-0", CultureInfo.InvariantCulture) + " ms",
+                    Beats = r.Beats.ToString("0.00", CultureInfo.InvariantCulture) + " b",
+                    Angle = r.Angle > 0f ? r.Angle.ToString("0.0", CultureInfo.InvariantCulture) + "°" : "—",
+                    Note = r.Note,
+                    Strength = Mathf.RoundToInt(r.Strength * 3f),
+                    Precise = r.Precise,
+                    Target = _ok && Mathf.Abs(t - _targetUsed) < 1e-4f,
+                    Pick = () => { _targetT = t; _dirty = true; },
+                });
             }
 
-            // Transcription.
-            if (_rows.Count > 0)
-            {
-                Section(ref y, w, Loc.T("Onsets after this tile"));
-                EventRows.Label(_content, Loc.T("♩ on the beat · ♪ half beat · ~ timed from the FFT frame only"),
-                    0f, y, w, RowStep, Theme.TextMuted);
-                y -= RowStep;
-                for (int i = 0; i < _rows.Count; i++)
-                {
-                    var r = _rows[i];
-                    float t = r.T;
-                    var bg = EventRows.Cell(_content, "", 0f, y, w, RowStep, () => { _targetT = t; _dirty = true; }, false);
-                    if (_ok && Mathf.Abs(t - _targetUsed) < 1e-4f) bg.color = PanelKit.Tint(true);
-                    float frac = r.Beats - Mathf.Round(r.Beats);
-                    float half = r.Beats * 2f - Mathf.Round(r.Beats * 2f);
-                    string mark = Mathf.Abs(frac) <= 0.06f ? "♩" : Mathf.Abs(half) <= 0.12f ? "♪" : "";
-                    var col = r.Precise ? Theme.Text : Theme.TextMuted;
-                    EventRows.Label(_content, mark, 4f, y, 16f, RowStep, Theme.Accent);
-                    EventRows.Label(_content, (r.Precise ? "" : "~") + r.DtMs.ToString("+0;-0", CultureInfo.InvariantCulture) + " ms",
-                        22f, y, 72f, RowStep, col);
-                    EventRows.Label(_content, r.Beats.ToString("0.00", CultureInfo.InvariantCulture) + " b", 96f, y, 60f, RowStep, col);
-                    EventRows.Label(_content, r.Angle > 0f ? r.Angle.ToString("0.0", CultureInfo.InvariantCulture) + "°" : "—",
-                        158f, y, 64f, RowStep, col);
-                    EventRows.Label(_content, r.Note, 226f, y, 44f, RowStep, col);
-                    EventRows.Label(_content, new string('■', Mathf.Clamp(Mathf.RoundToInt(r.Strength * 3f), 1, 6)),
-                        274f, y, 70f, RowStep, Theme.TextMuted);
-                    y -= RowStep;
-                }
-                y -= Gap;
-            }
-
-            // Mischart check.
-            Section(ref y, w, Loc.T("Mischart check"));
-            EventRows.Label(_content, Loc.T("Tolerance (ms)"), 0f, y, 110f, RowH, Theme.TextMuted);
-            EventRows.InputRow(_content, 112f, y, 64f, Tolerance().ToString("0.#", CultureInfo.InvariantCulture), v =>
+            m.Tolerance = Tolerance().ToString("0.#", CultureInfo.InvariantCulture);
+            m.SetTolerance = v =>
             {
                 float f;
                 if (!float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out f)) return;
@@ -529,35 +499,22 @@ namespace Sapphire
                 MainClass.SaveSettings();
                 if (_checked) Safe(() => RunCheck(Ed()));
                 _dirty = true;
-            });
-            EventRows.Cell(_content, Loc.T("Check chart"), 184f, y, 120f, RowH, () => { Safe(() => RunCheck(Ed())); _dirty = true; }, true);
-            y -= RowH + Gap;
-            if (_checked)
+            };
+            m.Check = () => { Safe(() => RunCheck(Ed())); _dirty = true; };
+            m.Checked = _checked;
+            m.CheckLine = _checkLine;
+            m.CheckHint = _checkHint;
+            for (int i = 0; i < _findings.Count && i < 300; i++)
             {
-                if (_checkLine != null) { EventRows.Label(_content, _checkLine, 0f, y, w, RowStep, Theme.Text); y -= RowStep; }
-                if (_checkHint != null) { EventRows.Label(_content, _checkHint, 0f, y, w, RowStep, Theme.TextMuted); y -= RowStep; }
-                int shown = 0;
-                for (int i = 0; i < _findings.Count && shown < 300; i++, shown++)
-                {
-                    var fd = _findings[i];
-                    string line = fd.ToFloor > fd.Floor
-                        ? string.Format(CultureInfo.InvariantCulture, "#{0}–#{1}   {2}   {3} {4:+0.0;-0.0} ms   ({5} {6})",
-                            fd.Floor, fd.ToFloor, Clock(fd.Time), Loc.T("stretch off by"), fd.Ms, fd.Count, Loc.T("tiles"))
-                        : string.Format(CultureInfo.InvariantCulture, "#{0}   {1}   {2} {3:+0.0;-0.0} ms   ({4} {5:+0.0;-0.0})",
-                            fd.Floor, Clock(fd.Time), Loc.T("tile off by"), fd.Ms, Loc.T("around it"), fd.LocalMs);
-                    int seq = fd.Floor;
-                    EventRows.Cell(_content, line, 0f, y, w, RowStep + 2f, () => Safe(() => Jump(Ed(), seq)), true, TextAnchor.MiddleLeft);
-                    y -= RowStep + 4f;
-                }
+                var fd = _findings[i];
+                string line = fd.ToFloor > fd.Floor
+                    ? string.Format(CultureInfo.InvariantCulture, "#{0}–#{1}   {2}   {3} {4:+0.0;-0.0} ms   ({5} {6})",
+                        fd.Floor, fd.ToFloor, Clock(fd.Time), Loc.T("stretch off by"), fd.Ms, fd.Count, Loc.T("tiles"))
+                    : string.Format(CultureInfo.InvariantCulture, "#{0}   {1}   {2} {3:+0.0;-0.0} ms   ({4} {5:+0.0;-0.0})",
+                        fd.Floor, Clock(fd.Time), Loc.T("tile off by"), fd.Ms, Loc.T("around it"), fd.LocalMs);
+                int seq = fd.Floor;
+                m.Findings.Add(new KeyValuePair<string, Action>(line, () => Safe(() => Jump(Ed(), seq))));
             }
-            _content.sizeDelta = new Vector2(0f, -y + 6f);
-            ClampScroll();
-        }
-
-        private static void Section(ref float y, float w, string title)
-        {
-            EventRows.Label(_content, title, 0f, y, w, RowStep, Theme.Accent);
-            y -= RowStep + 2f;
         }
 
         private static string Clock(float t)

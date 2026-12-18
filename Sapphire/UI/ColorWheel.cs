@@ -211,9 +211,9 @@ namespace Sapphire.UI
             r.anchoredPosition = new Vector2(x, y);
             r.sizeDelta = new Vector2(w, h);
             var g = go.AddComponent<RoundedRectGraphic>();
-            g.Radius = 5f;
+            g.Radius = UI.Theme.Corner;
             g.BorderWidth = 1f;
-            g.BorderColor = new Color(1f, 1f, 1f, 0.2f);
+            g.BorderColor = Theme.PanelBorder;
             g.raycastTarget = true;
             return g;
         }
@@ -229,8 +229,8 @@ namespace Sapphire.UI
             r.anchoredPosition = new Vector2(x, y);
             r.sizeDelta = new Vector2(w, RowH);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.08f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = Theme.ButtonBg;
             bg.raycastTarget = true;
             var txtGo = new GameObject("T", typeof(RectTransform));
             txtGo.transform.SetParent(go.transform, false);

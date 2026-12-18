@@ -969,7 +969,7 @@ namespace Sapphire
                     float x = x0 + (oct * 7 + BlackAfterWhite[i] + 1) * w - bw * 0.5f;
                     bool on = _selStep == st && _selOct == o;
                     var bg = K.Cell("", x, y, bw, BlackH, () => PickNote(o, st), true, accent: on);
-                    if (!on) bg.color = new Color(0.08f, 0.08f, 0.10f, 0.98f);
+                    if (!on) bg.color = UI.Theme.Panel;
                 }
 
             return y - WhiteH - Gap;

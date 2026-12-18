@@ -171,65 +171,38 @@ namespace Sapphire
             _instGo = null; _instRect = null; _instBgs.Clear(); _instSig = 0;
             try { _gameCanvas = tabsRt.GetComponentInParent<Canvas>()?.rootCanvas; } catch { _gameCanvas = null; }
 
-            _railGo = new GameObject("EventTabRail", typeof(RectTransform));
-            _railGo.transform.SetParent(_canvasGo.transform, false);
-            _railRect = (RectTransform)_railGo.transform;
-            _railRect.anchorMin = _railRect.anchorMax = new Vector2(0.5f, 0.5f);
-            _railRect.pivot = new Vector2(1f, 1f); // top-right pinned where the game column sits
-            _railRect.sizeDelta = new Vector2(Cell + Pad * 2f, _tabs.Count * (Cell + Gap) - Gap + Pad * 2f);
-            var bg = _railGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 12f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.9f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            bg.raycastTarget = true; // swallow clicks like a toolbar
-
-            for (int i = 0; i < _tabs.Count; i++)
+            var tabs = new List<UI.EditorPanels.RailTab>();
+            foreach (var tab in _tabs)
             {
-                var tab = _tabs[i];
                 var cat = TabCategoryColor(tab.levelEventType);
                 _cellColors.Add(cat);
-
-                var cellGo = new GameObject("Tab" + i, typeof(RectTransform));
-                cellGo.transform.SetParent(_railGo.transform, false);
-                var cr = (RectTransform)cellGo.transform;
-                cr.anchorMin = cr.anchorMax = new Vector2(0.5f, 1f);
-                cr.pivot = new Vector2(0.5f, 1f);
-                cr.anchoredPosition = new Vector2(0f, -Pad - i * (Cell + Gap));
-                cr.sizeDelta = new Vector2(Cell, Cell);
-                var cellBg = cellGo.AddComponent<RoundedRectGraphic>();
-                cellBg.Radius = 9f;
-                cellBg.color = new Color(1f, 1f, 1f, 0.05f);
-                cellBg.BorderWidth = 1f;
-                cellBg.BorderColor = new Color(cat.r, cat.g, cat.b, 0.85f);
-                cellBg.raycastTarget = true;
-                _cellBgs.Add(cellBg);
-
-                var sprite = tab.icon != null ? tab.icon.sprite : null;
-                if (sprite != null)
-                {
-                    var iconGo = new GameObject("Icon", typeof(RectTransform));
-                    iconGo.transform.SetParent(cellGo.transform, false);
-                    var ir = (RectTransform)iconGo.transform;
-                    ir.anchorMin = Vector2.zero; ir.anchorMax = Vector2.one;
-                    ir.offsetMin = new Vector2(6f, 6f); ir.offsetMax = new Vector2(-6f, -6f);
-                    var img = iconGo.AddComponent<Image>();
-                    img.sprite = sprite;
-                    img.preserveAspect = true;
-                    img.color = Color.white;
-                    img.raycastTarget = false;
-                }
-
-                // The tab itself is the IPointerClickHandler (its Button's persistent
-                // onClick is empty) — proxy the pointer click at the tab GameObject.
-                // Right-click parity: the game deletes the tab's event on right click.
+                // The tab itself is the IPointerClickHandler (its Button's persistent onClick is
+                // empty) — proxy the pointer click at the tab GameObject. Right-click parity: the
+                // game deletes the tab's event on right click.
                 var tabGo = tab.gameObject;
-                var click = UI.ClickHandler.Attach(cellGo, () => EditorChrome.ProxyClick(tabGo));
-                click.OnRightClick = () =>
-                    EditorChrome.ProxyClick(tabGo, PointerEventData.InputButton.Right);
+                tabs.Add(new UI.EditorPanels.RailTab
+                {
+                    Icon = tab.icon != null ? tab.icon.sprite : null,
+                    Category = cat,
+                    Pick = () => EditorChrome.ProxyClick(tabGo),
+                    Hook = go => go.GetComponent<UI.ClickHandler>().OnRightClick =
+                        () => EditorChrome.ProxyClick(tabGo, PointerEventData.InputButton.Right),
+                });
             }
+            var panels = UI.Theme.Panels;
+            _railRect = panels.TabRail(_canvasGo.transform, tabs, _cellBgs);
+            _railGo = _railRect.gameObject;
+            _cycleLabel = panels.CyclePill(_railRect, () => Cycle(false), () => Cycle(true), out _cycleRect);
+            _cycleGo = _cycleRect.gameObject;
+            _cycleGo.SetActive(false);
+        }
 
-            BuildCyclePill();
+        private static void Cycle(bool next)
+        {
+            var cyc = _cycleTarget;
+            if (cyc == null) return;
+            var btn = next ? cyc.nextButton : cyc.prevButton;
+            if (btn != null) EditorChrome.ProxyClick(btn.gameObject);
         }
 
         // ── selection + cycle pill ──────────────────────────────────────────
@@ -244,14 +217,7 @@ namespace Sapphire
             if (idx != _selected)
             {
                 _selected = idx;
-                for (int i = 0; i < _cellBgs.Count; i++)
-                {
-                    if (_cellBgs[i] == null) continue;
-                    var cc = i < _cellColors.Count ? _cellColors[i] : Color.white;
-                    _cellBgs[i].color = i == idx
-                        ? new Color(cc.r, cc.g, cc.b, 0.4f)
-                        : new Color(1f, 1f, 1f, 0.05f);
-                }
+                UI.Theme.Panels.PaintTabs(_cellBgs, _cellColors, idx);
             }
 
             // Several events of one type on the tile: numbered chips hang off the selected
@@ -319,13 +285,7 @@ namespace Sapphire
             _instSig = sig;
             if (!_instGo.activeSelf) _instGo.SetActive(true);
             _instRect.anchoredPosition = new Vector2(-6f, -Pad - idx * (Cell + Gap) - Cell * 0.5f);
-            for (int i = 0; i < _instBgs.Count; i++)
-            {
-                if (_instBgs[i] == null) continue;
-                _instBgs[i].color = i == cur
-                    ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                    : new Color(1f, 1f, 1f, 0.07f);
-            }
+            UI.Theme.Panels.PaintChips(_instBgs, cur);
         }
 
         // Filter events label their chips with the FILTER NAME instead of 1/2/3 —
@@ -362,144 +322,12 @@ namespace Sapphire
         private static void BuildInstanceChips(ADOFAI.LevelEventType type, int count)
         {
             if (_instGo != null) UnityEngine.Object.Destroy(_instGo);
-            _instBgs.Clear();
-
-            var labels = InstanceLabels(type, count);
-            const float gap = 4f, pad = 6f, rowH = 26f, maxW = 360f;
-            var widths = new float[count];
-            var rowOf = new int[count];
-            var xOf = new float[count];
-            int rows = 1;
-            float cxw = pad, width = 0f;
-            for (int i = 0; i < count; i++)
+            _instRect = UI.Theme.Panels.Chips(_railRect, InstanceLabels(type, count), n =>
             {
-                widths[i] = Mathf.Clamp(labels[i].Length * 7f + 12f, 22f, 130f);
-                if (cxw + widths[i] > maxW && cxw > pad) { rows++; cxw = pad; }
-                rowOf[i] = rows - 1;
-                xOf[i] = cxw;
-                cxw += widths[i] + gap;
-                width = Mathf.Max(width, cxw - gap + pad);
-            }
-            _instGo = new GameObject("InstanceChips", typeof(RectTransform));
-            _instGo.transform.SetParent(_railGo.transform, false);
-            _instRect = (RectTransform)_instGo.transform;
-            _instRect.anchorMin = _instRect.anchorMax = new Vector2(0f, 1f);
-            _instRect.pivot = new Vector2(1f, 0.5f); // hangs off the rail's left edge
-            _instRect.sizeDelta = new Vector2(width, rows * rowH + 6f);
-            var bg = _instGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.9f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            bg.raycastTarget = true;
-
-            for (int i = 0; i < count; i++)
-            {
-                int n = i;
-                var cGo = new GameObject("C" + i, typeof(RectTransform));
-                cGo.transform.SetParent(_instGo.transform, false);
-                var cr = (RectTransform)cGo.transform;
-                cr.anchorMin = new Vector2(0f, 1f);
-                cr.anchorMax = new Vector2(0f, 1f);
-                cr.pivot = new Vector2(0f, 1f);
-                cr.anchoredPosition = new Vector2(xOf[i], -4f - rowOf[i] * rowH);
-                cr.sizeDelta = new Vector2(widths[i], 22f);
-                var cbg = cGo.AddComponent<RoundedRectGraphic>();
-                cbg.Radius = 6f;
-                cbg.color = new Color(1f, 1f, 1f, 0.07f);
-                cbg.raycastTarget = true;
-                _instBgs.Add(cbg);
-                var lblGo = new GameObject("L", typeof(RectTransform));
-                lblGo.transform.SetParent(cGo.transform, false);
-                var lr = (RectTransform)lblGo.transform;
-                lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-                lr.offsetMin = Vector2.zero; lr.offsetMax = Vector2.zero;
-                var lbl = lblGo.AddComponent<TextMeshProUGUI>();
-                lbl.font = UI.Theme.TmpFont;
-                lbl.fontSize = 11.5f;
-                lbl.color = new Color(0.93f, 0.93f, 0.94f, 1f);
-                lbl.alignment = TextAlignmentOptions.Center;
-                lbl.enableWordWrapping = false;
-                lbl.overflowMode = TextOverflowModes.Ellipsis;
-                lbl.raycastTarget = false;
-                lbl.text = labels[i];
-                UI.ClickHandler.Attach(cGo, () =>
-                {
-                    try { scnEditor.instance.levelEventsPanel.ShowPanel(type, n); }
-                    catch (System.Exception ex) { SapphireLog.Log("Inspector: pick instance failed: " + ex.Message); }
-                });
-            }
-        }
-
-        private static void BuildCyclePill()
-        {
-            _cycleGo = new GameObject("CyclePill", typeof(RectTransform));
-            _cycleGo.transform.SetParent(_railGo.transform, false);
-            _cycleRect = (RectTransform)_cycleGo.transform;
-            _cycleRect.anchorMin = _cycleRect.anchorMax = new Vector2(0f, 1f);
-            _cycleRect.pivot = new Vector2(1f, 0.5f); // hangs off the rail's left edge
-            _cycleRect.sizeDelta = new Vector2(92f, 26f);
-            var bg = _cycleGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.9f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            bg.raycastTarget = true;
-
-            MakeCycleArrow("Prev", 0f, 180f, false);
-            MakeCycleArrow("Next", 1f, 0f, true);
-
-            var lblGo = new GameObject("Label", typeof(RectTransform));
-            lblGo.transform.SetParent(_cycleGo.transform, false);
-            var lr = (RectTransform)lblGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = new Vector2(22f, 0f); lr.offsetMax = new Vector2(-22f, 0f);
-            _cycleLabel = lblGo.AddComponent<TextMeshProUGUI>();
-            _cycleLabel.font = UI.Theme.TmpFont;
-            _cycleLabel.fontSize = 13;
-            _cycleLabel.color = new Color(0.93f, 0.93f, 0.94f, 1f);
-            _cycleLabel.alignment = TextAlignmentOptions.Center;
-            _cycleLabel.enableWordWrapping = false;
-            _cycleLabel.raycastTarget = false;
-
-            _cycleGo.SetActive(false);
-        }
-
-        private static void MakeCycleArrow(string name, float anchorX, float rotZ, bool next)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.transform.SetParent(_cycleGo.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(anchorX, 0.5f);
-            r.pivot = new Vector2(0.5f, 0.5f);
-            r.anchoredPosition = new Vector2(anchorX < 0.5f ? 12f : -12f, 0f);
-            r.sizeDelta = new Vector2(22f, 26f);
-            // Invisible hit surface so the whole arrow end of the pill is clickable.
-            var hit = go.AddComponent<Image>();
-            hit.color = new Color(0f, 0f, 0f, 0f);
-            hit.raycastTarget = true;
-
-            var chevGo = new GameObject("Glyph", typeof(RectTransform));
-            chevGo.transform.SetParent(go.transform, false);
-            var cr = (RectTransform)chevGo.transform;
-            cr.anchorMin = Vector2.zero; cr.anchorMax = Vector2.one;
-            cr.offsetMin = Vector2.zero; cr.offsetMax = Vector2.zero;
-            cr.localRotation = Quaternion.Euler(0f, 0f, rotZ); // "‹" isn't in the user fonts; "›" rotated is
-            var chev = chevGo.AddComponent<TextMeshProUGUI>();
-            chev.font = UI.Theme.TmpFont;
-            chev.fontSize = 15;
-            chev.color = new Color(0.58f, 0.58f, 0.62f, 1f);
-            chev.alignment = TextAlignmentOptions.Center;
-            chev.raycastTarget = false;
-            chev.text = "›";
-
-            UI.ClickHandler.Attach(go, () =>
-            {
-                var cyc = _cycleTarget;
-                if (cyc == null) return;
-                var btn = next ? cyc.nextButton : cyc.prevButton;
-                if (btn != null) EditorChrome.ProxyClick(btn.gameObject);
-            });
+                try { scnEditor.instance.levelEventsPanel.ShowPanel(type, n); }
+                catch (System.Exception ex) { SapphireLog.Log("Inspector: pick instance failed: " + ex.Message); }
+            }, _instBgs);
+            _instGo = _instRect.gameObject;
         }
 
         // ── helpers ─────────────────────────────────────────────────────────
@@ -567,11 +395,7 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 906;
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
             _canvasRect = (RectTransform)_canvasGo.transform;
         }

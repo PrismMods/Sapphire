@@ -15,7 +15,7 @@ namespace Sapphire.UI
     {
         internal const float RowH = 24f, Gap = 5f, Pad = 10f;
         // Docked panels are square-edged; floating ones stay in the same family.
-        internal const float PanelRadius = 4f;
+        internal const float PanelRadius = 3f;
 
         /* Shared TOOL-PALETTE geometry. Magic Shape, Track, Deco and the Hz tool were built at
            different times and drifted apart — 292 / 306 / 332 wide with 92 or 104 label columns —
@@ -23,10 +23,6 @@ namespace Sapphire.UI
            label columns don't line up. One set of numbers, adopted by all four. */
         internal const float PaletteW = 320f, PaletteMinW = 240f, PaletteMinH = 180f;
         internal const float PaletteDefaultH = 400f, PaletteLblW = 104f;
-
-        /* Trailing gap under a palette's commit button. Every one of them hand-wrote
-           `y - (RowH + 2f) - 10f`; it lives here now so PrimaryRow and its callers agree. */
-        private const float ActionH = RowH + 2f, ActionGap = 10f;
 
         private readonly string _canvasName;
         private readonly int _sortingOrder;
@@ -255,17 +251,51 @@ namespace Sapphire.UI
         };
         private static readonly bool[][] _tabOpenTmp = { new bool[16], new bool[16] };
         // Accent edge bar per tab (bottom when horizontal, outer edge when folded) + hovered slot.
-        private static readonly System.Collections.Generic.List<Image>[] _tabInds =
+        private static readonly GameObject[] _tabIndLast = new GameObject[4];   // per dock: the marker the next glides from
+        private static readonly System.Collections.Generic.List<RoundedRectGraphic>[] _tabInds =
         {
-            new System.Collections.Generic.List<Image>(), new System.Collections.Generic.List<Image>(),
+            new System.Collections.Generic.List<RoundedRectGraphic>(), new System.Collections.Generic.List<RoundedRectGraphic>(),
         };
         private static readonly int[] _tabHover = { -1, -1 };
-        private const float TabIndW = 3f;
+        private static readonly System.Collections.Generic.List<GameObject>[] _tabCloses =
+        {
+            new System.Collections.Generic.List<GameObject>(), new System.Collections.Generic.List<GameObject>(),
+        };
+        /* The open rail panel's own title row repeats its tab's label, so while it sits under its
+           rail it is lifted by the header's height and tucked UNDER the rail (whose canvas draws
+           above docked windows), header hidden: content starts right below the tabs. Its × moves
+           onto the tab; dragging the tab tears it out as before. */
+        private const float HeadLift = 28f;
+        private const float TabIndW = 2f;
         private static GameObject _tabCanvasGo;
         private static Canvas _tabCanvas;
         private static RectTransform _tabRoot;
         internal const float DockTabH = 26f;
         private const float RailW = 26f, RailTabLen = 104f;
+
+        private static bool HasHangul(string s)
+        {
+            foreach (char c in s) if (c >= '\uAC00' && c <= '\uD7A3') return true;
+            return false;
+        }
+
+        /* One character per line, spaces dropped (a gap in a vertical word reads as a break). The
+           line height is set outright, near one em: the font's own line height (and lineSpacing,
+           which only offsets it) left a visible gap under each syllable, looser than the same word
+           set horizontally. */
+        private static readonly Dictionary<string, string> _upright = new Dictionary<string, string>();
+        private static string Upright(string s)
+        {
+            if (_upright.TryGetValue(s, out var u)) return u;
+            var sb = new System.Text.StringBuilder("<line-height=1.02em>", s.Length * 2 + 24);
+            foreach (char c in s)
+            {
+                if (char.IsWhiteSpace(c)) continue;
+                if (sb[sb.Length - 1] != '>') sb.Append('\n');
+                sb.Append(c);
+            }
+            return _upright[s] = sb.ToString();
+        }
 
         private static int Ix(int side) => side == 2 ? 1 : 0;
 
@@ -328,6 +358,11 @@ namespace Sapphire.UI
             var g = _stripGo[Ix(side)];
             return g != null && g.activeSelf ? RailW + DockMargin : 0f;
         }
+
+        /* What a side's open docked panels take from the screen edge, in canvas units: they run
+           down to the timeline. A folded side is 0, since its rail is a short column at the top. */
+        internal static float DockedWidth(int side) =>
+            SideHasVisiblePanel(side) ? (side == 1 ? _sideWL : _sideWR) + DockMargin : 0f;
 
         internal static bool SideHasVisiblePanel(int side)
         {
@@ -442,6 +477,7 @@ namespace Sapphire.UI
             Vector2 pivotPos = topCentre + new Vector2((r.pivot.x - 0.5f) * r.rect.width,
                                                        (r.pivot.y - 1f) * r.rect.height);
             r.anchoredPosition = pivotPos - anchorLocal;
+            kit.ClampSelf(true);
         }
 
         /* A tear must not also toggle the tab. Stamped rather than a plain flag: uGUI does not
@@ -474,6 +510,21 @@ namespace Sapphire.UI
             _selecting = true;
             SelectTab(list[slot], side);
             _selecting = false;
+        }
+
+        // The × on the open tab: what the hidden title row's close did.
+        private static void CloseTab(int side, int slot)
+        {
+            var list = _tabs[Ix(side)];
+            if (slot < 0 || slot >= list.Count) return;
+            var t = list[slot];
+            if (t.Kit != null && t.Kit.Pinned) return;
+            try { t.SetOpen(false); } catch { }
+        }
+
+        private void SetHeadHidden(bool hide)
+        {
+            if (_headBg != null && _headBg.gameObject.activeSelf == hide) _headBg.gameObject.SetActive(!hide);
         }
 
         /* Rebuilt every frame: cheap (a handful of entries) and it means a panel dragged in or
@@ -513,6 +564,8 @@ namespace Sapphire.UI
         // DockGap 0: stacked docked panels butt FLUSH (no transparent seam bleeding the game
         // through). Their borders + the grip pill read as the divider, Photoshop-style.
         private const float SideMin = 220f, DockGap = 0f, DockMargin = 0f, DockPanelMinH = 120f, EdgeSnap = 28f;
+        // A docked panel's inset from the screen edge; the top band lines its ends up on it.
+        internal static float DockEdge => DockMargin;
         private const float DividerHit = 10f; // grab strip height on the flush seam (independent of DockGap)
         private static float _lastTop, _lastBottom, _lastCh, _lastCw; // for divider-drag geometry
         private static int _lastScreenW, _lastScreenH, _clampCd;                // ClampFloating runs only on resize
@@ -540,15 +593,21 @@ namespace Sapphire.UI
             for (int i = 0; i < _focusReg.Count; i++)
             {
                 var p = _focusReg[i];
-                if (p.HeaderDragging || p == _tearKit) continue;
-                p.ClampSelf();
+                if (p == _tearKit) continue;
+                p.ClampSelf(p.HeaderDragging);   // mid-drag: vertical only, so a side drop can still dock
             }
         }
 
-        /* Keeps a floating window grabbable: enough of it stays on screen to have a header to
-           drag back. Called on a screen resize, and at the END of every drag — a window dropped
-           past the edge used to stay there until the resolution changed, which is to say never. */
-        internal void ClampSelf()
+        /* Keeps a floating window grabbable: its title row wholly between the top band and the
+           timeline header, and the window on screen sideways. The band draws over windows, so a
+           title row under it could not be grabbed to drag the window back out. Runs on open (and a
+           restored layout), during and after a drag, after a tear-off, and whenever the screen,
+           the overlay scale, the band or the timeline height changes. A window taller than the
+           room keeps its title row and lets its bottom run past the timeline. */
+        private static float _floatTop = 56f, _floatBottom = 12f;   // TickDocks' chrome margins
+        private const float TitleH = 28f;
+
+        internal void ClampSelf(bool verticalOnly = false)
         {
             if (DockSide != 0 || !Visible || PanelGo == null || CanvasGo == null) return;
             var c = (RectTransform)CanvasGo.transform;
@@ -557,10 +616,20 @@ namespace Sapphire.UI
             var r = (RectTransform)PanelGo.transform;
             float w = r.sizeDelta.x;
             var pos = r.anchoredPosition;
-            float nx = Mathf.Clamp(pos.x, -w + 80f, cw - 80f);
-            float ny = Mathf.Clamp(pos.y, -(ch - 28f), 0f); // keep the 28px header on-screen
+            float hi = -_floatTop, lo = Mathf.Min(hi, -(ch - _floatBottom) + TitleH);
+            float ny = Mathf.Clamp(pos.y, lo, hi);
+            float nx = verticalOnly ? pos.x : w <= cw ? Mathf.Clamp(pos.x, 0f, cw - w) : 0f;
             if (!Mathf.Approximately(nx, pos.x) || !Mathf.Approximately(ny, pos.y))
                 r.anchoredPosition = new Vector2(nx, ny);
+        }
+
+        // A window just shown is clamped for its first frames: a fresh canvas measures 0 at first.
+        private int _openClamp;
+        private void TickOpenClamp(bool on)
+        {
+            if (!on || _openClamp <= 0) return;
+            _openClamp--;
+            ClampSelf();
         }
 
         /* A docked panel is resized to the sidebar, and the modules track that size as their own
@@ -584,6 +653,7 @@ namespace Sapphire.UI
             else if (side == 2) _dockR.Add(this);
             ReRankFocus();
             EnsureDockVisuals();
+            if (side == 0) SetHeadHidden(false);
             if (wasDocked && side == 0 && _hasFloatRect && PanelGo != null)
             {
                 var fr = (RectTransform)PanelGo.transform;
@@ -621,14 +691,18 @@ namespace Sapphire.UI
         // Central per-frame dock layout (topMargin/bottomInset clear the top chrome + timeline).
         internal static void TickDocks(float topMargin, float bottomInset)
         {
-            /* Only recovers floating windows from a window resize, so it only needs to run when
+            /* Recovers floating windows after a window or overlay resize, so it only needs to run when
                the screen actually changed size — it was walking every registered panel with two
                native RectTransform.rect reads apiece, every frame. */
-            if (Screen.width != _lastScreenW || Screen.height != _lastScreenH)
+            bool chromeMoved = !Mathf.Approximately(topMargin, _floatTop) || !Mathf.Approximately(bottomInset, _floatBottom);
+            _floatTop = topMargin; _floatBottom = bottomInset;
+            if (chromeMoved || Screen.width != _lastScreenW || Screen.height != _lastScreenH)
             {
                 _lastScreenW = Screen.width; _lastScreenH = Screen.height;
                 ClampFloating();
             }
+            // A header drag is held off the band as it moves, not only when it is dropped.
+            else if (AnyHeaderDragging()) ClampFloating();
             // Safety net for every other way a window can end up unreachable (a restored layout
             // from a bigger screen, a resize while hidden). Twice a second over ~12 panels.
             else if (--_clampCd <= 0) { _clampCd = 30; ClampFloating(); }
@@ -651,27 +725,27 @@ namespace Sapphire.UI
             _hDivUsed = 0;
             float stripL = LayoutRail(1, nTabsL, cw, topMargin);
             float stripR = LayoutRail(2, nTabsR, cw, topMargin);
-            LayoutSide(_dockL, 1, ref _sideWL, cw, ch, topMargin + stripL, bottomInset);
-            LayoutSide(_dockR, 2, ref _sideWR, cw, ch, topMargin + stripR, bottomInset);
+            LayoutSide(_dockL, 1, ref _sideWL, cw, ch, topMargin + stripL, bottomInset, stripL > 0f);
+            LayoutSide(_dockR, 2, ref _sideWR, cw, ch, topMargin + stripR, bottomInset, stripR > 0f);
             for (int i = _hDivUsed; i < _hDivPool.Count; i++)
                 if (_hDivPool[i].gameObject.activeSelf) _hDivPool[i].gameObject.SetActive(false);
             UpdateDropIndicator(cw, ch, topMargin, bottomInset);
             // Idle the chrome canvas (its raycaster) whenever nothing on it is showing.
             bool need = _hDivUsed > 0
                         || (_wDivL != null && _wDivL.activeSelf) || (_wDivR != null && _wDivR.activeSelf)
-                        || (_dropInd != null && _dropInd.activeSelf);   // the rail has its own canvas
+                        || AnyZoneShown();   // the rail has its own canvas
             if (_dockCanvas != null && _dockCanvas.enabled != need) _dockCanvas.enabled = need;
             /* Grips and dividers only have to clear DOCKED windows. Higher, they drew over every
                floating window, the filter manager (945) and the camera graph (909) wherever those
                overlapped a sidebar edge. Only the drop zone rises, so it stays visible under the
                window being dragged. */
-            int z = _dropInd != null && _dropInd.activeSelf ? DropZoneZ : _gripZ;
+            int z = AnyZoneShown() ? DropZoneZ : _gripZ;
             if (_dockCanvas != null && _dockCanvas.sortingOrder != z) _dockCanvas.sortingOrder = z;
         }
 
-        /* The rails live on their OWN canvas, one order below the docked-window band, so they sit
-           under every panel rather than painting over one. A rail survives its panels closing —
-           it is the only way to reopen them. */
+        /* The rails live on their OWN canvas, above the docked windows (the open rail panel's
+           title row tucks under its rail) and below every floating one. A rail survives its
+           panels closing — it is the only way to reopen them. */
         private static float LayoutRail(int side, int nTabs, float cw, float topMargin)
         {
             int ix = Ix(side);
@@ -714,9 +788,8 @@ namespace Sapphire.UI
             var stripBg = strip.GetComponent<RoundedRectGraphic>();
             if (stripBg != null)
             {
-                var ac = Theme.Accent;
                 bool armed = AnyHeaderDragging() && PointerOverRail(side);
-                var sc = armed ? new Color(ac.r, ac.g, ac.b, 0.35f) : Theme.TitleBar;
+                var sc = armed ? Theme.Selected : Theme.TitleBar;
                 if (stripBg.color != sc) stripBg.color = sc;
             }
             var sr = (RectTransform)strip.transform;
@@ -734,7 +807,8 @@ namespace Sapphire.UI
                 if (!bg.gameObject.activeSelf) bg.gameObject.SetActive(true);
                 var r = (RectTransform)bg.transform;
                 var bp = collapsed ? new Vector2(0f, -i * RailTabLen) : new Vector2(i * tw, 0f);
-                var bs = collapsed ? new Vector2(RailW, RailTabLen - 2f) : new Vector2(tw - 2f, DockTabH);
+                // A 2 gap between tabs only: the last one used to stop 2 short of the panel's edge.
+                var bs = collapsed ? new Vector2(RailW, RailTabLen - 2f) : new Vector2(tw - (i < nTabs - 1 ? 2f : 0f), DockTabH);
                 if ((r.anchoredPosition - bp).sqrMagnitude > 1f) r.anchoredPosition = bp;
                 if ((r.sizeDelta - bs).sqrMagnitude > 1f) r.sizeDelta = bs;
 
@@ -744,39 +818,48 @@ namespace Sapphire.UI
                 bool on = opens[i];
                 bool hover = _tabHover[ix] == i;
                 var ac = Theme.Accent;
-                var want = on ? new Color(ac.r, ac.g, ac.b, hover ? 0.34f : 0.26f)
-                              : new Color(1f, 1f, 1f, hover ? 0.13f : 0.07f);
+                var want = on ? (hover ? Color.Lerp(Theme.Selected, ac, .15f) : Theme.Selected)
+                              : hover ? Theme.ButtonHover : Theme.ButtonBg;
                 if (bg.color != want) bg.color = want;
 
                 var ind = _tabInds[ix][i];
-                if (ind.gameObject.activeSelf != on) ind.gameObject.SetActive(on);
+                UiAnim.Mark(ind.gameObject, on, ref _tabIndLast[ix]);
                 if (on)
                 {
                     var ir = ind.rectTransform;
-                    // Folded: the edge facing the screen border. Open: along the bottom, over the panel.
-                    Vector2 amin, amax;
-                    if (!collapsed) { amin = new Vector2(0f, 0f); amax = new Vector2(1f, 0f); }
-                    else if (side == 1) { amin = new Vector2(0f, 0f); amax = new Vector2(0f, 1f); }
-                    else { amin = new Vector2(1f, 0f); amax = new Vector2(1f, 1f); }
+                    // Folded: the edge facing the screen border. Open: inside the bottom edge, inset
+                    // like OverlayPalette's tab marker so both tab kinds draw the same line.
+                    Vector2 amin, amax, piv;
+                    if (!collapsed) { amin = new Vector2(0f, 0f); amax = new Vector2(1f, 0f); piv = new Vector2(.5f, 0f); }
+                    else if (side == 1) { amin = new Vector2(0f, 0f); amax = new Vector2(0f, 1f); piv = new Vector2(0f, .5f); }
+                    else { amin = new Vector2(1f, 0f); amax = new Vector2(1f, 1f); piv = new Vector2(1f, .5f); }
                     if (ir.anchorMin != amin) ir.anchorMin = amin;
                     if (ir.anchorMax != amax) ir.anchorMax = amax;
-                    var isz = collapsed ? new Vector2(TabIndW, 0f) : new Vector2(0f, TabIndW);
+                    if (ir.pivot != piv) ir.pivot = piv;
+                    var isz = collapsed ? new Vector2(TabIndW, -8f) : new Vector2(-8f, TabIndW);
                     if (ir.sizeDelta != isz) ir.sizeDelta = isz;
                     if (ind.color != ac) ind.color = ac;
                 }
 
                 var lbl = labels[i];
                 string word = Loc.T(list[i].Label);   // per frame: follows a language switch
+                // Folded, Korean stands upright one syllable per line (how it is read vertically);
+                // turned on its side it read poorly. Latin script keeps the 90° turn.
+                bool upright = collapsed && HasHangul(word);
+                if (upright) word = Upright(word);
                 if (lbl.text != word) lbl.text = word;
                 var lc = on || hover ? Theme.Text : new Color(Theme.Text.r, Theme.Text.g, Theme.Text.b, 0.72f);
                 if (lbl.color != lc) lbl.color = lc;
                 var fs = on ? FontStyles.Bold : FontStyles.Normal;
                 if (lbl.fontStyle != fs) lbl.fontStyle = fs;
+                var cx = _tabCloses[ix][i];
+                bool showX = on && hover && !collapsed && !(list[i].Kit != null && list[i].Kit.Pinned);
+                if (cx.activeSelf != showX) cx.SetActive(showX);
                 // The label rect is the tab's long axis either way; collapsed it is turned 90°.
                 var lr = lbl.rectTransform;   // the TMP sits on the label object itself
-                var ls = collapsed ? new Vector2(RailTabLen, RailW) : bs;
+                var ls = upright ? new Vector2(RailW, RailTabLen - 2f) : collapsed ? new Vector2(RailTabLen, RailW) : bs;
                 if ((lr.sizeDelta - ls).sqrMagnitude > 1f) lr.sizeDelta = ls;
-                var rot = collapsed ? Quaternion.Euler(0f, 0f, 90f) : Quaternion.identity;
+                var rot = collapsed && !upright ? Quaternion.Euler(0f, 0f, 90f) : Quaternion.identity;
                 if (lr.localRotation != rot) lr.localRotation = rot;
             }
             return collapsed ? 0f : DockTabH;
@@ -790,12 +873,10 @@ namespace Sapphire.UI
                 UnityEngine.Object.DontDestroyOnLoad(_tabCanvasGo);
                 _tabCanvas = _tabCanvasGo.AddComponent<Canvas>();
                 _tabCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                _tabCanvas.sortingOrder = DockedZBase - 1;   // the rails belong UNDER every window
-                var scaler = _tabCanvasGo.AddComponent<CanvasScaler>();
-                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;   // same as the panels'
-                scaler.referenceResolution = new Vector2(1920, 1080);
-                scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-                scaler.matchWidthOrHeight = 0.5f;
+                // Above docked windows (the open one tucks its title row under the rail), under
+                // every floating one.
+                _tabCanvas.sortingOrder = FloatZBase - 2;
+                global::Sapphire.UI.Theme.Overlays.Attach(_tabCanvasGo);
                 _tabCanvasGo.AddComponent<GraphicRaycaster>();
 
                 var rootGo = new GameObject("Root", typeof(RectTransform));
@@ -841,9 +922,32 @@ namespace Sapphire.UI
                 var ir = (RectTransform)iGo.transform;
                 ir.pivot = new Vector2(0.5f, 0.5f);
                 ir.anchoredPosition = Vector2.zero;
-                var ind = iGo.AddComponent<Image>();
-                ind.sprite = Theme.White; ind.raycastTarget = false;
+                // Same marker as OverlayPalette's tabs: a crisp bar, no fringe (a soft one read twice as thick).
+                var ind = Theme.Overlays.Plate(iGo, Facet.Role.Accent);
+                ind.raycastTarget = false;
+                ind.AAFringe = 0f; ind.Radius = 0f;
                 iGo.SetActive(false);
+                var xGo = new GameObject("Close", typeof(RectTransform));
+                xGo.transform.SetParent(go.transform, false);
+                var xr = (RectTransform)xGo.transform;
+                xr.anchorMin = xr.anchorMax = xr.pivot = new Vector2(1f, 0.5f);
+                xr.anchoredPosition = new Vector2(-4f, 0f);
+                xr.sizeDelta = new Vector2(18f, 18f);
+                var xbg = xGo.AddComponent<RoundedRectGraphic>();
+                xbg.Radius = Theme.Corner; xbg.color = Color.clear; xbg.raycastTarget = true;
+                var xgGo = new GameObject("G", typeof(RectTransform));
+                xgGo.transform.SetParent(xGo.transform, false);
+                var xgr = (RectTransform)xgGo.transform;
+                xgr.anchorMin = Vector2.zero; xgr.anchorMax = Vector2.one;
+                xgr.offsetMin = xgr.offsetMax = Vector2.zero;
+                UIBuilder.Tmp(xgGo, "×", 14f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
+                ClickHandler.Attach(xGo, () => CloseTab(sd, slot));
+                var xh = xGo.AddComponent<HoverHandler>();
+                xh.OnEnter = () => xbg.color = Theme.CloseHover;
+                xh.OnExit = () => xbg.color = Color.clear;
+                HoverTip.Attach(xGo, Loc.T("Close"));
+                xGo.SetActive(false);
+                _tabCloses[Ix(side)].Add(xGo);
                 ClickHandler.Attach(go, () => ClickTab(sd, slot));
                 var hv = go.AddComponent<HoverHandler>();
                 int hix = Ix(side);
@@ -855,7 +959,7 @@ namespace Sapphire.UI
         }
 
         private static void LayoutSide(System.Collections.Generic.List<PanelKit> list, int side,
-            ref float sideW, float cw, float ch, float topMargin, float bottomInset)
+            ref float sideW, float cw, float ch, float topMargin, float bottomInset, bool underRail)
         {
             /* RemoveAll's lambda captures `side`, so the compiler cannot cache it: a display
                class plus a Predicate allocated on every call, twice per frame. Manual reverse
@@ -889,8 +993,11 @@ namespace Sapphire.UI
                 var r = (RectTransform)p.PanelGo.transform;
                 r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
                 r.pivot = new Vector2(0f, 1f);
-                var wantPos = new Vector2(x, y);
-                var wantSize = new Vector2(sideW, h);
+                bool tuck = i == 0 && underRail && OnRail(p) && p._headBg != null;
+                p.SetHeadHidden(tuck);
+                float lift = tuck ? HeadLift : 0f;
+                var wantPos = new Vector2(x, y + lift);
+                var wantSize = new Vector2(sideW, h + lift);
                 if ((r.anchoredPosition - wantPos).sqrMagnitude > 1f) r.anchoredPosition = wantPos;
                 if ((r.sizeDelta - wantSize).sqrMagnitude > 1f) r.sizeDelta = wantSize;
                 if (i < n - 1)
@@ -951,38 +1058,131 @@ namespace Sapphire.UI
             b._dockWeight = Mathf.Max(0.05f, combW - a._dockWeight);
         }
 
+        /* While a window is dragged, every place a drop would land shows faintly: a bar on each
+           screen edge (dock) and a tint over each rail (add as a tab). The one the drop would hit
+           now gets the full preview and a label. The rail's own lit fill sat behind its tabs, and
+           the dock preview needed the window's edge within EdgeSnap, so a drag showed nothing. */
         private static void UpdateDropIndicator(float cw, float ch, float topMargin, float bottomInset)
         {
             PanelKit drag = null;
             for (int i = 0; i < _focusReg.Count; i++)
                 if (_focusReg[i].Focusable && _focusReg[i].HeaderDragging && _focusReg[i].PanelGo != null)
                 { drag = _focusReg[i]; break; }
-            int side = 0;
+            bool canTab = drag != null && TabFor(drag) != null;
+            int side = 0, rail = 0;
             if (drag != null)
             {
                 var pr = (RectTransform)drag.PanelGo.transform;
                 var pos = pr.anchoredPosition; float w = pr.sizeDelta.x;
                 if (pos.x <= EdgeSnap) side = 1;
                 else if (pos.x + w >= cw - EdgeSnap) side = 2;
+                // Same order as SnapDockOnDragEnd: a rail under the pointer wins, and an edge drop
+                // on a sidebar with nothing open joins its rail rather than docking.
+                if (canTab && PointerOverRail(1)) rail = 1;
+                else if (canTab && PointerOverRail(2)) rail = 2;
+                else if (canTab && side != 0 && !SideHasVisiblePanel(side)) { rail = side; side = 0; }
             }
-            // Over a rail the strip itself lights up (LayoutRail), so the full-height sidebar
-            // preview would just be a second, much louder highlight for the same drop.
-            if (side == 0 || PointerOverRail(1) || PointerOverRail(2))
+            for (int s = 1; s <= 2; s++)
             {
-                if (_dropInd != null && _dropInd.activeSelf) _dropInd.SetActive(false);
-                return;
+                float bottom = BottomFor(s, bottomInset);
+                SetZone(_edgeHint[Ix(s)], drag != null && side != s && rail != s,
+                    s == 1 ? 0f : cw - 3f, -topMargin, 3f, Mathf.Max(0f, ch - topMargin - bottom));
+                Rect sr;
+                bool hasStrip = StripRect(s, out sr);
+                SetZone(_railHint[Ix(s)], canTab && hasStrip && rail != s, sr.x, sr.y, sr.width, sr.height);
             }
-            float sideW = side == 1 ? _sideWL : _sideWR;
-            float H = Mathf.Max(DockPanelMinH, ch - topMargin - BottomFor(side, bottomInset));
-            float x = side == 1 ? DockMargin : cw - sideW - DockMargin;
-            var dr = (RectTransform)_dropInd.transform;
-            dr.sizeDelta = new Vector2(sideW, H);
-            dr.anchoredPosition = new Vector2(x + sideW * 0.5f, -topMargin - H * 0.5f);
-            if (!_dropInd.activeSelf) _dropInd.SetActive(true);
+            if (rail != 0)
+            {
+                Rect sr;
+                if (!StripRect(rail, out sr))   // no rail on that side yet: where its first tab goes
+                    sr = new Rect(rail == 1 ? 0f : cw - RailW, -topMargin, RailW, RailTabLen);
+                SetZone(_dropInd, true, sr.x, sr.y, sr.width, sr.height);
+                SetDropLabel(sr.width >= 90f ? Loc.T("Add as a tab") : "");
+            }
+            else if (side != 0)
+            {
+                float sideW = side == 1 ? _sideWL : _sideWR;
+                float H = Mathf.Max(DockPanelMinH, ch - topMargin - BottomFor(side, bottomInset));
+                float x = side == 1 ? DockMargin : cw - sideW - DockMargin;
+                SetZone(_dropInd, true, x, -topMargin, sideW, H);
+                SetDropLabel(Loc.T("Dock here"));
+            }
+            else SetZone(_dropInd, false, 0f, 0f, 0f, 0f);
+        }
+
+        // A rail's strip in the dock chrome's space (both canvases fill the screen, top-left origin).
+        private static bool StripRect(int side, out Rect r)
+        {
+            r = default(Rect);
+            var go = _stripGo[Ix(side)];
+            if (go == null || !go.activeSelf) return false;
+            var t = (RectTransform)go.transform;
+            r = new Rect(t.anchoredPosition.x, t.anchoredPosition.y, t.sizeDelta.x, t.sizeDelta.y);
+            return true;
+        }
+
+        // x, top (negative, down from the canvas top), width, height.
+        private static void SetZone(GameObject go, bool on, float x, float top, float w, float h)
+        {
+            if (go == null) return;
+            if (on && w > 0f && h > 0f)
+            {
+                var r = (RectTransform)go.transform;
+                var size = new Vector2(w, h);
+                var at = new Vector2(x + w * 0.5f, top - h * 0.5f);
+                if ((r.sizeDelta - size).sqrMagnitude > 0.01f) r.sizeDelta = size;
+                if ((r.anchoredPosition - at).sqrMagnitude > 0.01f) r.anchoredPosition = at;
+                if (!go.activeSelf) go.SetActive(true);
+            }
+            else if (go.activeSelf) go.SetActive(false);
+        }
+
+        private static void SetDropLabel(string text)
+        {
+            if (_dropLabel == null || _dropChip == null) return;
+            if (_dropLabel.text != text) { _dropLabel.text = text; _dropChipW = 0f; }
+            bool on = text.Length > 0;
+            if (_dropChip.gameObject.activeSelf != on) _dropChip.gameObject.SetActive(on);
+            if (!on) return;
+            // Measured once per text; a reading too small to be real (not laid out yet) retries.
+            if (_dropChipW < text.Length * 4f)
+                _dropChipW = Mathf.Ceil(_dropLabel.GetPreferredValues(text).x) + 20f;
+            var zone = ((RectTransform)_dropInd.transform).sizeDelta;
+            var size = new Vector2(_dropChipW, Mathf.Min(22f, zone.y - 4f));
+            if ((_dropChip.sizeDelta - size).sqrMagnitude > 0.01f) _dropChip.sizeDelta = size;
+        }
+
+        private static bool AnyZoneShown()
+        {
+            if (_dropInd != null && _dropInd.activeSelf) return true;
+            for (int i = 0; i < 2; i++)
+                if ((_edgeHint[i] != null && _edgeHint[i].activeSelf) || (_railHint[i] != null && _railHint[i].activeSelf))
+                    return true;
+            return false;
+        }
+
+        // A faint accent shape on the dock chrome, for the drop hints.
+        private static GameObject MakeZone(string name, float alpha)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(_dockRoot, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
+            r.pivot = new Vector2(0.5f, 0.5f);
+            var img = go.AddComponent<Image>();
+            img.sprite = Theme.White;
+            img.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, alpha);
+            img.raycastTarget = false;
+            go.SetActive(false);
+            return go;
         }
 
         // ── dock chrome (shared canvas hosting dividers + drop indicator) ────────
         private static GameObject _dockChromeGo, _dropInd, _wDivL, _wDivR;
+        private static readonly GameObject[] _edgeHint = new GameObject[2], _railHint = new GameObject[2];
+        private static TMPro.TextMeshProUGUI _dropLabel;
+        private static RectTransform _dropChip;
+        private static float _dropChipW;
         private static Canvas _dockCanvas;
         private static RectTransform _dockRoot;
         private static readonly System.Collections.Generic.List<DockDivider> _hDivPool = new System.Collections.Generic.List<DockDivider>();
@@ -994,12 +1194,13 @@ namespace Sapphire.UI
         {
             if (_dockChromeGo != null) UnityEngine.Object.Destroy(_dockChromeGo);
             _dockChromeGo = null; _dockRoot = null; _dockCanvas = null;
-            _dropInd = null; _wDivL = null; _wDivR = null;
+            _dropInd = null; _wDivL = null; _wDivR = null; _dropLabel = null; _dropChip = null;
+            for (int i = 0; i < 2; i++) { _edgeHint[i] = null; _railHint[i] = null; }
             if (_tabCanvasGo != null) UnityEngine.Object.Destroy(_tabCanvasGo);
             _tabCanvasGo = null; _tabCanvas = null; _tabRoot = null;
             _tabCanvasGo = null; _tabCanvas = null; _tabRoot = null;
             for (int i = 0; i < 2; i++)
-            { _stripGo[i] = null; _tabBgs[i].Clear(); _tabLabels[i].Clear(); _tabs[i].Clear(); _tabInds[i].Clear(); _tabHover[i] = -1; }
+            { _stripGo[i] = null; _tabBgs[i].Clear(); _tabLabels[i].Clear(); _tabs[i].Clear(); _tabInds[i].Clear(); _tabCloses[i].Clear(); _tabHover[i] = -1; }
             _tearKit = null;
             _hDivPool.Clear(); _hDivUsed = 0;
             _dockL.Clear(); _dockR.Clear(); _focusReg.Clear();
@@ -1015,11 +1216,7 @@ namespace Sapphire.UI
             var canvas = _dockCanvas;
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = FloatZBase - 1;   // TickDocks owns it from here
-            var scaler = _dockChromeGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_dockChromeGo);
             _dockChromeGo.AddComponent<GraphicRaycaster>();
             // full-screen top-left-pivot root so dividers share the panels' coordinate space
             var rootGo = new GameObject("DockRoot", typeof(RectTransform));
@@ -1037,9 +1234,33 @@ namespace Sapphire.UI
             dr.pivot = new Vector2(0.5f, 0.5f);
             var di = _dropInd.AddComponent<Image>();
             di.sprite = Theme.White;
-            di.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.20f);
+            di.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.28f);
             di.raycastTarget = false;
+            // The label sits on its own solid chip: straight on the zone it ran into the tab names
+            // and panel text underneath.
+            var pGo = new GameObject("LabelChip", typeof(RectTransform));
+            pGo.transform.SetParent(_dropInd.transform, false);
+            _dropChip = (RectTransform)pGo.transform;
+            _dropChip.anchorMin = _dropChip.anchorMax = new Vector2(0.5f, 0.5f);
+            _dropChip.pivot = new Vector2(0.5f, 0.5f);
+            var chip = pGo.AddComponent<RoundedRectGraphic>();
+            chip.Radius = Theme.Corner;
+            chip.color = Color.Lerp(Theme.TitleBar, Theme.Accent, 0.35f);
+            chip.raycastTarget = false;
+            var lGo = new GameObject("Label", typeof(RectTransform));
+            lGo.transform.SetParent(pGo.transform, false);
+            var lr = (RectTransform)lGo.transform;
+            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
+            lr.offsetMin = lr.offsetMax = Vector2.zero;
+            _dropLabel = UIBuilder.Tmp(lGo, "", 13f, TextAnchor.MiddleCenter, Theme.Text);
+            _dropLabel.raycastTarget = false;
             _dropInd.SetActive(false);
+            for (int i = 0; i < 2; i++)
+            {
+                _edgeHint[i] = MakeZone("EdgeHint", 0.55f);
+                _railHint[i] = MakeZone("RailHint", 0.14f);
+            }
+            _dropInd.transform.SetAsLastSibling();   // the preview draws over the hints
         }
 
         // Transparent hit strip with a small centered grip pill (short bar oriented across the
@@ -1065,7 +1286,7 @@ namespace Sapphire.UI
             pr.sizeDelta = horizontalGrip ? new Vector2(36f, 4f) : new Vector2(4f, 36f);
             var pill = pillGo.AddComponent<RoundedRectGraphic>();
             pill.Radius = 2f;
-            pill.color = new Color(1f, 1f, 1f, 0.22f);
+            pill.color = Theme.ButtonHover;
             pill.raycastTarget = false;
 
             go.AddComponent<DockDivider>();
@@ -1134,9 +1355,18 @@ namespace Sapphire.UI
             if (PanelGo == null) return;
             if (on && Hidden(this, DockSide)) on = false;
             bool was = PanelGo.activeSelf;
+            if (on && !was) _openClamp = 3;
             if (!on || HeaderDragging || DockSide != 0 || CanvasGo == null) _clearFrames = 0;
             else if (_clearFrames > 0) { _clearFrames--; ClearFrom(); }
             bool animate = UiAnim.Enabled;
+            /* On a tab rail the window swaps at once and only its elements fade in. Fading whole
+               windows crossfaded two translucent panels over the level on every tab switch, and
+               the frame and tabs blinked with them. */
+            if (animate && DockSide != 0 && OnRail(this))
+            {
+                if (on && !was) PlayElementsIn();
+                animate = false;
+            }
 
             if (!animate)
             {
@@ -1145,6 +1375,8 @@ namespace Sapphire.UI
                 if (PanelGo.activeSelf != on) PanelGo.SetActive(on);
                 SyncCanvasActive();
                 if (on && !was && Focusable) BringToFront();
+                if (on) TickElements();
+                TickOpenClamp(on);
                 return;
             }
 
@@ -1159,6 +1391,7 @@ namespace Sapphire.UI
             if (!on && _anim <= 0f && PanelGo.activeSelf) PanelGo.SetActive(false);
             SyncCanvasActive();
             if (on && !was && Focusable) BringToFront(); // newly shown → raise to front
+            TickOpenClamp(on);
         }
 
         private void ApplyAnim(float k)
@@ -1179,6 +1412,36 @@ namespace Sapphire.UI
         }
 
         private CanvasGroup _animCg;
+
+        // Element fade: every child but the header and resize handles, re-collected each frame so
+        // a rebuild mid-fade fades its new rows too. A child's own CanvasGroup is left alone.
+        private float _elemAnim = 1f;
+        internal void PlayElementsIn() { if (UiAnim.Enabled && PanelGo != null) _elemAnim = 0f; }
+
+        private void TickElements()
+        {
+            if (_elemAnim >= 1f || PanelGo == null) return;
+            _elemAnim = Mathf.Min(1f, _elemAnim + Time.unscaledDeltaTime / Mathf.Max(0.01f, UiAnim.Sec));
+            float k = 1f - (1f - _elemAnim) * (1f - _elemAnim);
+            FadeKids(PanelGo.transform, k);
+            if (_content != null) FadeKids(_content, k);
+        }
+
+        private void FadeKids(Transform t, float k)
+        {
+            var head = _headBg != null ? _headBg.transform : null;
+            for (int i = 0; i < t.childCount; i++)
+            {
+                var ch = t.GetChild(i);
+                if (ch == head || ch == _view || ch.name.StartsWith("Resize")) continue;
+                var cg = ch.GetComponent<CanvasGroup>();
+                if (cg == null) { cg = ch.gameObject.AddComponent<CanvasGroup>(); ch.gameObject.AddComponent<ElemFade>(); }
+                else if (ch.GetComponent<ElemFade>() == null) continue;
+                if (!Mathf.Approximately(cg.alpha, k)) cg.alpha = k;
+            }
+        }
+
+        private sealed class ElemFade : MonoBehaviour { }
 
         /* Disable the Canvas + GraphicRaycaster while nothing on this canvas is visible: an
            idle-but-active overlay canvas is still a render batch and a raycaster the EventSystem
@@ -1246,40 +1509,15 @@ namespace Sapphire.UI
                 W = r.sizeDelta.x;
                 _pendingRect = null;
             }
-            var bg = PanelGo.GetComponent<RoundedRectGraphic>() ?? PanelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = PanelRadius;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.94f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            bg.raycastTarget = true;
-            _panelBg = bg;
-            _dockAppliedGo = null; // re-apply dock visuals (square corners / grips)
+            _panelBg = Theme.Overlays.WindowFrame(PanelGo, Theme.TmpFont, title, out _headBg);
+            _panelBg.color = Theme.PanelGlass;
+            _dockAppliedGo = null;
             _view = null; _content = null;
-
-            var headGo = new GameObject("Head", typeof(RectTransform));
-            headGo.transform.SetParent(PanelGo.transform, false);
-            var hr = (RectTransform)headGo.transform;
-            hr.anchorMin = new Vector2(0f, 1f); hr.anchorMax = new Vector2(1f, 1f);
-            hr.pivot = new Vector2(0.5f, 1f);
-            hr.anchoredPosition = Vector2.zero;
-            hr.sizeDelta = new Vector2(0f, 28f);
-            var headBg = headGo.AddComponent<RoundedRectGraphic>();
-            headBg.Radius = PanelRadius;
-            headBg.color = new Color(1f, 1f, 1f, 0.04f);
-            headBg.raycastTarget = true;
-            _headBg = headBg;
+            var headGo = _headBg.gameObject;
             _drag = Pinned ? null : headGo.AddComponent<DragHandle>();
             // focusable windows are dockable by default: releasing a header drag near an edge docks
             if (Focusable && OnDragEnd == null) OnDragEnd = () => SnapDockOnDragEnd();
             if (_drag != null) _drag.DragEnd = () => OnDragEnd?.Invoke();
-            var titleGo = new GameObject("T", typeof(RectTransform));
-            titleGo.transform.SetParent(headGo.transform, false);
-            var tr = (RectTransform)titleGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(Pad, 0f); tr.offsetMax = new Vector2(-30f, 0f);
-            var titleTmp = UIBuilder.Tmp(titleGo, title, 13.5f, TextAnchor.MiddleLeft, Theme.Text);
-            titleTmp.raycastTarget = false;
-
             if (!Pinned) HeadBtn(headGo, 2f, "×", null, Loc.T("Close"), onClose, close: true);
 
             if (Scrollable) BuildViewport();
@@ -1293,11 +1531,18 @@ namespace Sapphire.UI
         private RectTransform _view, _content;
         private float _scroll;
 
+        /* Rows pinned between the header and the scrolling body, like a search box that must stay
+           in reach on a long list. Set before Rebuild; build them under PinParent from y = -34, and
+           start the scrolling rows PinnedH lower. */
+        internal float PinnedH;
+        internal Transform PinParent => PanelGo.transform;
+        private float BodyTop => 28f + PinnedH;
+
         // Set before a rebuild to open a page at its top, or to return to where a list was left.
         internal float Scroll
         {
             get => _scroll;
-            set { _scroll = Mathf.Max(0f, value); if (_content != null) _content.anchoredPosition = new Vector2(0f, 28f + _scroll); }
+            set { _scroll = Mathf.Max(0f, value); if (_content != null) _content.anchoredPosition = new Vector2(0f, BodyTop + _scroll); }
         }
 
         // Rows parent here, so the same row helpers serve scrolling and content-sized panels.
@@ -1311,7 +1556,7 @@ namespace Sapphire.UI
             _view.anchorMin = new Vector2(0f, 0f);
             _view.anchorMax = new Vector2(1f, 1f);
             _view.offsetMin = new Vector2(0f, 2f);
-            _view.offsetMax = new Vector2(0f, -28f);   // clear the header
+            _view.offsetMax = new Vector2(0f, -BodyTop);   // clear the header and any pinned rows
             vpGo.AddComponent<RectMask2D>();
             var img = vpGo.AddComponent<Image>();
             img.color = new Color(0f, 0f, 0f, 0.01f);
@@ -1326,7 +1571,7 @@ namespace Sapphire.UI
             /* Rows are laid out from the panel's top edge (y = -34 clears the header), but the
                viewport already starts below it — shift the content up by that much so the first
                row isn't pushed a header's worth further down. */
-            _content.anchoredPosition = new Vector2(0f, 28f + _scroll);
+            _content.anchoredPosition = new Vector2(0f, BodyTop + _scroll);
         }
 
         internal void TickScroll()
@@ -1339,11 +1584,11 @@ namespace Sapphire.UI
             // Wheel up (+) reveals what is above, as ScrollRect does: every hand-rolled list scroller
             // subtracts. Adding it read right only on a natural-scrolling Mac with Invert scroll on.
             _scroll = Mathf.Clamp(_scroll - wheel * 60f, 0f, MaxScroll());
-            _content.anchoredPosition = new Vector2(0f, 28f + _scroll);
+            _content.anchoredPosition = new Vector2(0f, BodyTop + _scroll);
         }
 
         private float MaxScroll() =>
-            Mathf.Max(0f, _content.sizeDelta.y - 28f - _view.rect.height);
+            Mathf.Max(0f, _content.sizeDelta.y - BodyTop - _view.rect.height);
 
         /* Adopt the panel's real width as the layout width. True when it changed, which is the
            caller's cue to rebuild its rows (these palettes are built imperatively, so a resize
@@ -1367,7 +1612,7 @@ namespace Sapphire.UI
             {
                 _content.sizeDelta = new Vector2(0f, need);
                 _scroll = Mathf.Clamp(_scroll, 0f, MaxScroll());
-                _content.anchoredPosition = new Vector2(0f, 28f + _scroll);
+                _content.anchoredPosition = new Vector2(0f, BodyTop + _scroll);
                 return;
             }
             ((RectTransform)PanelGo.transform).sizeDelta = new Vector2(W, need);
@@ -1376,74 +1621,23 @@ namespace Sapphire.UI
         internal RoundedRectGraphic Cell(string text, float x, float y, float w, float h,
             Action onClick, bool button, bool accent = false, TextAnchor anchor = TextAnchor.MiddleCenter)
         {
-            var go = new GameObject("Cell", typeof(RectTransform));
-            go.transform.SetParent(RowParent, false);
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(x, y);
-            rt.sizeDelta = new Vector2(w, h);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = accent
-                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.35f)
-                : button ? new Color(1f, 1f, 1f, 0.08f) : new Color(1f, 1f, 1f, 0.05f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.1f);
-            bg.raycastTarget = true;
-            var lblGo = new GameObject("L", typeof(RectTransform));
-            lblGo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lblGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = new Vector2(anchor == TextAnchor.MiddleLeft ? 8f : 0f, 0f);
-            lr.offsetMax = Vector2.zero;
-            var tmp = UIBuilder.Tmp(lblGo, text, 12f, anchor, Theme.Text);
-            tmp.raycastTarget = false;
-            ClickHandler.Attach(go, onClick);
+            var bg = Theme.Overlays.Cell(RowParent, new Rect(x, y, w, h), Theme.TmpFont, text, anchor, button, accent);
+            ClickHandler.Attach(bg.gameObject, onClick);
             return bg;
         }
 
         internal TextMeshProUGUI Label(string text, float x, float y, float w, float h, Color color, float size = 12.5f)
         {
-            var go = new GameObject("Lbl", typeof(RectTransform));
-            go.transform.SetParent(RowParent, false);
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(x, y);
-            rt.sizeDelta = new Vector2(w, h);
-            var tmp = UIBuilder.Tmp(go, text, size, TextAnchor.MiddleLeft, color);
-            tmp.enableWordWrapping = true;
-            tmp.raycastTarget = false;
-            return tmp;
+            var go = Theme.Overlays.Place(RowParent, "Lbl", new Rect(x, y, w, h));
+            return UIBuilder.Tmp(go, text, size, TextAnchor.MiddleLeft, color, true);
         }
 
         internal RectTransform InputField(float x, float y, float w, string value, Action<string> commit,
                                           TextAnchor align = TextAnchor.MiddleLeft)
         {
-            var go = new GameObject("F", typeof(RectTransform));
-            go.transform.SetParent(RowParent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y);
-            r.sizeDelta = new Vector2(w, RowH);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.08f);
-            bg.raycastTarget = true;
-            var txtGo = new GameObject("T", typeof(RectTransform));
-            txtGo.transform.SetParent(go.transform, false);
-            var tr = (RectTransform)txtGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(7f, 0f); tr.offsetMax = new Vector2(-7f, 0f);
-            var txt = UIBuilder.Tmp(txtGo, value, 12.5f, align, Theme.Text);
-            txt.richText = false;
-            var field = UIBuilder.BuildInputField(go, txt);
-            field.lineType = TMP_InputField.LineType.SingleLine;
-            field.text = value;
+            var field = Theme.Overlays.Field(RowParent, new Rect(x, y, w, RowH), Theme.TmpFont, value, align);
             field.onEndEdit.AddListener(v => commit(v));
-            return (RectTransform)go.transform;
+            return (RectTransform)field.transform;
         }
 
         // muted multi-line status block; caller keeps the returned TMP to update it live
@@ -1462,66 +1656,37 @@ namespace Sapphire.UI
         }
 
         // muted wrapped one-liner under a tool's mode tabs: what the mode does
-        internal float Hint(float y, string text)
-        {
-            float w = W - Pad * 2f;
-            var tmp = Label(text, Pad, y, w, 14f, Theme.TextMuted, 11f);
-            tmp.alignment = TextAlignmentOptions.TopLeft;
-            float h = 14f;
-            try { h = Mathf.Max(14f, tmp.GetPreferredValues(text, w, 0f).y); } catch { }
-            ((RectTransform)tmp.transform).sizeDelta = new Vector2(w, h);
-            return y - h - 6f;
-        }
+        internal PrismLib.UI.Toolkit.OverlayPalette Palette => new PrismLib.UI.Toolkit.OverlayPalette(
+            Theme.Overlays, RowParent, Theme.TmpFont, W, (go, action) => ClickHandler.Attach(go, action));
+
+        internal ToolPalette Tools(Action refresh, Action<string> status)
+            => new ToolPalette(Palette, W, Loc.T, LevelLen(), SelectionRange, refresh, status,
+                (go, field, integer) => ScrubLabel.Attach(go, field, integer));
+
+        internal float Hint(float y, string text) => Palette.Hint(y, text);
 
         // column captions over the two number fields of RandRow / FloatPairRow
         internal float MinMaxHeader(float y, string a = null, string b = null)
         {
             float x = Pad + LblW + 4f;
             float fw = (W - Pad * 2f - LblW - 4f - Gap) * 0.5f;
-            var c = new Color(0.55f, 0.55f, 0.6f, 1f);
+            var c = Theme.TextMuted;
             Label(a ?? Loc.T("min"), x + 4f, y, fw, 12f, c, 9.5f);
             Label(b ?? Loc.T("max"), x + fw + Gap + 4f, y, fw, 12f, c, 9.5f);
             return y - 13f;
         }
 
         internal void Footer(string text, float y)
-            => Label(text, Pad, y, W - Pad * 2f, 12f, new Color(0.42f, 0.42f, 0.47f, 1f), 9.5f);
+            => Label(text, Pad, y, W - Pad * 2f, 12f, Theme.TextMuted, 11f);
 
-        /* Tab strip across the palette's width. `perRow` wraps (Track has six tabs in two rows
-           of three); 0 means one row. Was copy-pasted three times with three slightly different
-           width formulas, so a fourth palette got them subtly wrong by construction. */
         internal float TabRow(float y, string[] names, int current, Action<int> select, int perRow = 0)
-        {
-            if (names == null || names.Length == 0) return y;
-            if (perRow <= 0) perRow = names.Length;
-            float tabW = (W - Pad * 2f - Gap * (perRow - 1)) / perRow;
-            for (int i = 0; i < names.Length; i++)
-            {
-                int idx = i;
-                var bg = Cell(names[i], Pad + (i % perRow) * (tabW + Gap),
-                              y - (i / perRow) * (RowH + Gap), tabW, RowH,
-                              () => select(idx), false);
-                bg.color = Tint(current == i);
-            }
-            int rows = (names.Length + perRow - 1) / perRow;
-            return y - (RowH + Gap) * rows - 4f;
-        }
+            => Palette.Choices(y, names, () => current, i => { current = i; select(i); }, perRow, tabs: true);
 
-        // The panel's commit button: full width, accent, one per tab.
         internal float PrimaryRow(float y, string label, Action action)
-        {
-            Cell(label, Pad, y, W - Pad * 2f, ActionH, action, true, true);
-            return y - ActionH - ActionGap;
-        }
+            => Palette.Actions(y, label, action);
 
-        // Commit plus a secondary action beside it (the Hz tool's Place / To angle pad).
         internal float PrimaryRow(float y, string primary, Action onPrimary, string secondary, Action onSecondary)
-        {
-            float w = (W - Pad * 2f - Gap) * 0.5f;
-            Cell(primary, Pad, y, w, ActionH, onPrimary, true, true);
-            Cell(secondary, Pad + w + Gap, y, w, ActionH, onSecondary, true);
-            return y - ActionH - ActionGap;
-        }
+            => Palette.Actions(y, primary, onPrimary, secondary, onSecondary);
 
         /* Pictograms no font carries (SapphireSymbols stops at geometric shapes): drawn as SVGs on
            a 24x24 artboard in Resources/Icons, exported to 48px PNGs by tools/export-icons.sh and
@@ -1602,7 +1767,7 @@ namespace Sapphire.UI
             // 2px clear of the header's top and bottom, so the wash sits inside its rounded corner.
             r.sizeDelta = new Vector2(HeadBtnW, -4f);
             var wash = go.AddComponent<RoundedRectGraphic>();
-            wash.Radius = 5f;
+            wash.Radius = UI.Theme.Corner;
             wash.color = Color.clear;
             wash.raycastTarget = true;
             Graphic fg;
@@ -1617,7 +1782,7 @@ namespace Sapphire.UI
                 fg = UIBuilder.Tmp(lGo, glyph, close ? 16f : 14f, TextAnchor.MiddleCenter, Theme.Text);
             }
             fg.raycastTarget = false;
-            go.AddComponent<HeadHover>().Init(wash, fg, close ? Theme.CloseHover : new Color(1f, 1f, 1f, 0.1f));
+            go.AddComponent<HeadHover>().Init(wash, fg, close ? Theme.CloseHover : Theme.ButtonBg);
             ClickHandler.Attach(go, onClick);
             HoverTip.Attach(go, tip);
             return wash;
@@ -1642,8 +1807,8 @@ namespace Sapphire.UI
         }
 
         internal static Color Tint(bool on) => on
-            ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f)
-            : new Color(1f, 1f, 1f, 0.05f);
+            ? Theme.Selected
+            : Theme.ButtonBg;
 
         // ── level helpers shared by the tool panels ──────────────────────────
 
@@ -1700,7 +1865,7 @@ namespace Sapphire.UI
         {
             Label(label, Pad, y, LblW, RowH, Theme.TextMuted);
             float x = Pad + LblW + 4f;
-            const float fw = 56f;
+            float fw = (W - Pad - x - Gap) / 2;
             InputField(x, y, fw, getA().ToString(), v => { int n; if (ExprEval.TryParseInt(v, out n)) set(n, getB()); });
             InputField(x + fw + Gap, y, fw, getB().ToString(), v => { int n; if (ExprEval.TryParseInt(v, out n)) set(getA(), n); });
             return y - (RowH + Gap);
@@ -1751,20 +1916,8 @@ namespace Sapphire.UI
             return y - (RowH + Gap);
         }
 
-        // full-width toggle cell
         internal float ToggleRow(float y, string label, bool value, Action<bool> set)
-        {
-            RoundedRectGraphic bgRef = null;
-            bool cur = value;
-            bgRef = Cell(label, Pad, y, W - Pad * 2f, RowH, () =>
-            {
-                cur = !cur;
-                set(cur);
-                if (bgRef != null) bgRef.color = Tint(cur);
-            }, false, false, TextAnchor.MiddleLeft);
-            bgRef.color = Tint(cur);
-            return y - (RowH + Gap);
-        }
+            => Palette.Toggle(y, label, value, set);
 
         // [label] [current ▾] [extra] — one EditorDropdown pick; for lists too long for SegRow.
         internal float DropRow(float y, string label, IList<string> options, int cur, Action<int> set,
@@ -1780,49 +1933,15 @@ namespace Sapphire.UI
             return y - (RowH + Gap);
         }
 
-        // [label] [opt0|opt1|…] — exclusive choice cells
         internal float SegRow(float y, string label, string[] options, Func<int> get, Action<int> set)
         {
             Label(label, Pad, y, LblW, RowH, Theme.TextMuted);
-            float x = Pad + LblW + 4f;
-            float w = (W - Pad * 2f - LblW - 4f - Gap * (options.Length - 1)) / options.Length;
-            var cells = new RoundedRectGraphic[options.Length];
-            for (int i = 0; i < options.Length; i++)
-            {
-                int idx = i;
-                cells[i] = Cell(options[i], x, y, w, RowH, () =>
-                {
-                    set(idx);
-                    for (int k = 0; k < cells.Length; k++) if (cells[k] != null) cells[k].color = Tint(get() == k);
-                }, false);
-                cells[i].color = Tint(get() == i);
-                x += w + Gap;
-            }
-            return y - (RowH + Gap);
+            return Palette.Choices(y, options, get, set, left: Pad + LblW + 4);
         }
 
-        // [Tiles] [from] [to] [Sel] [All] — tile range with selection/whole-level fills
         internal float RangeRow(float y, Func<int> getA, Func<int> getB, Action<int, int> set,
             Action refresh, Action<string> status)
-        {
-            Label(Loc.T("Tiles"), Pad, y, 40f, RowH, Theme.TextMuted);
-            float x = Pad + 44f;
-            const float fw = 56f;
-            InputField(x, y, fw, Mathf.Clamp(ResolveTile(getA()), 0, LevelLen()).ToString(), v =>
-            { int n; if (ExprEval.TryParseInt(v, out n)) set(Math.Max(0, n), getB()); });
-            x += fw + Gap;
-            InputField(x, y, fw, Mathf.Clamp(ResolveTile(getB()), 0, LevelLen()).ToString(), v =>
-            { int n; if (ExprEval.TryParseInt(v, out n)) set(getA(), Math.Max(0, n)); });
-            x += fw + Gap;
-            Cell(Loc.T("Sel"), x, y, 42f, RowH, () =>
-            {
-                if (SelectionRange(out int min, out int max)) { set(min, max); refresh(); }
-                else status(Loc.T("Nothing selected"));
-            }, true);
-            x += 42f + Gap;
-            Cell(Loc.T("All"), x, y, 42f, RowH, () => { set(0, -1); refresh(); }, true);
-            return y - (RowH + Gap);
-        }
+            => Tools(refresh, status).Range(y, getA, getB, set);
 
         // [Ease] [name] — opens the shared curve-grid picker
         internal float EaseRow(float y, Func<DG.Tweening.Ease> get, Action<DG.Tweening.Ease> set, string label = null)
@@ -1853,11 +1972,7 @@ namespace Sapphire.UI
             _canvas = CanvasGo.AddComponent<Canvas>();
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _canvas.sortingOrder = _sortingOrder;
-            var scaler = CanvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(CanvasGo);
             _raycaster = CanvasGo.AddComponent<GraphicRaycaster>();
             if (Focusable && !_focusReg.Contains(this)) { _focusReg.Add(this); ReRankFocus(); }
         }

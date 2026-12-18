@@ -82,7 +82,7 @@ namespace Sapphire
 
         private static void HideBox()
         {
-            if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
+            UI.UiAnim.Close(_canvasGo, false);
         }
 
         private static int _hicId, _hicChildren = -1;
@@ -162,7 +162,7 @@ namespace Sapphire
                 _sig = sig;
                 BuildCard(message);
             }
-            if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
+            UI.UiAnim.Open(_canvasGo, UI.UiAnim.Kind.Zoom, _cardGo);   // the canvas fades, the card grows
         }
 
         private static void BuildCard(string message)
@@ -178,10 +178,10 @@ namespace Sapphire
             card.anchoredPosition = new Vector2(0f, 30f); // slightly above center, like the game
 
             var bg = _cardGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 14f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.98f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             // Message, wrapped to the card width.
@@ -197,7 +197,7 @@ namespace Sapphire
             var msg = msgGo.AddComponent<TextMeshProUGUI>();
             msg.font = UI.Theme.TmpFont;
             msg.fontSize = 15;
-            msg.color = new Color(0.93f, 0.93f, 0.94f, 1f);
+            msg.color = UI.Theme.Text;
             msg.alignment = TextAlignmentOptions.TopLeft;
             msg.enableWordWrapping = true;
             msg.raycastTarget = false;
@@ -253,7 +253,7 @@ namespace Sapphire
             r.anchoredPosition = topRight;
 
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
+            bg.Radius = UI.Theme.Corner;
             bg.BorderWidth = 1f;
             switch (kind)
             {
@@ -262,12 +262,12 @@ namespace Sapphire
                     bg.BorderColor = new Color(0.45f, 0.85f, 0.58f, 0.8f);
                     break;
                 case BtnKind.Danger:
-                    bg.color = new Color(1f, 0.35f, 0.4f, 0.13f);
-                    bg.BorderColor = new Color(1f, 0.45f, 0.5f, 0.75f);
+                    bg.color = UI.Theme.DangerBg;
+                    bg.BorderColor = UI.Theme.DangerText;
                     break;
                 default:
-                    bg.color = new Color(1f, 1f, 1f, 0.06f);
-                    bg.BorderColor = new Color(1f, 1f, 1f, 0.16f);
+                    bg.color = UI.Theme.ButtonBg;
+                    bg.BorderColor = UI.Theme.PanelBorder;
                     break;
             }
             bg.raycastTarget = true;
@@ -280,7 +280,7 @@ namespace Sapphire
             var t = lblGo.AddComponent<TextMeshProUGUI>();
             t.font = UI.Theme.TmpFont;
             t.fontSize = 14;
-            t.color = new Color(0.93f, 0.93f, 0.94f, 1f);
+            t.color = UI.Theme.Text;
             t.alignment = TextAlignmentOptions.Center;
             t.enableWordWrapping = false;
             t.raycastTarget = false;
@@ -335,11 +335,7 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 955; // confirm/prompt dialogs above windows/toolbar
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
         }
     }

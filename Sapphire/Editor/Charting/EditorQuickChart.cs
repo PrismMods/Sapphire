@@ -381,86 +381,11 @@ namespace Sapphire
             if (seq < 0) { Notify(ed, "Set speed: select a tile"); return; }
             EnsureCanvas();
             ClosePrompt();
-            const float w = 260f, pad = 12f, headH = 30f, modeH = 30f, rowH = 28f, btnH = 32f;
-            float modeY = headH + 6f;
-            float fieldY = modeY + modeH + 8f;
-            float statusY = fieldY + rowH + 4f;
-            float h = statusY + 16f + 8f + btnH + pad;
-
-            _promptGo = new GameObject("SpeedPrompt", typeof(RectTransform));
-            _promptGo.transform.SetParent(_root, false);
-            var rr = (RectTransform)_promptGo.transform;
-            rr.anchorMin = rr.anchorMax = new Vector2(0.5f, 0.5f);
-            rr.pivot = new Vector2(0.5f, 0.5f);
-            rr.sizeDelta = new Vector2(w, h);
-            rr.anchoredPosition = Vector2.zero;
-            var bg = _promptGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 10f;
-            bg.color = new Color(0.10f, 0.10f, 0.12f, 0.99f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f);
-            bg.raycastTarget = true;
-
-            var tGo = new GameObject("Title", typeof(RectTransform));
-            tGo.transform.SetParent(_promptGo.transform, false);
-            var tr = (RectTransform)tGo.transform;
-            tr.anchorMin = new Vector2(0f, 1f); tr.anchorMax = new Vector2(1f, 1f);
-            tr.pivot = new Vector2(0.5f, 1f);
-            tr.offsetMin = new Vector2(pad, -headH); tr.offsetMax = new Vector2(-pad, -6f);
-            UIBuilder.Tmp(tGo, Loc.T("Set speed"), 14f, TextAnchor.MiddleLeft, Theme.Text).raycastTarget = false;
-
-            // value field
-            var fGo = new GameObject("F", typeof(RectTransform));
-            fGo.transform.SetParent(_promptGo.transform, false);
-            var frt = (RectTransform)fGo.transform;
-            frt.anchorMin = frt.anchorMax = new Vector2(0f, 1f); // top-left, fixed size (not stretched)
-            frt.pivot = new Vector2(0f, 1f);
-            frt.anchoredPosition = new Vector2(pad, -fieldY);
-            frt.sizeDelta = new Vector2(w - pad * 2f, rowH);
-            var fbg = fGo.AddComponent<RoundedRectGraphic>();
-            fbg.Radius = 5f; fbg.color = new Color(1f, 1f, 1f, 0.07f); fbg.BorderWidth = 1f;
-            fbg.BorderColor = new Color(1f, 1f, 1f, 0.14f); fbg.raycastTarget = true;
-            var ftGo = new GameObject("Text", typeof(RectTransform));
-            ftGo.transform.SetParent(fGo.transform, false);
-            var ftr = (RectTransform)ftGo.transform;
-            ftr.anchorMin = Vector2.zero; ftr.anchorMax = Vector2.one;
-            ftr.offsetMin = new Vector2(8f, 0f); ftr.offsetMax = new Vector2(-8f, 0f);
-            string def0 = _speedIsBpm ? "100" : "2";
-            var ftxt = UIBuilder.Tmp(ftGo, def0, 14f, TextAnchor.MiddleLeft, Theme.Text);
-            ftxt.richText = false;
-            var field = UIBuilder.BuildInputField(fGo, ftxt);
-            field.lineType = TMP_InputField.LineType.SingleLine;
-            field.text = def0;
-            _promptFields = new[] { field };
-
-            // mode segmented: BPM | Multiplier
-            float halfW = (w - pad * 2f - 6f) * 0.5f;
-            RoundedRectGraphic bpmBg = null, mulBg = null;
-            Action syncMode = () =>
-            {
-                var on = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.34f);
-                var off = new Color(1f, 1f, 1f, 0.06f);
-                if (bpmBg != null) bpmBg.color = _speedIsBpm ? on : off;
-                if (mulBg != null) mulBg.color = _speedIsBpm ? off : on;
-            };
-            bpmBg = MakeModeBtn(_promptGo, Loc.T("BPM"), pad, -modeY, halfW, modeH, () =>
-            { if (!_speedIsBpm && (field.text == "2" || string.IsNullOrEmpty(field.text))) field.text = "100"; _speedIsBpm = true; syncMode(); });
-            mulBg = MakeModeBtn(_promptGo, Loc.T("Multiplier"), pad + halfW + 6f, -modeY, halfW, modeH, () =>
-            { if (_speedIsBpm && (field.text == "100" || string.IsNullOrEmpty(field.text))) field.text = "2"; _speedIsBpm = false; syncMode(); });
-            syncMode();
-
-            var sGo = new GameObject("Status", typeof(RectTransform));
-            sGo.transform.SetParent(_promptGo.transform, false);
-            var sr = (RectTransform)sGo.transform;
-            sr.anchorMin = new Vector2(0f, 1f); sr.anchorMax = new Vector2(1f, 1f);
-            sr.pivot = new Vector2(0.5f, 1f);
-            sr.offsetMin = new Vector2(pad, -(statusY + 16f)); sr.offsetMax = new Vector2(-pad, -statusY);
-            var status = UIBuilder.Tmp(sGo, "", 10.5f, TextAnchor.MiddleLeft, Theme.DangerText);
-            status.raycastTarget = false;
-
+            TMP_InputField[] fields = null;
+            TextMeshProUGUI status = null;
             Action tryOk = () =>
             {
-                if (!ExprEval.TryEval(field.text, out double v)) { status.text = Loc.T("check the value"); return; }
+                if (!ExprEval.TryEval(fields[0].text, out double v)) { status.text = Loc.T("check the value"); return; }
                 bool isBpm = _speedIsBpm;
                 ClosePrompt();
                 var edit = SafeEditor();
@@ -478,13 +403,26 @@ namespace Sapphire
                 }
                 Notify(edit, isBpm ? ("Speed · " + Trim(v) + " BPM") : ("Speed · ×" + Trim(v)));
             };
-            field.onSubmit.AddListener(_ => tryOk());
-
-            MakeTextBtn(_promptGo, Loc.T("Place"), w - pad - 84f, pad, 84f, btnH,
-                new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.34f), () => { Deselect(); tryOk(); });
-            MakeTextBtn(_promptGo, Loc.T("Cancel"), pad, pad, 78f, btnH,
-                new Color(1f, 1f, 1f, 0.07f), () => { Deselect(); ClosePrompt(); });
-
+            _promptGo = Theme.Panels.Prompt(_root, new EditorPanels.Ask
+            {
+                Title = Loc.T("Set speed"), Ok = Loc.T("Place"),
+                Values = new[] { _speedIsBpm ? "100" : "2" },
+                Modes = new[] { Loc.T("BPM"), Loc.T("Multiplier") }, Mode = _speedIsBpm ? 0 : 1,
+                PickMode = i =>
+                {
+                    Deselect();
+                    var f = fields[0];
+                    bool bpm = i == 0;
+                    if (bpm && !_speedIsBpm && (f.text == "2" || string.IsNullOrEmpty(f.text))) f.text = "100";
+                    if (!bpm && _speedIsBpm && (f.text == "100" || string.IsNullOrEmpty(f.text))) f.text = "2";
+                    _speedIsBpm = bpm;
+                },
+                Confirm = () => { Deselect(); tryOk(); },
+                Cancel = () => { Deselect(); ClosePrompt(); },
+            }, out fields, out status);
+            fields[0].onSubmit.AddListener(_ => tryOk());
+            _promptFields = fields;
+            var field = fields[0];
             try { field.ActivateInputField(); } catch { }
         }
 
@@ -778,11 +716,7 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 946; // above panels, below the toolbar/popups/dropdown/master
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
 
             var rootGo = new GameObject("Root", typeof(RectTransform));
@@ -912,7 +846,7 @@ namespace Sapphire
             r.offsetMin = Vector2.zero; r.offsetMax = Vector2.zero;
             var bg = go.AddComponent<RoundedRectGraphic>();
             bg.Radius = 2f;
-            bg.color = new Color(1f, 1f, 1f, 0.10f);
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             // Real ▲▼ glyphs: SapphireSymbols rides the panel font as a fallback, so these are
             // no longer the kind of character the user's fonts drop.
@@ -922,7 +856,7 @@ namespace Sapphire
             lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
             lr.offsetMin = lr.offsetMax = Vector2.zero;
             UIBuilder.Tmp(lGo, up ? "\u25B2" : "\u25BC", 7f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-            go.AddComponent<Hover>().Init(bg, bg.color, new Color(1f, 1f, 1f, 0.24f));
+            go.AddComponent<Hover>().Init(bg, bg.color, UI.Theme.ButtonHover);
             ClickHandler.Attach(go, onClick);
             HoverTip.Attach(go, Loc.T(up ? "One more repeat" : "One fewer repeat"));
         }
@@ -1099,10 +1033,10 @@ namespace Sapphire
             pos = ClampPad(pos, w, h);
             rr.anchoredPosition = pos;
             var bg = root.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
-            bg.color = new Color(0.10f, 0.10f, 0.12f, 0.98f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true; // swallow clicks so tiles aren't placed under the pad
             pw.Root = root;
 
@@ -1114,8 +1048,8 @@ namespace Sapphire
             hr.pivot = new Vector2(0.5f, 1f);
             hr.offsetMin = new Vector2(0f, -28f); hr.offsetMax = new Vector2(0f, 0f);
             var hbg = header.AddComponent<RoundedRectGraphic>();
-            hbg.Radius = 9f;
-            hbg.color = new Color(1f, 1f, 1f, 0.05f);
+            hbg.Radius = UI.Theme.Corner;
+            hbg.color = UI.Theme.RowBg;
             hbg.raycastTarget = true;
             header.AddComponent<DragHandle>();
 
@@ -1153,10 +1087,8 @@ namespace Sapphire
             const float placeW = 64f, repsW = 48f;
             fr.offsetMin = new Vector2(pad, rowY + rowH + 6f); fr.offsetMax = new Vector2(-pad - placeW - 6f, -34f);
             var fbg = fieldGo.AddComponent<RoundedRectGraphic>();
-            fbg.Radius = 5f;
-            fbg.color = new Color(1f, 1f, 1f, 0.07f);
-            fbg.BorderWidth = 1f;
-            fbg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            fbg.Radius = UI.Theme.Corner;
+            fbg.color = UI.Theme.Field;
             fbg.raycastTarget = true;
             fieldGo.AddComponent<RectMask2D>();
             var codeGo = new GameObject("Code", typeof(RectTransform));
@@ -1260,10 +1192,8 @@ namespace Sapphire
             rpr.anchoredPosition = new Vector2(repsLeft, 0f);
             rpr.sizeDelta = new Vector2(repsW, 0f);
             var rpbg = repsGo.AddComponent<RoundedRectGraphic>();
-            rpbg.Radius = 5f;
-            rpbg.color = new Color(1f, 1f, 1f, 0.07f);
-            rpbg.BorderWidth = 1f;
-            rpbg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            rpbg.Radius = UI.Theme.Corner;
+            rpbg.color = UI.Theme.Field;
             rpbg.raycastTarget = true;
             var rptGo = new GameObject("Text", typeof(RectTransform));
             rptGo.transform.SetParent(repsGo.transform, false);
@@ -1289,10 +1219,8 @@ namespace Sapphire
             pr.anchoredPosition = new Vector2(-pad, -34f);
             pr.sizeDelta = new Vector2(placeW, 32f);
             var pbg = placeGo.AddComponent<RoundedRectGraphic>();
-            pbg.Radius = 6f;
-            pbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.34f);
-            pbg.BorderWidth = 1f;
-            pbg.BorderColor = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.5f);
+            pbg.Radius = UI.Theme.Corner;
+            pbg.color = PrimaryFill;
             pbg.raycastTarget = true;
             var plGo = new GameObject("L", typeof(RectTransform));
             plGo.transform.SetParent(placeGo.transform, false);
@@ -1300,7 +1228,7 @@ namespace Sapphire
             plr.anchorMin = Vector2.zero; plr.anchorMax = Vector2.one;
             plr.offsetMin = Vector2.zero; plr.offsetMax = Vector2.zero;
             UIBuilder.Tmp(plGo, Loc.T("Place"), 12.5f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-            placeGo.AddComponent<Hover>().Init(pbg, pbg.color, new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.5f));
+            placeGo.AddComponent<Hover>().Init(pbg, pbg.color, PrimaryHot);
             ClickHandler.Attach(placeGo, () => { Deselect(); DoPlace(pw); });
 
             // Enter in the field places too (keeps hands on the keyboard).
@@ -1390,15 +1318,15 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(6f, -6f);
             r.sizeDelta = new Vector2(22f, 22f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.9f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = Theme.Accent;
             bg.raycastTarget = false;
             var lGo = new GameObject("N", typeof(RectTransform));
             lGo.transform.SetParent(go.transform, false);
             var lr = (RectTransform)lGo.transform;
             lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
             lr.offsetMin = lr.offsetMax = Vector2.zero;
-            UIBuilder.Tmp(lGo, n.ToString(), 13f, TextAnchor.MiddleCenter, Color.black).raycastTarget = false;
+            UIBuilder.Tmp(lGo, n.ToString(), 13f, TextAnchor.MiddleCenter, AccentText).raycastTarget = false;
             pw.Badge = go;
         }
 
@@ -1424,7 +1352,7 @@ namespace Sapphire
         {
             if (pw == null || pw.TwirlBtn == null) return;
             PanelKit.HeadBtnRest(pw.TwirlBtn, pw.FlipFirst
-                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f) : Color.clear);
+                ? UI.Theme.Selected : Color.clear);
         }
 
         /* THE RUN AS IT WILL ACTUALLY BE PLACED: `reps` copies of the unit, with the very first
@@ -1508,81 +1436,8 @@ namespace Sapphire
             EnsureCanvas();
             ClosePrompt();
             int n = labels.Length;
-            const float w = 260f, pad = 12f, rowH = 34f, headH = 30f, btnH = 32f;
-            float h = headH + n * (rowH + 6f) + 20f + btnH + pad;
-
-            _promptGo = new GameObject("Prompt", typeof(RectTransform));
-            _promptGo.transform.SetParent(_root, false);
-            var rr = (RectTransform)_promptGo.transform;
-            rr.anchorMin = rr.anchorMax = new Vector2(0.5f, 0.5f);
-            rr.pivot = new Vector2(0.5f, 0.5f);
-            rr.sizeDelta = new Vector2(w, h);
-            rr.anchoredPosition = Vector2.zero;
-            var bg = _promptGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 10f;
-            bg.color = new Color(0.10f, 0.10f, 0.12f, 0.99f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f);
-            bg.raycastTarget = true;
-
-            var tGo = new GameObject("Title", typeof(RectTransform));
-            tGo.transform.SetParent(_promptGo.transform, false);
-            var tr = (RectTransform)tGo.transform;
-            tr.anchorMin = new Vector2(0f, 1f); tr.anchorMax = new Vector2(1f, 1f);
-            tr.pivot = new Vector2(0.5f, 1f);
-            tr.offsetMin = new Vector2(pad, -headH); tr.offsetMax = new Vector2(-pad, -6f);
-            UIBuilder.Tmp(tGo, Loc.T(title), 14f, TextAnchor.MiddleLeft, Theme.Text).raycastTarget = false;
-
-            var fields = new TMP_InputField[n];
+            TMP_InputField[] fields = null;
             TextMeshProUGUI status = null;
-            float y = -headH - 6f;
-            for (int i = 0; i < n; i++)
-            {
-                var lGo = new GameObject("Lbl", typeof(RectTransform));
-                lGo.transform.SetParent(_promptGo.transform, false);
-                var lr = (RectTransform)lGo.transform;
-                lr.anchorMin = new Vector2(0f, 1f); lr.anchorMax = new Vector2(0f, 1f);
-                lr.pivot = new Vector2(0f, 1f);
-                lr.anchoredPosition = new Vector2(pad, y);
-                lr.sizeDelta = new Vector2(60f, rowH);
-                UIBuilder.Tmp(lGo, Loc.T(labels[i]), 13f, TextAnchor.MiddleLeft, Theme.TextMuted).raycastTarget = false;
-
-                var fGo = new GameObject("F", typeof(RectTransform));
-                fGo.transform.SetParent(_promptGo.transform, false);
-                var frt = (RectTransform)fGo.transform;
-                frt.anchorMin = new Vector2(1f, 1f); frt.anchorMax = new Vector2(1f, 1f);
-                frt.pivot = new Vector2(1f, 1f);
-                frt.anchoredPosition = new Vector2(-pad, y - 3f);
-                frt.sizeDelta = new Vector2(w - pad * 2f - 66f, rowH - 6f);
-                var fbg = fGo.AddComponent<RoundedRectGraphic>();
-                fbg.Radius = 5f;
-                fbg.color = new Color(1f, 1f, 1f, 0.07f);
-                fbg.BorderWidth = 1f;
-                fbg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
-                fbg.raycastTarget = true;
-                var ftGo = new GameObject("Text", typeof(RectTransform));
-                ftGo.transform.SetParent(fGo.transform, false);
-                var ftr = (RectTransform)ftGo.transform;
-                ftr.anchorMin = Vector2.zero; ftr.anchorMax = Vector2.one;
-                ftr.offsetMin = new Vector2(8f, 0f); ftr.offsetMax = new Vector2(-8f, 0f);
-                var ftxt = UIBuilder.Tmp(ftGo, defaults[i], 14f, TextAnchor.MiddleLeft, Theme.Text);
-                ftxt.richText = false;
-                var field = UIBuilder.BuildInputField(fGo, ftxt);
-                field.lineType = TMP_InputField.LineType.SingleLine;
-                field.text = defaults[i];
-                fields[i] = field;
-                y -= rowH + 6f;
-            }
-
-            var sGo = new GameObject("Status", typeof(RectTransform));
-            sGo.transform.SetParent(_promptGo.transform, false);
-            var sr = (RectTransform)sGo.transform;
-            sr.anchorMin = new Vector2(0f, 1f); sr.anchorMax = new Vector2(1f, 1f);
-            sr.pivot = new Vector2(0.5f, 1f);
-            sr.offsetMin = new Vector2(pad, y - 16f); sr.offsetMax = new Vector2(-pad, y);
-            status = UIBuilder.Tmp(sGo, "", 10.5f, TextAnchor.MiddleLeft, Theme.DangerText);
-            status.raycastTarget = false;
-
             Action tryOk = () =>
             {
                 var vals = new double[n];
@@ -1592,14 +1447,16 @@ namespace Sapphire
                 var cb = onOk; ClosePrompt();
                 try { cb(vals); } catch (Exception ex) { SapphireLog.Log("QuickChart prompt: " + ex.Message); }
             };
+            var shown = new string[n];
+            for (int i = 0; i < n; i++) shown[i] = Loc.T(labels[i]);
+            _promptGo = Theme.Panels.Prompt(_root, new EditorPanels.Ask
+            {
+                Title = Loc.T(title), Ok = Loc.T("Place"), Labels = shown, Values = defaults,
+                Confirm = () => { Deselect(); tryOk(); },
+                Cancel = () => { Deselect(); ClosePrompt(); },
+            }, out fields, out status);
             for (int i = 0; i < n; i++) fields[i].onSubmit.AddListener(_ => tryOk());
             _promptFields = fields; // Tab cycles between them
-
-            // OK / Cancel
-            MakeTextBtn(_promptGo, Loc.T("Place"), w - pad - 84f, pad, 84f, btnH,
-                new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.34f), () => { Deselect(); tryOk(); });
-            MakeTextBtn(_promptGo, Loc.T("Cancel"), pad, pad, 78f, btnH,
-                new Color(1f, 1f, 1f, 0.07f), () => { Deselect(); ClosePrompt(); });
 
             try { fields[0].ActivateInputField(); } catch { }
         }
@@ -1643,10 +1500,8 @@ namespace Sapphire
             r.pivot = new Vector2(0f, 0.5f);
             r.anchoredPosition = new Vector2(x, 0f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(1f, 1f, 1f, 0.08f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             var lGo = new GameObject("L", typeof(RectTransform));
             lGo.transform.SetParent(go.transform, false);
@@ -1657,64 +1512,9 @@ namespace Sapphire
             t.raycastTarget = false;
             float w = Mathf.Ceil(t.preferredWidth) + 20f;
             r.sizeDelta = new Vector2(w, 0f);
-            go.AddComponent<Hover>().Init(bg, bg.color, new Color(1f, 1f, 1f, 0.16f));
+            go.AddComponent<Hover>().Init(bg, bg.color, UI.Theme.ButtonHover);
             ClickHandler.Attach(go, onClick);
             return w;
-        }
-
-        private static void MakeTextBtn(GameObject parent, string label, float x, float yBottom,
-            float w, float h, Color baseCol, Action onClick)
-        {
-            var go = new GameObject("Btn", typeof(RectTransform));
-            go.transform.SetParent(parent.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 0f); r.anchorMax = new Vector2(0f, 0f);
-            r.pivot = new Vector2(0f, 0f);
-            r.anchoredPosition = new Vector2(x, yBottom);
-            r.sizeDelta = new Vector2(w, h);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = baseCol;
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            bg.raycastTarget = true;
-            var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = Vector2.zero; lr.offsetMax = Vector2.zero;
-            UIBuilder.Tmp(lGo, label, 13f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-            var hi = baseCol; hi.a = Mathf.Min(1f, baseCol.a + 0.12f);
-            go.AddComponent<Hover>().Init(bg, baseCol, hi);
-            ClickHandler.Attach(go, onClick);
-        }
-
-        // Top-anchored segmented button (Set-speed mode toggle). Colour is driven by the caller's
-        // syncMode (accent = selected), so no hover tint (it would fight the selection colour).
-        private static RoundedRectGraphic MakeModeBtn(GameObject parent, string label, float x, float yTop,
-            float w, float h, Action onClick)
-        {
-            var go = new GameObject("Mode", typeof(RectTransform));
-            go.transform.SetParent(parent.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, yTop);
-            r.sizeDelta = new Vector2(w, h);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(1f, 1f, 1f, 0.06f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
-            bg.raycastTarget = true;
-            var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = Vector2.zero; lr.offsetMax = Vector2.zero;
-            UIBuilder.Tmp(lGo, label, 13f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-            ClickHandler.Attach(go, () => { Deselect(); onClick(); });
-            return bg;
         }
 
         // Pointer hover tint for the pad/prompt buttons.
@@ -1858,7 +1658,7 @@ namespace Sapphire
             if (_inline.Root.transform.localScale.x != k) _inline.Root.transform.localScale = new Vector3(k, k, 1f);
 
             bool bad = _inline.Field.text.Trim().Length > 0 && ParseAngles(_inline.Field.text) == null;
-            var border = bad ? Theme.DangerText : new Color(1f, 1f, 1f, 0.14f);
+            var border = bad ? Theme.DangerText : UI.Theme.Field;   // the outline only shows an error
             if (_inlineFieldBg.BorderColor != border) { _inlineFieldBg.BorderColor = border; _inlineFieldBg.SetVerticesDirty(); }
             // Enter with nothing focused places again (the game's own Enter is muted by ArbitraryPatch).
             if (!_picking && !FieldNav.Typing && !ConfirmBox.OwnsKeys
@@ -1888,11 +1688,7 @@ namespace Sapphire
             _inlineCanvas = _inlineCanvasGo.AddComponent<Canvas>();
             _inlineCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _inlineCanvas.sortingOrder = 880;   // over the level, under every Sapphire window
-            var scaler = _inlineCanvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_inlineCanvasGo);
             _inlineCanvasGo.AddComponent<GraphicRaycaster>();
 
             // Right to left: place (⏎), flip the first tile's twirl, clear — the floating pad's verbs.
@@ -1905,10 +1701,10 @@ namespace Sapphire
             rr.pivot = new Vector2(0.5f, 0.5f);
             rr.sizeDelta = new Vector2(w, h);
             var bg = rootGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 15f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.94f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             var fieldGo = new GameObject("Field", typeof(RectTransform));
@@ -1917,10 +1713,10 @@ namespace Sapphire
             fr.anchorMin = Vector2.zero; fr.anchorMax = Vector2.one;
             fr.offsetMin = new Vector2(pad, pad); fr.offsetMax = new Vector2(-pad - sq * 3f - gap * 3f, -pad);
             _inlineFieldBg = fieldGo.AddComponent<RoundedRectGraphic>();
-            _inlineFieldBg.Radius = 8f;
-            _inlineFieldBg.color = new Color(1f, 1f, 1f, 0.06f);
+            _inlineFieldBg.Radius = UI.Theme.Corner;
+            _inlineFieldBg.color = UI.Theme.Field;
             _inlineFieldBg.BorderWidth = 1f;
-            _inlineFieldBg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            _inlineFieldBg.BorderColor = UI.Theme.Field;
             _inlineFieldBg.raycastTarget = true;
             fieldGo.AddComponent<RectMask2D>();
 
@@ -1959,11 +1755,11 @@ namespace Sapphire
             gr.anchoredPosition = new Vector2(-pad, 0f);
             gr.sizeDelta = new Vector2(sq, sq);
             var gbg = goBtn.AddComponent<RoundedRectGraphic>();
-            gbg.Radius = 8f;
-            gbg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.55f);
+            gbg.Radius = UI.Theme.Corner;
+            gbg.color = PrimaryFill;
             gbg.raycastTarget = true;
             PanelKit.Icon(goBtn, "enter", Theme.Text, sq * 0.6f);
-            goBtn.AddComponent<Hover>().Init(gbg, gbg.color, new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.8f));
+            goBtn.AddComponent<Hover>().Init(gbg, gbg.color, PrimaryHot);
             ClickHandler.Attach(goBtn, () => { if (_inline != null) DoPlace(_inline); });
 
             // Both hand the caret back, so the next keystroke still lands in the field.
@@ -1983,7 +1779,11 @@ namespace Sapphire
             rootGo.SetActive(false);
         }
 
-        private static readonly Color InlineKeyRest = new Color(1f, 1f, 1f, 0.06f);
+        private static Color InlineKeyRest => UI.Theme.ButtonBg;
+        private static Color AccentText => UI.Theme.Overlays.Skin[Facet.Role.AccentText];
+        // Place and Go wear the suite menu's lit tile (SapphireMenu.MuteTiles), like every palette's primary button.
+        private static Color PrimaryFill { get { var s = UI.Theme.Overlays.Skin; return Color.Lerp(s[Facet.Role.RowHover], s[Facet.Role.Accent], .4f); } }
+        private static Color PrimaryHot { get { var s = UI.Theme.Overlays.Skin; return Color.Lerp(s[Facet.Role.RowHover], s[Facet.Role.Accent], .55f); } }
 
         // A title-bar button reshaped into a square key `side` wide, `right` in from the pad's edge.
         private static RoundedRectGraphic InlineKey(RoundedRectGraphic wash, float right, float side)
@@ -1992,7 +1792,7 @@ namespace Sapphire
             r.anchorMin = r.anchorMax = r.pivot = new Vector2(1f, 0.5f);
             r.anchoredPosition = new Vector2(-right, 0f);
             r.sizeDelta = new Vector2(side, side);
-            wash.Radius = 8f;
+            wash.Radius = UI.Theme.Corner;
             PanelKit.HeadBtnRest(wash, InlineKeyRest);
             var icon = r.Find("Icon") as RectTransform;
             if (icon != null) icon.sizeDelta = new Vector2(side * 0.6f, side * 0.6f);

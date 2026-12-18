@@ -42,7 +42,7 @@ namespace Sapphire
         internal static void OpenTopic(string key)
         {
             EnsureUi();
-            _canvasGo.SetActive(true);
+            UI.UiAnim.Open(_canvasGo, false);
             _open = true;
             ShowTopic(Topics.ContainsKey(key) ? key : "__intro");
         }
@@ -60,12 +60,12 @@ namespace Sapphire
             if (target != null)
             {
                 PositionFrame(target);
-                if (!_frameRect.gameObject.activeSelf) _frameRect.gameObject.SetActive(true);
+                UI.UiAnim.Open(_frameRect.gameObject, UI.UiAnim.Kind.Fade);
                 if (Input.GetMouseButtonDown(0) && !OverPanel()) ShowTopic(topicKey);
             }
             else
             {
-                if (_frameRect != null && _frameRect.gameObject.activeSelf) _frameRect.gameObject.SetActive(false);
+                if (_frameRect != null) UI.UiAnim.Close(_frameRect.gameObject, false, false);
             }
         }
 
@@ -79,14 +79,14 @@ namespace Sapphire
         private static void Open()
         {
             EnsureUi();
-            _canvasGo.SetActive(true);
+            UI.UiAnim.Open(_canvasGo, false);
             _open = true;
             ShowTopic("__intro");
         }
 
         private static void Close()
         {
-            if (_canvasGo != null) _canvasGo.SetActive(false);
+            UI.UiAnim.Close(_canvasGo, false);
             _open = false;
         }
 
@@ -168,9 +168,8 @@ namespace Sapphire
                 kv.Value.color = kv.Key == key ? _rowSelColor : _rowBaseColor;
         }
 
-        private static readonly Color _rowBaseColor = new Color(1f, 1f, 1f, 0.025f);
-        private static readonly Color _rowSelColor =
-            new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.20f);
+        private static Color _rowBaseColor => UI.Theme.RowBg;
+        private static Color _rowSelColor => UI.Theme.Selected;
 
         // ── UI ──────────────────────────────────────────────────────────────
         private static void EnsureUi()
@@ -183,11 +182,7 @@ namespace Sapphire
             canvas.sortingOrder = 960; // ABOVE every Sapphire canvas (toolbar 953…master 958) so the
                                        // blocker actually swallows the click — else clicking a tool in
                                        // help mode both showed its topic AND activated the tool.
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
             _canvasRect = (RectTransform)_canvasGo.transform;
 
@@ -208,7 +203,7 @@ namespace Sapphire
             _frameRect.anchorMin = _frameRect.anchorMax = new Vector2(0.5f, 0.5f);
             _frameRect.pivot = new Vector2(0.5f, 0.5f);
             _frame = frameGo.AddComponent<RoundedRectGraphic>();
-            _frame.Radius = 8f;
+            _frame.Radius = UI.Theme.Corner;
             _frame.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.12f);
             _frame.BorderWidth = 2f;
             _frame.BorderColor = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.9f);
@@ -225,10 +220,10 @@ namespace Sapphire
             _panelRect.anchoredPosition = new Vector2(-16f, 0f);
             _panelRect.sizeDelta = new Vector2(380f, 560f);
             var pbg = panelGo.AddComponent<RoundedRectGraphic>();
-            pbg.Radius = 12f;
-            pbg.color = new Color(0.07f, 0.07f, 0.09f, 0.97f);
+            pbg.Radius = UI.Theme.Corner;
+            pbg.color = UI.Theme.Panel;
             pbg.BorderWidth = 1f;
-            pbg.BorderColor = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f);
+            pbg.BorderColor = UI.Theme.PanelBorder;
             pbg.raycastTarget = true;
 
             var titleGo = new GameObject("Title", typeof(RectTransform));
@@ -251,10 +246,8 @@ namespace Sapphire
             er.anchoredPosition = new Vector2(-10f, -10f);
             er.sizeDelta = new Vector2(56f, 22f);
             var ebg = exitGo.AddComponent<RoundedRectGraphic>();
-            ebg.Radius = 6f;
-            ebg.color = new Color(1f, 1f, 1f, 0.07f);
-            ebg.BorderWidth = 1f;
-            ebg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            ebg.Radius = UI.Theme.Corner;
+            ebg.color = UI.Theme.ButtonBg;
             ebg.raycastTarget = true;
             var elGo = new GameObject("L", typeof(RectTransform));
             elGo.transform.SetParent(exitGo.transform, false);
@@ -313,10 +306,10 @@ namespace Sapphire
             _indexPanelRect.anchoredPosition = new Vector2(16f, 0f);
             _indexPanelRect.sizeDelta = new Vector2(300f, 560f);
             var pbg = panelGo.AddComponent<RoundedRectGraphic>();
-            pbg.Radius = 12f;
-            pbg.color = new Color(0.07f, 0.07f, 0.09f, 0.97f);
+            pbg.Radius = UI.Theme.Corner;
+            pbg.color = UI.Theme.Panel;
             pbg.BorderWidth = 1f;
-            pbg.BorderColor = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f);
+            pbg.BorderColor = UI.Theme.PanelBorder;
             pbg.raycastTarget = true;
 
             // draggable header strip — drag it to move the whole Contents window
@@ -327,8 +320,8 @@ namespace Sapphire
             hdr.pivot = new Vector2(0.5f, 1f);
             hdr.offsetMin = new Vector2(0f, -34f); hdr.offsetMax = new Vector2(0f, 0f);
             var hbg = headGo.AddComponent<RoundedRectGraphic>();
-            hbg.Radius = 12f;
-            hbg.color = new Color(1f, 1f, 1f, 0.04f);
+            hbg.Radius = UI.Theme.Corner;
+            hbg.color = UI.Theme.RowBg;
             hbg.raycastTarget = true; // the drag surface
             headGo.AddComponent<UI.DragHandle>();
 
@@ -351,10 +344,8 @@ namespace Sapphire
             fr.anchoredPosition = new Vector2(0f, -42f);
             fr.sizeDelta = new Vector2(0f, 26f);
             var fbg = fieldGo.AddComponent<RoundedRectGraphic>();
-            fbg.Radius = 5f;
-            fbg.color = new Color(1f, 1f, 1f, 0.07f);
-            fbg.BorderWidth = 1f;
-            fbg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            fbg.Radius = UI.Theme.Corner;
+            fbg.color = UI.Theme.Field;
             fbg.raycastTarget = true;
             var stGo = new GameObject("T", typeof(RectTransform));
             stGo.transform.SetParent(fieldGo.transform, false);
@@ -468,7 +459,7 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(0f, y);
             r.sizeDelta = new Vector2(0f, h);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
+            bg.Radius = UI.Theme.Corner;
             bg.color = _rowBaseColor;
             bg.raycastTarget = true;
             _indexRows[key] = bg;
@@ -817,7 +808,7 @@ While an event or Inspector tool is active, right-click belongs to that tool ins
 Manages the selected tile's filter events: the left sidebar lists the tile's filter events and a searchable list of the ~300 advanced filters by category (legacy SetFilter events get the game's localized filter list instead); the right sidebar holds the event's settings and the filter's parameters. Nothing else needs to be open.
 
 <b>How to use</b>
-It belongs to the timeline's FILTER mode: entering FILTER pins it to the left sidebar and Filter settings to the right, each its side's only tab, and hides the event palette, the decoration panel and the event settings panel; leaving FILTER closes it and brings them all back as they were. Other modes never touch the layout. The Events palette's Filter manager row, a filter event's page in the event panel and the Filters… chip by the game's panel open it too, switching the timeline to FILTER. It follows the tile selection. Opening adds nothing: clicking a filter applies it to the highlighted event (undo works), and on a tile with no filter event it adds one first. + New filter event adds another; × on a row deletes it. Filter settings on the right edits the highlighted event's fields and the filter's parameters (empty field = not overridden). ◉ Preview shows the filters play mode would have on at the selected tile; while it is on, hovering a filter in the list shows that filter alone until the pointer leaves it.
+It belongs to the timeline's FILTER mode: entering FILTER pins it to the left sidebar and Filter settings to the right, each its side's only tab, and hides the event palette, the decoration panel and the event settings panel; leaving FILTER closes it and brings them all back as they were. Other modes never touch the layout. The Events palette's Filter manager row, a filter event's page in the event panel and the Filters… chip by the game's panel open it too, switching the timeline to FILTER. It follows the tile selection. Opening adds nothing: clicking a filter applies it to the highlighted event (undo works), and on a tile with no filter event it adds one first. + New filter event adds another; × on a row deletes it. Filter settings on the right edits the highlighted event's fields and the filter's parameters (empty field = not overridden). ◉ Preview shows the filters play mode would have on at the selected tile. Hovering a filter in the list, with Preview on or off, shows that filter alone until the pointer leaves it.
 
 <b>Keys</b>
 None: switch the timeline out of FILTER mode to close it.");
@@ -833,7 +824,7 @@ Sapphire-styled version of the editor's popups; buttons proxy the game's own.");
 Event timeline on real song time: markers by category, playhead, zoom, transport (play/rewind · clock · BPM), mode chip (EDIT/PLAY toggle · difficulty · NO FAIL · AUTO).
 
 <b>How to use</b>
-Click a marker — jumps to its tile and opens that exact event. Click empty strip — moves the playhead (drag to scrub). Wheel pans when zoomed.
+Click a marker — jumps to its tile and opens that exact event. Click empty strip — moves the playhead (drag to scrub). Wheel pans when zoomed; Ctrl/Cmd + wheel zooms. Click a lane's name to show only that lane; click it again to show them all. Drag the thin line under a lane's name to change that lane's height.
 
 <b>Modes</b>
 The mode button under the zoom controls switches between NORMAL / CAM / DECO / FILTER — the CDF workspaces. In help mode, click that button for details; the CAM workspace guide covers keyframe editing.

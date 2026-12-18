@@ -403,7 +403,9 @@ namespace Sapphire
                     UI.PanelKit.RailsEnabled = rails;
                     float below = 0f;
                     try { below = EditorEvents.BottomChromeTop; } catch { }
-                    UI.PanelKit.TickDocks(56f, below > 0f ? below : 12f);
+                    // Docks start flush under the top band when it is up.
+                    float top = EditorChrome.BandShown ? EditorMasterSwitch.BandH : 56f;
+                    UI.PanelKit.TickDocks(top, below > 0f ? below : 12f);
                 }
 
                 if (++_perfFrames >= 900) // ≈15s at 60fps

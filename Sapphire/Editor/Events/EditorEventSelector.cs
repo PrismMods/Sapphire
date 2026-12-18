@@ -25,14 +25,15 @@ namespace Sapphire
     {
         private static readonly PanelKit K = new PanelKit("SapphireEventSelector", 905, PanelW, focusable: true);
         private const float PanelW = 264f;
-        private const float Pad = PanelKit.Pad, RowH = 26f, Gap = 3f;
-        private const float RailW = 34f;
+        private const float Pad = PanelKit.Pad;
 
         private static Vector2 _size = new Vector2(PanelW, 560f);
         private static RectTransform _viewport, _content;
         private static TMP_InputField _searchField;
         private static float _scroll;
         private static int _cat;
+        private static readonly List<int> _recent = new List<int>();   // newest first, this session
+        private const int RecentMax = 6;
         private static string _search = "";
         private static bool _userHidden;
         private static int _lastArmed = int.MinValue;
@@ -239,118 +240,31 @@ namespace Sapphire
             ResizeHandle.AttachAll(panel, true, 200f, 240f);
             K.OnDragEnd = () => K.SnapDockOnDragEnd();
 
-            // search field under the header
-            var sGo = new GameObject("Search", typeof(RectTransform));
-            sGo.transform.SetParent(K.PanelGo.transform, false);
-            var sr = (RectTransform)sGo.transform;
-            sr.anchorMin = new Vector2(0f, 1f); sr.anchorMax = new Vector2(1f, 1f);
-            sr.pivot = new Vector2(0.5f, 1f);
-            // 6 between header, search, rail and list on every side; list rows' right edge on the search's
-            sr.offsetMin = new Vector2(Pad, -60f); sr.offsetMax = new Vector2(-Pad, -34f);
-            var sbg = sGo.AddComponent<RoundedRectGraphic>();
-            sbg.Radius = 6f;
-            sbg.color = new Color(1f, 1f, 1f, 0.07f);
-            sbg.raycastTarget = true;
-            var stGo = new GameObject("T", typeof(RectTransform));
-            stGo.transform.SetParent(sGo.transform, false);
-            var str = (RectTransform)stGo.transform;
-            str.anchorMin = Vector2.zero; str.anchorMax = Vector2.one;
-            str.offsetMin = new Vector2(8f, 0f); str.offsetMax = new Vector2(-8f, 0f);
-            var stxt = UIBuilder.Tmp(stGo, _search, 12.5f, TextAnchor.MiddleLeft, Theme.Text);
-            stxt.richText = false;
-            _searchField = UIBuilder.BuildInputField(sGo, stxt);
-            _searchField.lineType = TMP_InputField.LineType.SingleLine;
-            _searchField.SetTextWithoutNotify(_search);
-            _searchField.onValueChanged.AddListener(v =>
-            {
-                _search = v ?? "";
-                _scroll = 0f;
-                _listDirty = true;   // list only — the field itself must survive
-            });
-            var phGo = new GameObject("PH", typeof(RectTransform));
-            phGo.transform.SetParent(sGo.transform, false);
-            var phr = (RectTransform)phGo.transform;
-            phr.anchorMin = Vector2.zero; phr.anchorMax = Vector2.one;
-            phr.offsetMin = new Vector2(8f, 0f); phr.offsetMax = new Vector2(-8f, 0f);
-            var ph = UIBuilder.Tmp(phGo, Loc.T("Search events"), 12.5f, TextAnchor.MiddleLeft,
-                new Color(1f, 1f, 1f, 0.28f));
-            ph.raycastTarget = false;
-            _searchField.placeholder = ph;
-
-            // category icon rail (persistent; dimmed by tint sync while searching)
-            _railBgs.Clear();
-            float cy = -66f;
+            var cats = new List<EditorPanels.Category>();
             for (int i = 0; i < _catIds.Count; i++)
             {
                 int idx = i;
-                var cGo = new GameObject("Cat", typeof(RectTransform));
-                cGo.transform.SetParent(K.PanelGo.transform, false);
-                var cr = (RectTransform)cGo.transform;
-                cr.anchorMin = cr.anchorMax = new Vector2(0f, 1f);
-                cr.pivot = new Vector2(0f, 1f);
-                cr.anchoredPosition = new Vector2(Pad, cy);
-                cr.sizeDelta = new Vector2(RailW - 4f, RailW - 4f);
-                var cbg = cGo.AddComponent<RoundedRectGraphic>();
-                cbg.Radius = 6f;
-                cbg.raycastTarget = true;
-                _railBgs.Add(cbg);
-                var icon = CatIcon(_catIds[i]);
-                if (icon != null)
+                cats.Add(new EditorPanels.Category
                 {
-                    var iGo = new GameObject("I", typeof(RectTransform));
-                    iGo.transform.SetParent(cGo.transform, false);
-                    var ir = (RectTransform)iGo.transform;
-                    ir.anchorMin = Vector2.zero; ir.anchorMax = Vector2.one;
-                    ir.offsetMin = new Vector2(5f, 5f); ir.offsetMax = new Vector2(-5f, -5f);
-                    var img = iGo.AddComponent<Image>();
-                    img.sprite = icon;
-                    img.preserveAspect = true;
-                    img.raycastTarget = false;
-                }
-                else
-                {
-                    var lGo = new GameObject("L", typeof(RectTransform));
-                    lGo.transform.SetParent(cGo.transform, false);
-                    var lr = (RectTransform)lGo.transform;
-                    lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-                    lr.offsetMin = lr.offsetMax = Vector2.zero;
-                    var lt = UIBuilder.Tmp(lGo, CatName(_catIds[i]).Substring(0, 1), 12f,
-                        TextAnchor.MiddleCenter, Theme.Text);
-                    lt.raycastTarget = false;
-                }
-                UI.HoverTip.Attach(cGo, CatName(_catIds[i]));
-                UI.ClickHandler.Attach(cGo, () =>
-                {
-                    _cat = idx;
-                    _scroll = 0f;
-                    // picking a category ends a search — matches Adobe palettes
-                    _search = "";
-                    if (_searchField != null) _searchField.SetTextWithoutNotify("");
-                    _listDirty = true;
+                    Name = CatName(_catIds[i]),
+                    Icon = CatIcon(_catIds[i]),
+                    Pick = () =>
+                    {
+                        _cat = idx;
+                        _scroll = 0f;
+                        // picking a category ends a search — matches Adobe palettes
+                        _search = "";
+                        if (_searchField != null) _searchField.SetTextWithoutNotify("");
+                        _listDirty = true;
+                    },
                 });
-                cy -= RailW;
             }
-
-            // event list viewport
-            var vpGo = new GameObject("View", typeof(RectTransform));
-            vpGo.transform.SetParent(K.PanelGo.transform, false);
-            _viewport = (RectTransform)vpGo.transform;
-            _viewport.anchorMin = new Vector2(0f, 0f);
-            _viewport.anchorMax = new Vector2(1f, 1f);
-            _viewport.offsetMin = new Vector2(Pad + RailW - 1f, 8f);   // rows sit 3 in: 6 off the rail
-            _viewport.offsetMax = new Vector2(-(Pad - 3f), -64f);       // rows start 2 down: level with the rail
-            vpGo.AddComponent<RectMask2D>();
-            var vImg = vpGo.AddComponent<Image>();
-            vImg.color = new Color(0f, 0f, 0f, 0.01f);
-            vImg.raycastTarget = true;
-
-            var cGo2 = new GameObject("Content", typeof(RectTransform));
-            cGo2.transform.SetParent(vpGo.transform, false);
-            _content = (RectTransform)cGo2.transform;
-            _content.anchorMin = new Vector2(0f, 1f);
-            _content.anchorMax = new Vector2(1f, 1f);
-            _content.pivot = new Vector2(0.5f, 1f);
-            _content.anchoredPosition = new Vector2(0f, _scroll);
+            _searchField = Theme.Panels.Selector(K.PanelGo.transform, Pad, _search, v =>
+            {
+                _search = v;
+                _scroll = 0f;
+                _listDirty = true;   // list only — the field itself must survive
+            }, cats, _railBgs, _scroll, out _viewport, out _content);
         }
 
         // ── list: the only part that rebuilds ───────────────────────────────
@@ -362,13 +276,8 @@ namespace Sapphire
                 UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
 
             bool searching = !string.IsNullOrEmpty(_search);
-            for (int i = 0; i < _railBgs.Count; i++)
-            {
-                if (_railBgs[i] == null) continue;
-                _railBgs[i].color = !searching && i == _cat
-                    ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f)
-                    : new Color(1f, 1f, 1f, searching ? 0.03f : 0.06f);
-            }
+            var panels = Theme.Panels;
+            panels.PaintRail(_railBgs, _cat, searching);
 
             _visible.Clear();
             if (searching)
@@ -390,62 +299,35 @@ namespace Sapphire
                 _visible.AddRange(_catTypes[_cat]);
 
             int armed = EditorToolbar.CurrentEventTool;
-            float y = -2f;
-            if (ShowsFilters()) y = FilterManagerRow(y);
-            for (int i = 0; i < _visible.Count; i++)
+            EditorPanels.Stamp Row(int type)
             {
-                int type = _visible[i];
-                string name = TypeName(type);
-                var row = new GameObject("Evt", typeof(RectTransform));
-                row.transform.SetParent(_content, false);
-                var rr = (RectTransform)row.transform;
-                rr.anchorMin = new Vector2(0f, 1f); rr.anchorMax = new Vector2(1f, 1f);
-                rr.pivot = new Vector2(0.5f, 1f);
-                rr.anchoredPosition = new Vector2(0f, y);
-                rr.sizeDelta = new Vector2(-6f, RowH);
-                var bg = row.AddComponent<RoundedRectGraphic>();
-                bg.Radius = 6f;
-                bg.color = type == armed
-                    ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f)
-                    : new Color(1f, 1f, 1f, 0.05f);
-                bg.raycastTarget = true;
-
-                var icon = TypeIcon(type);
-                if (icon != null)
-                {
-                    var iGo = new GameObject("I", typeof(RectTransform));
-                    iGo.transform.SetParent(row.transform, false);
-                    var ir = (RectTransform)iGo.transform;
-                    ir.anchorMin = ir.anchorMax = new Vector2(0f, 0.5f);
-                    ir.pivot = new Vector2(0f, 0.5f);
-                    ir.anchoredPosition = new Vector2(5f, 0f);
-                    ir.sizeDelta = new Vector2(RowH - 8f, RowH - 8f);
-                    var img = iGo.AddComponent<Image>();
-                    img.sprite = icon;
-                    img.preserveAspect = true;
-                    img.raycastTarget = false;
-                }
-                string prefix = i < 9 ? (i + 1) + ". " : "";
-                var lGo2 = new GameObject("L", typeof(RectTransform));
-                lGo2.transform.SetParent(row.transform, false);
-                var lr2 = (RectTransform)lGo2.transform;
-                lr2.anchorMin = Vector2.zero; lr2.anchorMax = Vector2.one;
-                lr2.offsetMin = new Vector2(RowH + 2f, 0f); lr2.offsetMax = new Vector2(-4f, 0f);
-                var lt2 = UIBuilder.Tmp(lGo2, prefix + name, 12f, TextAnchor.MiddleLeft, Theme.Text);
-                lt2.enableWordWrapping = false;
-                lt2.overflowMode = TextOverflowModes.Ellipsis;
-                lt2.raycastTarget = false;
-
                 int t2 = type;
-                string n2 = name;
-                UI.ClickHandler.Attach(row, () =>
+                string n2 = TypeName(type);
+                return new EditorPanels.Stamp
                 {
-                    EditorToolbar.SelectEventTool(t2, n2);
-                    _listDirty = true; // re-tint the armed row
-                });
-                y -= RowH + Gap;
+                    Name = n2,
+                    Icon = TypeIcon(type),
+                    Armed = type == armed,
+                    Arm = () =>
+                    {
+                        EditorToolbar.SelectEventTool(t2, n2);
+                        _recent.Remove(t2); _recent.Insert(0, t2);
+                        if (_recent.Count > RecentMax) _recent.RemoveAt(_recent.Count - 1);
+                        _listDirty = true; // re-tint the armed row
+                    },
+                };
             }
-            _content.sizeDelta = new Vector2(0f, -y + 4f);
+            var rows = new List<EditorPanels.Stamp>();
+            foreach (int type in _visible) rows.Add(Row(type));
+            // Recent ones already in this list would only repeat it; a search shows none.
+            List<EditorPanels.Stamp> recent = null;
+            if (!searching)
+                foreach (int type in _recent)
+                    if (!_visible.Contains(type)) (recent ?? (recent = new List<EditorPanels.Stamp>())).Add(Row(type));
+            string heading = searching ? string.Format(Loc.T("{0} results"), _visible.Count)
+                           : _cat >= 0 && _cat < _catIds.Count ? CatName(_catIds[_cat]) : null;
+            _content.sizeDelta = new Vector2(0f, panels.SelectorList(_content, rows,
+                ShowsFilters() ? OpenFilterManager : (Action)null, heading, recent));
             ClampScroll();
         }
 
@@ -463,30 +345,6 @@ namespace Sapphire
                 if (t == (int)ADOFAI.LevelEventType.SetFilterAdvanced
                     || t == (int)ADOFAI.LevelEventType.SetFilter) return true;
             return false;
-        }
-
-        private static float FilterManagerRow(float y)
-        {
-            var row = new GameObject("FilterManager", typeof(RectTransform));
-            row.transform.SetParent(_content, false);
-            var rr = (RectTransform)row.transform;
-            rr.anchorMin = new Vector2(0f, 1f); rr.anchorMax = new Vector2(1f, 1f);
-            rr.pivot = new Vector2(0.5f, 1f);
-            rr.anchoredPosition = new Vector2(0f, y);
-            rr.sizeDelta = new Vector2(-6f, RowH);
-            var bg = row.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.22f);
-            bg.raycastTarget = true;
-            var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(row.transform, false);
-            var lr = (RectTransform)lGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = new Vector2(8f, 0f); lr.offsetMax = new Vector2(-4f, 0f);
-            var lt = UIBuilder.Tmp(lGo, Loc.T("Filter manager") + "  ›", 12f, TextAnchor.MiddleLeft, Theme.Text);
-            lt.raycastTarget = false;
-            UI.ClickHandler.Attach(row, OpenFilterManager);
-            return y - (RowH + Gap);
         }
 
         // Bound to the selected tile's filter event when it has one, else unbound — the same

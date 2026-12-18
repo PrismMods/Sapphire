@@ -36,6 +36,11 @@ namespace Sapphire
         private static long _sig = long.MinValue;
         private static int _sigCd;
         private static float _gridTop;              // where the list starts; typing re-lays only the list
+        // The grid is laid a chunk per frame, top first: hundreds of text cells in one frame were
+        // the stall on opening the manager (and on every search keystroke).
+        private static List<ToolPalette.Filter> _gridPending;
+        private static int _gridAt, _gridLaidFrame;
+        private const int GridFirst = 48, GridChunk = 40;
         private static readonly List<GameObject> _gridCells = new List<GameObject>();
         private static string _lastError;
 
@@ -152,6 +157,7 @@ namespace Sapphire
             KS.Show(true);
             K.TickScroll();
             KS.TickScroll();
+            if (_gridLaidFrame != Time.frameCount) LayGridChunk(GridChunk);   // not on top of a fresh lay
             FilterPreview.Tick(ed);
         }
 
@@ -161,6 +167,7 @@ namespace Sapphire
             K.Dispose();
             KS.Dispose();
             _gridCells.Clear();
+            _gridPending = null; _gridAt = 0;
             _open = false; _target = null; _sig = long.MinValue;
             _filterMode = false;   // still in FILTER mode after a rebuild: reopens on the next tick
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
@@ -240,30 +247,53 @@ namespace Sapphire
             if (K.DockSide != 1) K.SetDock(1);
             _gridCells.Clear();
 
-            float y = -34f, w = K.W - Pad * 2f;
-
-            // Play-mode look: the filters play would have on at the selected tile.
-            RoundedRectGraphic pv = null;
-            pv = K.Cell("◉ " + Loc.T("Preview"), Pad, y, w, RowH, () =>
+            var events = new List<ToolPalette.FilterEvent>();
+            if (_floor >= 0)
+                foreach (var evt in TileFilterEvents(ed))
+                {
+                    var e = evt;
+                    bool legacy = e.eventType == ADOFAI.LevelEventType.SetFilter;
+                    string cur = CurrentFilter(e);
+                    string disp = cur;
+                    foreach (var f in legacy ? _legacyFilters : _filters)
+                        if (f.full == cur) { disp = f.name; break; }
+                    if (string.IsNullOrEmpty(disp)) disp = "—";
+                    events.Add(new ToolPalette.FilterEvent
+                    {
+                        Name = disp + (legacy ? "  ·  SetFilter" : ""),
+                        Editing = ReferenceEquals(e, _target),
+                        Edit = () => SetTarget(e),
+                        Remove = () => DeleteEvent(e),
+                    });
+                }
+            string[] cats = null;
+            int catAt = 0;
+            if (!_legacyMode)
             {
-                FilterPreview.Set(!FilterPreview.On);
-                if (pv != null) pv.color = PanelKit.Tint(FilterPreview.On);
-            }, false, false, TextAnchor.MiddleLeft);
-            pv.color = PanelKit.Tint(FilterPreview.On);
-            HoverTip.Attach(pv.gameObject, Loc.T("Show the filters as play mode would have them at the selected tile"));
-            y -= RowH + Gap * 2f;
-
-            if (_floor < 0)
-            {
-                K.Status(Loc.T("Select a tile first"), y);
-                K.SetHeight(y - 30f);
-                return;
+                var names = new List<string> { Loc.T("All") };
+                foreach (var f in Active) if (!names.Contains(f.cat)) names.Add(f.cat);
+                cats = names.ToArray();
+                catAt = _category == null ? 0 : Mathf.Max(0, names.IndexOf(_category));
             }
-
-            y = EventList(ed, y, w);
-            y = FilterList(y, w);
-            K.SetHeight(y);
+            float y = Tools().FilterManager(-34f, new ToolPalette.Filters
+            {
+                Preview = FilterPreview.On,
+                TogglePreview = () => { FilterPreview.Set(!FilterPreview.On); return FilterPreview.On; },
+                Tile = _floor >= 0,
+                Events = events,
+                Add = () => AddEvent(ed),
+                Search = _search,
+                Find = v => { _search = v; LayGrid(); },
+                Categories = cats,
+                Category = catAt,
+                PickCategory = i => { _category = i <= 0 ? null : cats[i]; _sig = long.MinValue; },
+            }, (cell, options, cur, pick) => EditorDropdown.Open(cell, options, cur, pick), HoverTip.Attach);
+            if (_floor < 0) { K.SetHeight(y); return; }
+            _gridTop = y;
+            LayGrid();
         }
+
+        private static ToolPalette Tools(PanelKit k = null) => (k ?? K).Tools(() => _sig = long.MinValue, _ => { });
 
         // The right sidebar: the highlighted filter event's fields and the filter's parameters.
         private static void BuildSettings(scnEditor ed)
@@ -278,67 +308,6 @@ namespace Sapphire
             if (_floor < 0) { KS.Status(Loc.T("Select a tile first"), y); y -= 30f; }
             else y = SettingsRows(ed, y, KS.W - Pad * 2f);
             KS.SetHeight(y);
-        }
-
-        // One row per filter event on the tile (click = edit that one, × = delete) and an add row.
-        private static float EventList(scnEditor ed, float y, float w)
-        {
-            var events = TileFilterEvents(ed);
-            if (events.Count == 0)
-            {
-                K.Label(Loc.T("(no filter events on this tile)"), Pad, y, w, 18f, Theme.TextMuted);
-                y -= 18f + Gap;
-            }
-            foreach (var evt in events)
-            {
-                var e = evt;
-                bool legacy = e.eventType == ADOFAI.LevelEventType.SetFilter;
-                string cur = CurrentFilter(e);
-                string disp = cur;
-                foreach (var f in legacy ? _legacyFilters : _filters)
-                    if (f.full == cur) { disp = f.name; break; }
-                if (string.IsNullOrEmpty(disp)) disp = "—";
-                var cell = K.Cell(disp + (legacy ? "  ·  SetFilter" : ""), Pad, y, w - RowH - Gap, RowH,
-                    () => SetTarget(e), true, ReferenceEquals(e, _target), TextAnchor.MiddleLeft);
-                Ellipsis(cell);
-                var del = K.Cell("×", Pad + w - RowH, y, RowH, RowH, () => DeleteEvent(e), true);
-                HoverTip.Attach(del.gameObject, Loc.T("Delete event"));
-                y -= RowH + Gap;
-            }
-            K.Cell("+ " + Loc.T("New filter event"), Pad, y, w, RowH, () => AddEvent(ed), true, false, TextAnchor.MiddleLeft);
-            return y - (RowH + Gap * 3f);
-        }
-
-        // Search + category + the list. Typing re-lays only the list, so the field keeps focus.
-        private static float FilterList(float y, float w)
-        {
-            var field = K.InputField(Pad, y, w, _search, _ => { });
-            var input = field.GetComponentInChildren<TMP_InputField>();
-            if (input != null)
-            {
-                var phGo = new GameObject("PH", typeof(RectTransform));
-                phGo.transform.SetParent(field, false);
-                var phr = (RectTransform)phGo.transform;
-                phr.anchorMin = Vector2.zero; phr.anchorMax = Vector2.one;
-                phr.offsetMin = new Vector2(7f, 0f); phr.offsetMax = new Vector2(-7f, 0f);
-                var ph = UIBuilder.Tmp(phGo, Loc.T("Search filters"), 12.5f, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.28f));
-                ph.raycastTarget = false;
-                input.placeholder = ph;
-                input.onValueChanged.AddListener(sv => { _search = sv ?? ""; LayGrid(); });
-            }
-            y -= RowH + Gap;
-
-            if (!_legacyMode)
-            {
-                var cats = new List<string> { Loc.T("All") };
-                foreach (var f in Active) if (!cats.Contains(f.cat)) cats.Add(f.cat);
-                int cur = _category == null ? 0 : Mathf.Max(0, cats.IndexOf(_category));
-                var names = cats;
-                y = K.DropRow(y, Loc.T("Category"), cats, cur,
-                    i => { _category = i <= 0 ? null : names[i]; _sig = long.MinValue; });
-            }
-            _gridTop = y - Gap;
-            return LayGrid();
         }
 
         private static float LayGrid()
@@ -358,45 +327,51 @@ namespace Sapphire
             }
             if (q.Length > 0) SettingsSearch.StableSortByKey(shown);
 
-            float w = K.W - Pad * 2f;
-            int cols = w >= 260f ? 2 : 1;
-            float cw = (w - Gap * (cols - 1)) / cols;
-            float y = _gridTop;
-            for (int i = 0; i < shown.Count; i++)
+            var cells = new List<ToolPalette.Filter>();
+            foreach (var kv in shown)
             {
-                var f = shown[i].Value;
-                string full = f.full;
-                var cell = K.Cell(f.name, Pad + (i % cols) * (cw + Gap), y, cw, RowH, () => Apply(full), true,
-                    full == cur, TextAnchor.MiddleLeft);
-                Ellipsis(cell);
-                string tipName = f.name, cat = f.cat;
-                HoverTip.Attach(cell.gameObject, () =>
+                var f = kv.Value;
+                string full = f.full, tipName = f.name, cat = f.cat;
+                cells.Add(new ToolPalette.Filter
                 {
-                    string p = _legacyMode ? "intensity" : ParamsOf(full);
-                    return tipName + (_legacyMode ? "" : "  ·  " + cat) + (p.Length > 0 ? "\n" + p : "");
+                    Name = f.name,
+                    Current = full == cur,
+                    Apply = () => Apply(full),
+                    Hook = go =>
+                    {
+                        HoverTip.Attach(go, () =>
+                        {
+                            string p = _legacyMode ? "intensity" : ParamsOf(full);
+                            return tipName + (_legacyMode ? "" : "  ·  " + cat) + (p.Length > 0 ? "\n" + p : "");
+                        });
+                        var hover = go.AddComponent<HoverHandler>();
+                        hover.OnEnter = () => FilterPreview.Hover(full, HoverEvent(full));
+                        hover.OnExit = () => FilterPreview.Unhover(full);
+                    },
                 });
-                var hover = cell.gameObject.AddComponent<HoverHandler>();
-                hover.OnEnter = () => { if (FilterPreview.On) FilterPreview.Hover(full, HoverEvent(full)); };
-                hover.OnExit = () => FilterPreview.Unhover(full);
-                _gridCells.Add(cell.gameObject);
-                if (i % cols == cols - 1 || i == shown.Count - 1) y -= RowH + Gap;
             }
-            if (shown.Count == 0)
-            {
-                var none = K.Label("—", Pad, y, w, 18f, Theme.TextMuted);
-                _gridCells.Add(none.gameObject);
-                y -= 18f + Gap;
-            }
+            var tools = Tools();
+            int cols = tools.FilterCols;
+            int rows = (cells.Count + cols - 1) / cols;
+            // The full height now, so the scroll range is right before the lower rows exist.
+            float y = cells.Count == 0 ? tools.FilterGrid(_gridTop, cells, _gridCells) : _gridTop - rows * tools.FilterRowStep;
             K.SetHeight(y);
+            _gridPending = cells; _gridAt = 0; _gridLaidFrame = Time.frameCount;
+            LayGridChunk(GridFirst);
             return y;
         }
 
-        private static void Ellipsis(RoundedRectGraphic cell)
+        // Lays the next `n` pending cells (whole rows) where they belong in the grid.
+        private static void LayGridChunk(int n)
         {
-            var t = cell.GetComponentInChildren<TextMeshProUGUI>();
-            if (t == null) return;
-            t.enableWordWrapping = false;
-            t.overflowMode = TextOverflowModes.Ellipsis;
+            if (_gridPending == null || K.PanelGo == null) return;
+            if (_gridAt >= _gridPending.Count) { _gridPending = null; return; }
+            var tools = Tools();
+            int cols = tools.FilterCols;
+            n = Mathf.Min(_gridPending.Count - _gridAt, Mathf.Max(cols, n - n % cols));
+            float y0 = _gridTop - (_gridAt / cols) * tools.FilterRowStep;
+            tools.FilterGrid(y0, _gridPending.GetRange(_gridAt, n), _gridCells);
+            _gridAt += n;
         }
 
         /* The event's own settings through the shared row engine (the event panel's rows), then the
@@ -414,17 +389,15 @@ namespace Sapphire
 
             string cur = CurrentFilter(_target);
             if (_legacyMode || cur.Length == 0) return y;
-            y -= Gap;
-            KS.Label(Loc.T("Filter parameters"), Pad, y, w, 18f, Theme.TextMuted);
-            y -= 18f + Gap;
             var pairs = PropsPairsOf(_target);
             var keys = new List<string>(ParamKeys(cur));
             foreach (var kv in pairs) if (!keys.Contains(kv.Key)) keys.Add(kv.Key);
+            var labels = new List<string>();
+            var values = new List<string>();
             foreach (var key in keys)
             {
                 string val = "";
                 foreach (var kv in pairs) if (kv.Key == key) { val = kv.Value; break; }
-                string k = key;
                 string lbl = key.StartsWith("filter_") ? key.Substring(7) : key;
                 try
                 {
@@ -433,9 +406,10 @@ namespace Sapphire
                     if (ex2 && !string.IsNullOrEmpty(loc)) lbl = loc;
                 }
                 catch { }
-                y = KS.FieldRow(y, lbl, val, sv => CommitProp(k, sv));
+                labels.Add(lbl);
+                values.Add(val);
             }
-            return y;
+            return Tools(KS).FilterParams(y, labels, values, (i, sv) => CommitProp(keys[i], sv));
         }
 
         // ── filter census ──────────────────────────────────────────────────────
@@ -868,8 +842,8 @@ namespace Sapphire
             r.pivot = new Vector2(1f, 1f);
             r.sizeDelta = new Vector2(120f, 30f);
             var bg = _browseBtnGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 7f;
-            bg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Selected;
             bg.BorderWidth = 1f;
             bg.BorderColor = new Color(1f, 1f, 1f, 0.16f);
             bg.raycastTarget = true;
@@ -895,11 +869,7 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 945;
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
             _canvasRect = (RectTransform)_canvasGo.transform;
         }

@@ -22,6 +22,7 @@ namespace Sapphire
         private static GameObject _canvasGo;
         private static RectTransform _canvasRect;
         private static GameObject _barGo;
+        private static RoundedRectGraphic _barBg;
         private static GameObject _dialogGo;
         private static bool _freeAngleTool;
         private static RoundedRectGraphic _freeAngleCellBg;
@@ -176,12 +177,24 @@ namespace Sapphire
             if (_canvasGo == null) { _builtWithMods = modsNow; _builtWithSapphire = sapNow; Build(); }
             if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
 
+            // In the top band the bar is just its cells, flush with the band (same 42 height);
+            // without the band (file chip off) it keeps its own plate below the screen edge.
+            bool band = EditorChrome.BandShown;
+            var plate = band ? Color.clear : UI.Theme.Panel;
+            if (_barBg != null && _barBg.color != plate) { _barBg.color = plate; _barBg.BorderWidth = band ? 0f : 1f; }
+            if (_barGo != null)
+            {
+                var brt = (RectTransform)_barGo.transform;
+                float by = band ? 0f : -10f;
+                if (!Mathf.Approximately(brt.anchoredPosition.y, by)) brt.anchoredPosition = new Vector2(0f, by);
+            }
+
             // ESC deselects an active tool (and closes the dialog) — but the ESC that exits
             // play mode must not leak here, or every armed tool dies on returning to edit.
             bool justLeftPlay = _wasPlayMode;
             _wasPlayMode = false;
             if (Input.GetKeyDown(KeyCode.Escape) && !justLeftPlay
-                && !EditorEventPanel.SwallowsEsc && !UI.ConfirmBox.OwnsKeys)
+                && !EditorEventPanel.SwallowsEsc && !UI.ConfirmBox.OwnsKeys && !EditorChrome.OwnsEsc)
             {
                 if (_dialogGo != null) CloseDialog();
                 if (_freeAngleTool) DeactivateFreeAngle();
@@ -389,7 +402,7 @@ namespace Sapphire
         {
             CloseDialog();
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
-            _canvasGo = null; _canvasRect = null; _barGo = null; _dialogGo = null; _hzCellBg = null;
+            _canvasGo = null; _canvasRect = null; _barGo = null; _barBg = null; _dialogGo = null; _hzCellBg = null;
             _fPerRound = _fInterval = _fPseudoAngle = null; _freeAngleCellBg = null;
             _pseudoCellBg = null; _cameraCellBg = null; _quickChartCellBg = null; _cameraMenuGo = null; _cameraGapsBg = null; _pseudoMenuGo = null;
             _pseudoMenuAnim = _cameraMenuAnim = 1f; _pseudoMenuWant = _cameraMenuWant = false;
@@ -411,15 +424,11 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 953; // toolbar + its submenus stay above floating windows
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
             _canvasRect = (RectTransform)_canvasGo.transform;
 
-            const float cell = 32f, gap = 4f, pad = 5f, groupGap = 6f; // extra px between groups
+            const float cell = 32f, gap = 4f, pad = 5f, groupGap = 13f; // extra px between groups, a hairline in it
             bool mods = _builtWithMods;      // MSM/MH cells present this build?
             bool sap = _builtWithSapphire;   // Sapphire's native tool cells present this build?
             _barGo = new GameObject("ToolBar", typeof(RectTransform));
@@ -429,10 +438,11 @@ namespace Sapphire
             r.pivot = new Vector2(0.5f, 1f);
             r.anchoredPosition = new Vector2(0f, -10f);
             var bg = _barGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 7f;   // flatter, Adobe-suite look
-            bg.color = new Color(0.10f, 0.10f, 0.12f, 0.96f);
+            _barBg = bg;
+            bg.Radius = UI.Theme.Corner;   // flatter, Adobe-suite look
+            bg.color = UI.Theme.Panel;     // Tick clears it while the top band is behind the bar
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.09f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true; // toolbar swallows clicks under it
 
             // Grouped by function: build [Sapphire] + magic → generate [track/deco] → events →
@@ -444,7 +454,12 @@ namespace Sapphire
             Func<int, string, string, string, Action, RoundedRectGraphic> Place =
                 (group, name, tip, icon, click) =>
                 {
-                    if (prevGroup != -1) cx += gap + (group != prevGroup ? groupGap : 0f);
+                    if (prevGroup != -1)
+                    {
+                        bool cross = group != prevGroup;
+                        if (cross) GroupLine(cx + (gap + groupGap) * .5f, cell);
+                        cx += gap + (cross ? groupGap : 0f);
+                    }
                     var cbg = MakeToolCell(name, tip, cx, cell, icon, click);
                     cx += cell;
                     prevGroup = group;
@@ -552,12 +567,12 @@ namespace Sapphire
         {
             if (_tipGo == null || _tipText == null) return;
             _tipText.text = tip;
-            if (!_tipGo.activeSelf) _tipGo.SetActive(true);
+            UI.UiAnim.Open(_tipGo, UI.UiAnim.Kind.Fade);
         }
 
         private static void HideToolTip()
         {
-            if (_tipGo != null && _tipGo.activeSelf) _tipGo.SetActive(false);
+            UI.UiAnim.Close(_tipGo, false, false);
         }
 
         // Top-right "selected tool" chip. Hidden when no tool is active.
@@ -568,13 +583,14 @@ namespace Sapphire
             var r = (RectTransform)_toolLabelGo.transform;
             r.anchorMin = r.anchorMax = new Vector2(1f, 1f);
             r.pivot = new Vector2(1f, 1f);
-            r.anchoredPosition = new Vector2(-66f, -12f); // corner belongs to the master switch
+            // In the top band, left of the power button.
+            r.anchoredPosition = new Vector2(-EditorMasterSwitch.RightUsed - 8f, -EditorMasterSwitch.Top);
             r.sizeDelta = new Vector2(150f, 30f);
             var bg = _toolLabelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 8f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.9f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.5f);
+            bg.BorderColor = UI.Theme.Accent;
             bg.raycastTarget = false;
             var txtGo = new GameObject("Text", typeof(RectTransform));
             txtGo.transform.SetParent(_toolLabelGo.transform, false);
@@ -600,9 +616,9 @@ namespace Sapphire
             r.sizeDelta = new Vector2(24f, 24f);
             var bg = go.AddComponent<RoundedRectGraphic>();
             bg.Radius = 12f;
-            bg.color = new Color(0.10f, 0.10f, 0.12f, 0.92f);
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
             var glyphGo = new GameObject("G", typeof(RectTransform));
             glyphGo.transform.SetParent(go.transform, false);
@@ -639,6 +655,20 @@ namespace Sapphire
 
         // Stable GO names ("ToolZip" …) — EditorHelp topics key off them, so reordering
         // the bar never breaks the docs. x is laid out by the caller (group gaps).
+        // The hairline between two tool groups, centred in the gap.
+        private static void GroupLine(float x, float cell)
+        {
+            var go = new GameObject("GroupLine", typeof(RectTransform));
+            go.transform.SetParent(_barGo.transform, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0f, 0.5f);
+            r.anchoredPosition = new Vector2(Mathf.Round(x), 0f);
+            r.sizeDelta = new Vector2(1f, cell - 12f);
+            var img = go.AddComponent<Image>();
+            img.color = UI.Theme.PanelBorder;
+            img.raycastTarget = false;
+        }
+
         private static RoundedRectGraphic MakeToolCell(string name, string tip, float x, float cell,
             string icon, Action onClick)
         {
@@ -650,8 +680,8 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(x, 0f);
             r.sizeDelta = new Vector2(cell, cell);
             var bgc = go.AddComponent<RoundedRectGraphic>();
-            bgc.Radius = 5f;
-            bgc.color = new Color(1f, 1f, 1f, 0.05f);
+            bgc.Radius = UI.Theme.Corner;
+            bgc.color = UI.Theme.ButtonBg;
             bgc.raycastTarget = true;
             var hover = go.AddComponent<CellHover>();
             hover.Bg = bgc;
@@ -662,7 +692,8 @@ namespace Sapphire
             return bgc;
         }
 
-        private static readonly Color IconCol = new Color(0.82f, 0.82f, 0.86f, 1f);
+        private static Color IconCol => UI.Theme.Text;
+        private static Color ActiveFill => UI.Theme.Selected;   // the editor's one "on" fill (Theme.ApplyAccent)
 
         // A cell's shortcut, shown after its name in the hover line (read on hover: rebinds).
         private static void Keyed(RoundedRectGraphic cell, Func<string> key)
@@ -720,10 +751,10 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(0f, -64f); // below the bar, like the other submenus
             r.sizeDelta = new Vector2(pad * 2f + playW + gap + selW + gap + gapsW + gap + audioW, bh + pad * 2f);
             var bg = _cameraMenuGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 12f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.9f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             MakeCameraMenuBtn("PlayAll", Loc.T("▶ Play all"), pad, playW, bh, EditorCameraPath.PlayAll);
@@ -747,10 +778,8 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(x, 0f);
             r.sizeDelta = new Vector2(w, h);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 8f;
-            bg.color = new Color(1f, 1f, 1f, 0.06f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.1f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             var lblGo = new GameObject("L", typeof(RectTransform));
             lblGo.transform.SetParent(go.transform, false);
@@ -765,8 +794,8 @@ namespace Sapphire
 
         private static void SyncCameraGaps()
         {
-            var on = new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f);
-            var off = new Color(1f, 1f, 1f, 0.06f);
+            var on = ActiveFill;
+            var off = UI.Theme.ButtonBg;
             if (_cameraGapsBg != null) _cameraGapsBg.color = EditorCameraPath.UseGaps ? on : off;
             if (_cameraAudioBg != null) _cameraAudioBg.color = EditorCameraPath.UseAudio ? on : off;
         }
@@ -791,8 +820,8 @@ namespace Sapphire
             bool on = false;
             try { var s = MainClass.Settings; on = s != null && s.FeatQuickChart; } catch { }
             var rest = on
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _quickChartCellBg.color = rest;
             var hover = _quickChartCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -802,8 +831,8 @@ namespace Sapphire
         {
             if (_cameraCellBg == null) return;
             var rest = EditorCameraPath.IsOn
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _cameraCellBg.color = rest;
             var hover = _cameraCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -815,8 +844,8 @@ namespace Sapphire
         {
             if (_hzCellBg == null) return;
             var rest = EditorHzTool.IsOpen
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _hzCellBg.color = rest;
             var hover = _hzCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -826,8 +855,8 @@ namespace Sapphire
         {
             if (_shapeLibCellBg == null) return;
             var rest = EditorShapeLibrary.IsOpen
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _shapeLibCellBg.color = rest;
             var hover = _shapeLibCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -874,8 +903,8 @@ namespace Sapphire
         {
             if (_freeAngleCellBg == null) return;
             var rest = _freeAngleTool
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _freeAngleCellBg.color = rest;
             var hover = _freeAngleCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -932,13 +961,13 @@ namespace Sapphire
             _zipTool = false;
             _zipPending = false;
             SyncZipHighlight();
-            if (_zipMenuGo != null) _zipMenuGo.SetActive(false);
+            UI.UiAnim.Close(_zipMenuGo, false);
         }
 
         // Minimal submenu: just the key count (zips start at 4k).
         private static void ShowZipMenu()
         {
-            if (_zipMenuGo != null) { _zipMenuGo.SetActive(true); SyncZipMenuHighlight(); return; }
+            if (_zipMenuGo != null) { UI.UiAnim.Open(_zipMenuGo, UI.UiAnim.Kind.Drop); SyncZipMenuHighlight(); return; }
             const float bw = 34f, bgap = 5f, bpad = 7f, bh = 28f, labW = 42f;
             const float beatsLabW = 44f, beatsW = 48f;
             float beatsX = bpad + labW + ZipNumbers.Length * (bw + bgap) - bgap + 12f;
@@ -946,16 +975,17 @@ namespace Sapphire
 
             _zipMenuGo = new GameObject("ZipMenu", typeof(RectTransform));
             _zipMenuGo.transform.SetParent(_canvasGo.transform, false);
+            UI.UiAnim.Appear(_zipMenuGo, UI.UiAnim.Kind.Drop);
             var r = (RectTransform)_zipMenuGo.transform;
             r.anchorMin = r.anchorMax = new Vector2(0.5f, 1f);
             r.pivot = new Vector2(0.5f, 1f);
             r.anchoredPosition = new Vector2(0f, -64f);
             r.sizeDelta = new Vector2(width, bh + bpad * 2f);
             var bg = _zipMenuGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 10f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.92f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             var lblGo = new GameObject("Lbl", typeof(RectTransform));
@@ -979,10 +1009,8 @@ namespace Sapphire
                 br.anchoredPosition = new Vector2(bpad + labW + i * (bw + bgap), 0f);
                 br.sizeDelta = new Vector2(bw, bh);
                 var bbg = go.AddComponent<RoundedRectGraphic>();
-                bbg.Radius = 6f;
-                bbg.color = new Color(1f, 1f, 1f, 0.05f);
-                bbg.BorderWidth = 1f;
-                bbg.BorderColor = new Color(1f, 1f, 1f, 0.1f);
+                bbg.Radius = UI.Theme.Corner;
+                bbg.color = UI.Theme.ButtonBg;
                 bbg.raycastTarget = true;
                 _zipBtnBgs[i] = bbg;
                 var tGo = new GameObject("L", typeof(RectTransform));
@@ -1014,10 +1042,8 @@ namespace Sapphire
             fr.anchoredPosition = new Vector2(beatsX + beatsLabW + 4f, 0f);
             fr.sizeDelta = new Vector2(beatsW, bh);
             var fbg = fGo.AddComponent<RoundedRectGraphic>();
-            fbg.Radius = 5f;
-            fbg.color = new Color(1f, 1f, 1f, 0.07f);
-            fbg.BorderWidth = 1f;
-            fbg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            fbg.Radius = UI.Theme.Corner;
+            fbg.color = UI.Theme.Field;
             fbg.raycastTarget = true;
             var ftGo = new GameObject("Text", typeof(RectTransform));
             ftGo.transform.SetParent(fGo.transform, false);
@@ -1044,8 +1070,8 @@ namespace Sapphire
             {
                 if (_zipBtnBgs[i] == null) continue;
                 _zipBtnBgs[i].color = ZipNumbers[i] == _zipN
-                    ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                    : new Color(1f, 1f, 1f, 0.05f);
+                    ? ActiveFill
+                    : UI.Theme.ButtonBg;
             }
         }
 
@@ -1053,8 +1079,8 @@ namespace Sapphire
         {
             if (_zipCellBg == null) return;
             var rest = _zipTool
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _zipCellBg.color = rest;
             var hover = _zipCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -1068,8 +1094,8 @@ namespace Sapphire
         {
             if (_magicCellBg == null) return;
             var rest = EditorMagicShape.IsOpen
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _magicCellBg.color = rest;
             var hover = _magicCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -1081,8 +1107,8 @@ namespace Sapphire
         {
             if (_trackCellBg == null) return;
             var rest = EditorTrackTools.IsOpen
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _trackCellBg.color = rest;
             var hover = _trackCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -1094,8 +1120,8 @@ namespace Sapphire
         {
             if (_decoCellBg == null) return;
             var rest = EditorDecoTools.IsOpen
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _decoCellBg.color = rest;
             var hover = _decoCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -1302,8 +1328,8 @@ namespace Sapphire
         {
             if (_inspCellBg == null) return;
             var rest = _inspectorTool
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _inspCellBg.color = rest;
             var hover = _inspCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -1534,8 +1560,8 @@ namespace Sapphire
         {
             if (_pseudoCellBg == null) return;
             var rest = _pseudoTool
-                ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                : new Color(1f, 1f, 1f, 0.05f);
+                ? ActiveFill
+                : UI.Theme.ButtonBg;
             _pseudoCellBg.color = rest;
             var hover = _pseudoCellBg.GetComponent<CellHover>();
             if (hover != null) hover.Base = rest;
@@ -1544,10 +1570,10 @@ namespace Sapphire
         private static void TickSubmenus()
         {
             if (_pseudoMenuGo != null
-                && !UI.UiAnim.Step(_pseudoMenuGo, _pseudoMenuWant, ref _pseudoMenuAnim)
+                && !UI.UiAnim.Step(_pseudoMenuGo, _pseudoMenuWant, ref _pseudoMenuAnim, UI.UiAnim.Kind.Drop)
                 && _pseudoMenuGo.activeSelf) _pseudoMenuGo.SetActive(false);
             if (_cameraMenuGo != null
-                && !UI.UiAnim.Step(_cameraMenuGo, _cameraMenuWant, ref _cameraMenuAnim)
+                && !UI.UiAnim.Step(_cameraMenuGo, _cameraMenuWant, ref _cameraMenuAnim, UI.UiAnim.Kind.Drop)
                 && _cameraMenuGo.activeSelf) _cameraMenuGo.SetActive(false);
         }
 
@@ -1565,10 +1591,10 @@ namespace Sapphire
             r.pivot = new Vector2(0.5f, 1f);
             r.anchoredPosition = new Vector2(0f, -64f); // below the tool bar
             var bg = _pseudoMenuGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 10f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.92f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             float x = pad, y = -pad;
@@ -1702,10 +1728,8 @@ namespace Sapphire
             br.anchoredPosition = new Vector2(x, y);
             br.sizeDelta = new Vector2(w, h);
             var bbg = go.AddComponent<RoundedRectGraphic>();
-            bbg.Radius = 6f;
-            bbg.color = new Color(1f, 1f, 1f, 0.05f);
-            bbg.BorderWidth = 1f;
-            bbg.BorderColor = new Color(1f, 1f, 1f, 0.1f);
+            bbg.Radius = UI.Theme.Corner;
+            bbg.color = UI.Theme.ButtonBg;
             bbg.raycastTarget = true;
             var lblGo = new GameObject("L", typeof(RectTransform));
             lblGo.transform.SetParent(go.transform, false);
@@ -1729,10 +1753,8 @@ namespace Sapphire
             rt.anchoredPosition = new Vector2(x, y);
             rt.sizeDelta = new Vector2(w, h);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.07f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            bg.Radius = UI.Theme.Overlays.Skin.Sizes.Radius;
+            bg.color = UI.Theme.Field;
             bg.raycastTarget = true;
             var txtGo = new GameObject("Text", typeof(RectTransform));
             txtGo.transform.SetParent(go.transform, false);
@@ -1758,13 +1780,13 @@ namespace Sapphire
             for (int i = 0; i < _pseudoKindBgs.Length; i++)
                 if (_pseudoKindBgs[i] != null)
                     _pseudoKindBgs[i].color = i == _pseudoKind
-                        ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                        : new Color(1f, 1f, 1f, 0.05f);
+                        ? ActiveFill
+                        : UI.Theme.ButtonBg;
             for (int i = 0; i < _pseudoSideBgs.Length; i++)
                 if (_pseudoSideBgs[i] != null)
                     _pseudoSideBgs[i].color = (i == 0) == _pseudoUp
-                        ? new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.45f)
-                        : new Color(1f, 1f, 1f, 0.05f);
+                        ? ActiveFill
+                        : UI.Theme.ButtonBg;
         }
 
         private static readonly System.Collections.Generic.List<RaycastResult> _rayHits =
@@ -2667,10 +2689,10 @@ namespace Sapphire
             card.anchoredPosition = pos;
             card.sizeDelta = new Vector2(w, 200f);
             var cardBg = _dialogGo.AddComponent<RoundedRectGraphic>();
-            cardBg.Radius = 14f;
-            cardBg.color = new Color(0.07f, 0.07f, 0.09f, 0.99f);
+            cardBg.Radius = UI.Theme.Corner;
+            cardBg.color = UI.Theme.Panel;
             cardBg.BorderWidth = 1f;
-            cardBg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            cardBg.BorderColor = UI.Theme.PanelBorder;
             cardBg.raycastTarget = true;
             return card;
         }
@@ -2699,8 +2721,8 @@ namespace Sapphire
             xr.anchoredPosition = new Vector2(-8f, -8f);
             xr.sizeDelta = new Vector2(22f, 22f);
             var bg = xGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.07f);
+            bg.Radius = UI.Theme.Overlays.Skin.Sizes.Radius;
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             var lGo = new GameObject("L", typeof(RectTransform));
             lGo.transform.SetParent(xGo.transform, false);
@@ -3083,8 +3105,8 @@ namespace Sapphire
             Action refresh = () =>
             {
                 int sel = getI();
-                var on = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f);
-                var off = new Color(1f, 1f, 1f, 0.05f);
+                var on = ActiveFill;
+                var off = UI.Theme.ButtonBg;
                 for (int i = 0; i < 3; i++) if (bgs[i] != null) bgs[i].color = (i == sel) ? on : off;
             };
             for (int i = 0; i < 3; i++)
@@ -3510,10 +3532,8 @@ namespace Sapphire
             box.anchoredPosition = new Vector2(-padX, y - 1f);
             box.sizeDelta = new Vector2(110f, 26f);
             var bg = boxGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.07f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+            bg.Radius = UI.Theme.Overlays.Skin.Sizes.Radius;
+            bg.color = UI.Theme.Field;
             bg.raycastTarget = true;
 
             var txtGo = new GameObject("Text", typeof(RectTransform));
@@ -3542,7 +3562,7 @@ namespace Sapphire
             rr.sizeDelta = new Vector2(cardW - x * 2f, 22f);
             // Invisible hit area over box + label.
             var hit = rowGo.AddComponent<RoundedRectGraphic>();
-            hit.Radius = 4f;
+            hit.Radius = UI.Theme.Corner;
             hit.color = new Color(0f, 0f, 0f, 0f);
             hit.raycastTarget = true;
 
@@ -3554,10 +3574,10 @@ namespace Sapphire
             br.anchoredPosition = new Vector2(0f, 0f);
             br.sizeDelta = new Vector2(18f, 18f);
             var boxBg = boxGo.AddComponent<RoundedRectGraphic>();
-            boxBg.Radius = 4f;
-            boxBg.color = new Color(1f, 1f, 1f, 0.07f);
+            boxBg.Radius = UI.Theme.Corner;
+            boxBg.color = UI.Theme.Field;
             boxBg.BorderWidth = 1f;
-            boxBg.BorderColor = new Color(1f, 1f, 1f, 0.2f);
+            boxBg.BorderColor = UI.Theme.PanelBorder;
             boxBg.raycastTarget = false;
 
             var fillGo = new GameObject("Fill", typeof(RectTransform));
@@ -3602,8 +3622,8 @@ namespace Sapphire
             Action refresh = () =>
             {
                 bool b = getB();
-                var on = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.45f);
-                var off = new Color(1f, 1f, 1f, 0.05f);
+                var on = ActiveFill;
+                var off = UI.Theme.ButtonBg;
                 if (bgA != null) bgA.color = b ? off : on;
                 if (bgB != null) bgB.color = b ? on : off;
             };
@@ -3622,8 +3642,8 @@ namespace Sapphire
             r.anchoredPosition = pos;
             r.sizeDelta = new Vector2(width, 30f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 7f;
-            bg.color = new Color(1f, 1f, 1f, 0.05f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
             var lblGo = new GameObject("L", typeof(RectTransform));
             lblGo.transform.SetParent(go.transform, false);
@@ -3646,18 +3666,14 @@ namespace Sapphire
             r.anchoredPosition = topRight;
 
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 9f;
-            bg.BorderWidth = 1f;
+            bg.Radius = UI.Theme.Corner;
             if (kind == BtnKind.Positive)
             {
                 bg.color = new Color(0.35f, 0.8f, 0.5f, 0.18f);
+                bg.BorderWidth = 1f;
                 bg.BorderColor = new Color(0.45f, 0.85f, 0.58f, 0.8f);
             }
-            else
-            {
-                bg.color = new Color(1f, 1f, 1f, 0.06f);
-                bg.BorderColor = new Color(1f, 1f, 1f, 0.16f);
-            }
+            else bg.color = UI.Theme.ButtonBg;
             bg.raycastTarget = true;
 
             var lblGo = new GameObject("Label", typeof(RectTransform));
@@ -3688,13 +3704,12 @@ namespace Sapphire
         private class CellHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
         {
             public RoundedRectGraphic Bg;
-            public Color Base = new Color(1f, 1f, 1f, 0.05f);
+            public Color Base = UI.Theme.ButtonBg;
             public string Tip;
             public Func<string> Key;
             public void OnPointerEnter(PointerEventData e)
             {
-                if (Bg != null) Bg.color = new Color(
-                    UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.22f);
+                if (Bg != null) Bg.color = UI.Theme.ButtonHover;
                 if (string.IsNullOrEmpty(Tip)) return;
                 string key = null;
                 try { key = Key?.Invoke(); } catch { }

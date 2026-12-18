@@ -19,7 +19,6 @@ namespace Sapphire
     internal static class EditorArtistPicker
     {
         private const int MaxRows = 8;
-        private const float RowH = 26f, Pad = 4f;
 
         private static GameObject _canvasGo, _popupGo;
         private static TMP_InputField _field;
@@ -118,7 +117,7 @@ namespace Sapphire
 
         internal static void Close()
         {
-            if (_popupGo != null) UnityEngine.Object.Destroy(_popupGo);
+            UI.UiAnim.Close(_popupGo, true);
             _popupGo = null; _shown = null; _loadTmp = null;
         }
 
@@ -162,35 +161,35 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 948;   // above every panel, below the help overlay (949)
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
         }
 
         private static void Build()
         {
             EnsureCanvas();
-            float w = FieldWidth();
-            float h = _hits.Count * RowH + Pad * 2f;
-
-            _popupGo = new GameObject("Popup", typeof(RectTransform));
-            _popupGo.transform.SetParent(_canvasGo.transform, false);
-            var r = (RectTransform)_popupGo.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.sizeDelta = new Vector2(w, h);
-            var bg = _popupGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(0.05f, 0.05f, 0.07f, 0.98f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.16f);
-            bg.raycastTarget = true;
-
-            float y = -Pad;
-            foreach (var a in _hits) { Row(a, w, y); y -= RowH; }
+            var rows = new List<EditorPanels.Artist>();
+            foreach (var a in _hits)
+            {
+                string pick = a.name;
+                rows.Add(new EditorPanels.Artist
+                {
+                    Name = a.name,
+                    Badge = BadgeText(a.approvalLevel),
+                    Tint = BadgeTint(a.approvalLevel),
+                    Pick = () =>
+                    {
+                        var f = _field;
+                        var commit = _commit;
+                        Close();
+                        // Programmatic text writes don't raise onEndEdit, so commit explicitly.
+                        if (f != null) { f.text = pick; f.DeactivateInputField(); }
+                        commit?.Invoke(pick);
+                    },
+                });
+            }
+            _popupGo = Theme.Panels.ArtistPopup(_canvasGo.transform, FieldWidth(), rows, out _);
+            UI.UiAnim.Appear(_popupGo, UI.UiAnim.Kind.Drop);
         }
 
         // One-row popup while the fetch is in flight; Tick animates the dots and swaps it for
@@ -198,88 +197,8 @@ namespace Sapphire
         private static void BuildLoading()
         {
             EnsureCanvas();
-            float w = FieldWidth();
-            _popupGo = new GameObject("Popup", typeof(RectTransform));
-            _popupGo.transform.SetParent(_canvasGo.transform, false);
-            var r = (RectTransform)_popupGo.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.sizeDelta = new Vector2(w, RowH + Pad * 2f);
-            var bg = _popupGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(0.05f, 0.05f, 0.07f, 0.98f);
-            bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.16f);
-            bg.raycastTarget = true;
-
-            var tGo = new GameObject("L", typeof(RectTransform));
-            tGo.transform.SetParent(_popupGo.transform, false);
-            var tr = (RectTransform)tGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(8f, 0f); tr.offsetMax = new Vector2(-8f, 0f);
-            _loadTmp = UIBuilder.Tmp(tGo, Loc.T("Fetching artist list"), 12f,
-                TextAnchor.MiddleLeft, Theme.TextMuted);
-        }
-
-        private static void Row(ArtistData a, float w, float y)
-        {
-            var go = new GameObject("A", typeof(RectTransform));
-            go.transform.SetParent(_popupGo.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(0f, y);
-            r.sizeDelta = new Vector2(w, RowH);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 4f;
-            bg.color = new Color(1f, 1f, 1f, 0.03f);
-            bg.raycastTarget = true;
-
-            // Plate and label are SEPARATE GameObjects: a RoundedRectGraphic and a TMP on one GO
-            // share a single CanvasRenderer and fight over it — that is what blew the badge up
-            // to a screen-sized green block and starved the name label of width.
-            var badgeGo = new GameObject("B", typeof(RectTransform));
-            badgeGo.transform.SetParent(go.transform, false);
-            var br = (RectTransform)badgeGo.transform;
-            br.anchorMin = br.anchorMax = new Vector2(1f, 0.5f);
-            br.pivot = new Vector2(1f, 0.5f);
-            br.anchoredPosition = new Vector2(-4f, 0f);
-            var bbg = badgeGo.AddComponent<RoundedRectGraphic>();
-            bbg.Radius = 4f;
-            bbg.color = BadgeTint(a.approvalLevel);
-            bbg.raycastTarget = false;
-
-            var btGo = new GameObject("T", typeof(RectTransform));
-            btGo.transform.SetParent(badgeGo.transform, false);
-            var btr = (RectTransform)btGo.transform;
-            btr.anchorMin = Vector2.zero; btr.anchorMax = Vector2.one;
-            btr.offsetMin = Vector2.zero; btr.offsetMax = Vector2.zero;
-            var btxt = UIBuilder.Tmp(btGo, BadgeText(a.approvalLevel), 10.5f,
-                TextAnchor.MiddleCenter, BadgeInk(bbg.color));
-            btxt.ForceMeshUpdate();
-            float bw = Mathf.Clamp(btxt.preferredWidth + 10f, 30f, w * 0.45f);
-            br.sizeDelta = new Vector2(bw, RowH - 8f);
-
-            var nameGo = new GameObject("N", typeof(RectTransform));
-            nameGo.transform.SetParent(go.transform, false);
-            var nr = (RectTransform)nameGo.transform;
-            nr.anchorMin = Vector2.zero; nr.anchorMax = Vector2.one;
-            nr.offsetMin = new Vector2(8f, 0f); nr.offsetMax = new Vector2(-(bw + 10f), 0f);
-            var ntxt = UIBuilder.Tmp(nameGo, a.name, 12f, TextAnchor.MiddleLeft, Theme.Text);
-            ntxt.richText = false;
-            ntxt.raycastTarget = false;
-            ntxt.overflowMode = TextOverflowModes.Ellipsis;
-
-            string pick = a.name;
-            ClickHandler.Attach(go, () =>
-            {
-                var f = _field;
-                var commit = _commit;
-                Close();
-                // Programmatic text writes don't raise onEndEdit, so commit explicitly.
-                if (f != null) { f.text = pick; f.DeactivateInputField(); }
-                commit?.Invoke(pick);
-            });
+            _popupGo = Theme.Panels.ArtistPopup(_canvasGo.transform, FieldWidth(), null, out _loadTmp);
+            UI.UiAnim.Appear(_popupGo, UI.UiAnim.Kind.Drop);
         }
 
         // ── placement + badge styling ───────────────────────────────────────
@@ -347,11 +266,5 @@ namespace Sapphire
             return new Color(1f, 1f, 1f, 0.18f);
         }
 
-        // Badge fills are bright pastels; pick ink that survives on them.
-        private static Color BadgeInk(Color fill)
-        {
-            float lum = fill.r * 0.299f + fill.g * 0.587f + fill.b * 0.114f;
-            return lum > 0.6f ? new Color(0.08f, 0.08f, 0.1f, 1f) : Theme.Text;
-        }
     }
 }

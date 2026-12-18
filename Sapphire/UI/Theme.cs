@@ -6,30 +6,45 @@ namespace Sapphire.UI
 {
     internal static class Theme
     {
-        public static readonly Color Panel       = new Color(0.102f, 0.102f, 0.122f, 1f);
-        public static readonly Color PanelBorder = new Color(1f, 1f, 1f, 0.10f);
-        public static readonly Color TitleBar    = new Color(0.078f, 0.078f, 0.094f, 1f);
-        public static readonly Color TabRail     = new Color(0.067f, 0.067f, 0.082f, 1f);
-        public static readonly Color TabHover    = new Color(1f, 1f, 1f, 0.05f);
-        public static readonly Color TabActive   = new Color(1f, 1f, 1f, 0.08f);
-        public static readonly Color Text        = new Color(0.92f, 0.92f, 0.94f, 1f);
-        public static readonly Color TextMuted   = new Color(0.58f, 0.58f, 0.62f, 1f);
-        public static readonly Color RowBg       = new Color(1f, 1f, 1f, 0.025f);
-        public static readonly Color RowBgHover  = new Color(1f, 1f, 1f, 0.05f);
-        public static readonly Color ToggleOff   = new Color(1f, 1f, 1f, 0.18f);
-        public static readonly Color ButtonBg    = new Color(1f, 1f, 1f, 0.08f);
-        public static readonly Color ButtonHover = new Color(1f, 1f, 1f, 0.14f);
-        // Windows-close red (#E81123) — the titlebar × floods this on hover.
-        public static readonly Color CloseHover  = new Color(0.910f, 0.067f, 0.137f, 1f);
-        // Destructive-action button palette: subtle red tint at rest, brighter on hover,
-        // brightest while armed (waiting for the confirmation click).
-        public static readonly Color DangerBg    = new Color(0.886f, 0.404f, 0.427f, 0.12f);
-        public static readonly Color DangerHover = new Color(0.886f, 0.404f, 0.427f, 0.22f);
-        public static readonly Color DangerArmed = new Color(0.886f, 0.404f, 0.427f, 0.45f);
-        /* The three above are BACKGROUND tints — low alpha by design, so they wash out to almost
-           nothing when used as a text colour on the dark plate (error lines were being drawn at
-           22% alpha). This is the text-weight red: full alpha, lifted enough to read. */
-        public static readonly Color DangerText  = new Color(1f, 0.48f, 0.48f, 1f);
+        internal static readonly PrismLib.UI.Toolkit.OverlaySuite Overlays = new PrismLib.UI.Toolkit.OverlaySuite();
+        internal static EditorPanels Panels => new EditorPanels(Overlays, TmpFont, Loc.T,
+            (go, action) => ClickHandler.Attach(go, action), HoverTip.Attach);
+
+        public static Color Panel => Overlays.Skin[Facet.Role.Panel];
+        // Windows and the timeline strip: the level still shows through.
+        public static Color PanelGlass { get { var c = Panel; c.a = .85f; return c; } }
+        public static Color PanelBorder => Overlays.Skin[Facet.Role.Line];
+        public static Color TitleBar => Overlays.Skin[Facet.Role.Panel];
+        public static Color TabRail => Overlays.Skin[Facet.Role.Rail];
+        public static Color TabHover => Overlays.Skin[Facet.Role.Row];
+        public static Color TabActive => Overlays.Skin[Facet.Role.RowHover];
+        public static Color Text => Overlays.Skin[Facet.Role.Text];
+        public static Color TextMuted => Overlays.Skin[Facet.Role.TextMuted];
+        public static float Corner => Overlays.Skin.Sizes.Radius;
+        public static Color RowBg => Overlays.Skin[Facet.Role.Row];
+        public static Color RowBgHover => Overlays.Skin[Facet.Role.RowHover];
+        public static Color ToggleOff => Overlays.Skin[Facet.Role.Off];
+        public static Color ButtonBg => Overlays.Skin[Facet.Role.RowHover];
+        public static Color ButtonHover => Overlays.Skin[Facet.Role.RowAlt];
+        public static Color CloseHover => Overlays.Skin[Facet.Role.Danger];
+        public static Color DangerText => Overlays.Skin[Facet.Role.Danger];
+        public static Color Field => Overlays.Skin[Facet.Role.TitleBar];
+        public static Color Selected => Overlays.Skin[Facet.Role.PanelBorder];
+
+        /* The suite's button feel (Celestine's k.Button): the fill lightens a step on hover and
+           two when pressed — ButtonBg ×1.2 lands on ButtonHover. Stronger tints read as flashes. */
+        internal static void SuiteTint(UnityEngine.UI.Button b)
+        {
+            var c = b.colors;
+            c.normalColor = Color.white;
+            c.highlightedColor = new Color(1.2f, 1.2f, 1.2f, 1f);
+            c.pressedColor = new Color(1.45f, 1.45f, 1.45f, 1f);
+            c.selectedColor = Color.white;
+            b.colors = c;
+        }
+        public static Color DangerBg => Color.Lerp(Panel, DangerText, .12f);
+        public static Color DangerHover => Color.Lerp(Panel, DangerText, .22f);
+        public static Color DangerArmed => Color.Lerp(Panel, DangerText, .45f);
         // Text-weight yellow for warnings (a setting whose values differ across a bulk edit).
         public static readonly Color WarnText    = new Color(1f, 0.82f, 0.36f, 1f);
 
@@ -42,6 +57,17 @@ namespace Sapphire.UI
             color.a = 1f;
             Accent = color;
             ToggleOn = color;
+            PrismLib.UI.Toolkit.Suite.SetAccent(Overlays.Skin, color);
+            /* The editor's one "on" fill, for tabs, armed tools, picked rows and lit chips alike. The
+               suite's chosen-option tint (PanelBorder, 23% accent in the window grey) sat darker
+               than a resting button, so an armed tool read as pressed in rather than lit, and the
+               toolbar had drifted to its own brighter blue. Same role, so every Plate follows. */
+            Overlays.Skin[Facet.Role.PanelBorder] = Color.Lerp(Overlays.Skin[Facet.Role.RowHover], color, .4f);
+            /* Text fields (Role.TitleBar, Theme.Field). The suite fills them with its inset step,
+               six levels under the window grey: on Sapphire's translucent panels an empty field all
+               but vanished. A step above the row grey reads as a field, still under a button's fill. */
+            Overlays.Skin[Facet.Role.TitleBar] = Color.Lerp(Overlays.Skin[Facet.Role.Row], Overlays.Skin[Facet.Role.RowHover], .35f);
+            Overlays.Skin.Notify();
             PushTokens();
         }
 

@@ -21,7 +21,7 @@ namespace Sapphire.UI
         internal static void Dim(RoundedRectGraphic bg, bool live)
         {
             if (live || bg == null) return;
-            bg.color = new Color(1f, 1f, 1f, 0.03f);
+            bg.color = Theme.RowBg;
             var t = bg.GetComponentInChildren<TMP_Text>();
             if (t != null) t.color = new Color(t.color.r, t.color.g, t.color.b, 0.35f);
         }
@@ -64,8 +64,8 @@ namespace Sapphire.UI
             r.anchoredPosition = pos;
             r.sizeDelta = new Vector2(g.Cw, g.CellH);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = sel >= 2 ? Tint(0.35f) : sel == 1 ? Tint(0.15f) : new Color(1f, 1f, 1f, 0f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = SelColor(sel);
             bg.raycastTarget = false;
             var box = Box(go.transform, new Vector2(0.5f, 1f), new Vector2(0f, -4f - g.Icon / 2f), g.Icon);
             box.gameObject.AddComponent<RoundedRectGraphic>().color = new Color(1f, 1f, 1f, 0f);   // the hit area
@@ -90,6 +90,9 @@ namespace Sapphire.UI
             }
             return new Cell { Go = go, Bg = bg, Box = box };
         }
+
+        internal static Color SelColor(int sel) =>
+            sel >= 2 ? Theme.Selected : sel == 1 ? Color.Lerp(Theme.Panel, Theme.Selected, .5f) : Color.clear;
 
         // A square of side s centred at pos from the parent's anchor point.
         internal static RectTransform Box(Transform parent, Vector2 anchor, Vector2 pos, float s)

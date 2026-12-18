@@ -86,6 +86,7 @@ namespace Sapphire
                 if (!K.Built) { BuildShell(); rebuild = true; }
                 long sig = Sig(ed);
                 if (sig != _sig) { _sig = sig; rebuild = true; }
+                if (!rebuild) { int d = SelDelta(ed); if (d == 2) rebuild = true; else if (d == 1) RepaintSel(ed); }
                 if (rebuild) BuildContent(ed);
             }
             // After any rebuild, so the folder lit under a drag is the one on screen.
@@ -96,6 +97,7 @@ namespace Sapphire
             ClampIntoView();
             TickScroll();
             TickResize();
+            BuildLazy();
         }
 
         internal static void Dispose()
@@ -106,8 +108,8 @@ namespace Sapphire
             _open = false; _sig = 0;
         }
 
-        /* Same throttle as the level panel: hash what is on screen (selection, folder state,
-           tags, and the selected item's own data) so a rebuild only happens on a real change. */
+        /* Same throttle as the level panel: hash what is on screen (folder state, tags) so a
+           rebuild only happens on a real change. The selection is SelDelta's: it mostly repaints. */
         private static long Sig(scnEditor ed)
         {
             long h = 17;
@@ -125,21 +127,98 @@ namespace Sapphire
                 if (decos != null)
                     for (int i = 0; i < decos.Count; i++)
                         h = h * 31 + DecoDataStr(decos[i], "tag").GetHashCode() + (decos[i].locked ? 7 : 0) + (decos[i].visible ? 0 : 13);
-                // the game's selection is the browser's, so a scene click shows here too
+            }
+            catch { }
+            return h;
+        }
+
+        private static long _selSig = 17;
+        private static int _selN;
+        private static ADOFAI.LevelEvent _dataEvt;
+        private static long _dataHash;
+
+        /* The game's selection is the browser's, so a scene click shows here too. 0: as drawn;
+           1: only which cells are lit changed (RepaintSel); 2: rebuild, for the toolbar's
+           selection-only buttons, a picked folder, or an edit to the one selected decoration
+           (its name may show). Rebuilding the whole browser per change was the lag in selecting. */
+        private static int SelDelta(scnEditor ed)
+        {
+            long h = 17, dh = 0;
+            int n = 0;
+            ADOFAI.LevelEvent one = null;
+            try
+            {
                 var sel = ed.selectedDecorations;
                 if (sel != null)
                 {
-                    h = h * 31 + sel.Count;
+                    n = sel.Count;
                     foreach (var e in sel) h = h * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(e);
-                    if (sel.Count == 1 && sel[0] != null)
+                    if (n == 1 && sel[0] != null)
                     {
-                        var dd = EditorEvents.EventData(sel[0]);
-                        if (dd != null) foreach (var kv in dd) h = h * 31 + (kv.Value != null ? kv.Value.GetHashCode() : 0);
+                        one = sel[0];
+                        var dd = EditorEvents.EventData(one);
+                        if (dd != null) foreach (var kv in dd) dh = dh * 31 + (kv.Value != null ? kv.Value.GetHashCode() : 0);
                     }
                 }
             }
             catch { }
-            return h;
+            int r = 0;
+            if (h != _selSig || n != _selN) r = (n > 0) != (_selN > 0) || _selFolder != 0 ? 2 : 1;
+            if (one != null && ReferenceEquals(one, _dataEvt) && dh != _dataHash) r = 2;
+            _selSig = h; _selN = n; _dataEvt = one; _dataHash = dh;
+            return r;
+        }
+
+        // Cells and rows whose tint follows the selection, as drawn by the last build.
+        private struct Paint { public Graphic G; public ADOFAI.LevelEvent[] M; public int User; public int Kind; public Color Rest; }
+        private static readonly List<Paint> _paint = new List<Paint>();
+
+        private static void RepaintSel(scnEditor ed)
+        {
+            _sel.Clear();
+            try { foreach (var e in ed.selectedDecorations) if (e != null) _sel.Add(e); } catch { }
+            foreach (var p in _paint)
+            {
+                if (p.G == null) continue;
+                int n = CountSel(p.M);
+                bool picked = p.User != 0 && _selFolder == p.User;
+                p.G.color = p.Kind == 0 ? FileBrowserKit.SelColor(picked || (n > 0 && n == p.M.Length) ? 2 : n > 0 ? 1 : 0)
+                          : p.Kind == 1 ? Theme.Panels.Picked(picked ? p.M.Length : n, p.M.Length)
+                          : n > 0 ? Theme.Selected : p.Rest;
+            }
+        }
+
+        // Icon cells are made as they come within a screen of the view: hundreds of decorations,
+        // each a snapshot render, were the stall on opening the tab and on every rebuild.
+        private struct Lazy { public IconItem It; public int Vi; public Vector2 Pos; public bool Built; }
+        private static readonly List<Lazy> _lazy = new List<Lazy>();
+        private static FileBrowserKit.Grid _lazyGrid;
+        private static float _lazyScroll = float.NaN, _lazyH;
+
+        private static void BuildLazy(bool force = false)
+        {
+            if (_lazy.Count == 0 || _viewport == null || _content == null) return;
+            float h = _viewport.rect.height;
+            if (!force && _scroll == _lazyScroll && h == _lazyH) return;
+            _lazyScroll = _scroll; _lazyH = h;
+            float top = _scroll - h, bottom = _scroll + 2f * h;
+            var ed = scnEditor.instance;
+            for (int k = 0; k < _lazy.Count; k++)
+            {
+                var l = _lazy[k];
+                float y = -l.Pos.y;
+                if (l.Built || y > bottom || y + _lazyGrid.CellH < top) continue;
+                BuildCell(ed, k);
+            }
+        }
+
+        private static void BuildCell(scnEditor ed, int k)
+        {
+            var l = _lazy[k];
+            if (l.Built) return;
+            l.Built = true;
+            _lazy[k] = l;
+            IconCell(ed, l.It, l.Vi, _lazyGrid, l.Pos);
         }
 
         private static void BuildShell()
@@ -187,10 +266,13 @@ namespace Sapphire
                 UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
             _ctx.Content = _content;
             _ctx.PanelW = Mathf.Max(120f, _size.x - Pad * 2f);
+            _paint.Clear(); _lazy.Clear();
             DecoPreview.Prune(DecoList(ed));
             float y = RenderDecoBrowser(ed, -2f);
             _content.sizeDelta = new Vector2(0f, -y + 6f);
             ClampScroll();
+            BuildLazy(true);
+            SelDelta(ed);   // drawn as of now
         }
 
         // ── decoration browser (Sapphire-native; replaces the game's deco panel) ──
@@ -397,21 +479,30 @@ namespace Sapphire
         // inspector: a selection retargets an open inspector (open: opens it), none closes it.
         private static void ApplySelection(scnEditor ed, bool inspector, bool open = false)
         {
+            Batching = true;
             try
             {
                 ed.DeselectAllDecorations();   // a held Ctrl would otherwise toggle the first one off
                 bool first = true;
-                foreach (var e in _sel) { ed.SelectDecoration(e, false, false, !first, false); first = false; }
+                foreach (var e in _sel) { ed.SelectDecoration(e, false, false, !first, true); first = false; }
             }
             catch (Exception ex) { SapphireLog.Log("Deco select failed: " + ex.Message); }
+            finally { Batching = false; }
+            try { ed.propertyControlDecorationsList.RefreshItemsList(false); } catch { }
             if (inspector)
             {
                 var lead = Lead();
                 if (lead == null) EditorDecoInspector.Close();
                 else if (open || EditorDecoInspector.IsOpen) EditorDecoInspector.Show(lead);
             }
-            _sig = 0;
+            int d = SelDelta(ed);
+            if (d == 2) _sig = 0;
+            else if (d == 1) RepaintSel(ed);
+            _scanCd = 0;   // the caller may have picked a folder too: check the rest next frame
         }
+
+        // While true, the game's decoration list skips its per-call refresh (Patches.DecoListBatchPatch).
+        internal static bool Batching;
 
         private static void AddDeco(scnEditor ed, ADOFAI.LevelEventType type)
         {
@@ -483,63 +574,40 @@ namespace Sapphire
             bool hasSel = _sel.Count > 0, folderSel = _selFolder != 0, live = hasSel || folderSel;
 
             float w = _ctx.PanelW - Pad * 2f;
-            float bw = (w - Gap * 2f) / 3f;
             Action<string> commitSearch = sv => { _search = (sv ?? "").Trim(); _sig = 0; };
-            var sf = EventRows.InputRow(_content, Pad, y, w, _search, commitSearch);
-            UI.TagComplete.Bind(sf, () =>
-            {
-                var l = new List<string>();
-                var all = DecoList(scnEditor.instance);
-                if (all != null) foreach (var d in all) l.Add(DecoFolders.Strip(UI.TagComplete.Str(d, "tag")));
-                return l;
-            }, commitSearch, false);   // a list on focus alone lay over ← and turned a back click into a "beat" search
-            if (sf != null)
-            {
-                var ph = UIBuilder.Tmp(new GameObject("PH", typeof(RectTransform)), Loc.T("Search decorations"),
-                    12f, TextAnchor.MiddleLeft, new Color(0.5f, 0.5f, 0.55f, 1f));
-                var pr = ph.rectTransform;
-                pr.SetParent(sf.transform, false);
-                pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one;
-                pr.offsetMin = new Vector2(7f, 0f); pr.offsetMax = new Vector2(-7f, 0f);
-                ph.raycastTarget = false;
-                ph.enabled = string.IsNullOrEmpty(sf.text);
-                sf.placeholder = ph;   // TMP hides it as soon as a key lands, not at commit
-            }
-            y -= RowH + Gap;
             // Add is a type picker, not an image-only button — image/text/object/particle all
             // route through the same scnEditor.AddDecoration(type).
             var types = AddableDecoTypes();
             var typeLabels = new List<string>(types.Count);
             foreach (var t in types) typeLabels.Add(DecoTypeName(t));
-            RoundedRectGraphic addBg = null;
-            addBg = EventRows.Cell(_content, Loc.T("+ Decoration") + "  ▾", Pad, y, bw, RowH,
-                () => UI.EditorDropdown.Open((RectTransform)addBg.transform, typeLabels, 0,
-                    i => AddDeco(ed, types[i])), true);
-            EventRows.Cell(_content, Loc.T("Duplicate"), Pad + bw + Gap, y, bw, RowH,
-                () => { DuplicateDeco(ed); }, true);
-            // A picked user folder is deleted as a folder (its contents move up), not its decorations.
-            var delBg = EventRows.Cell(_content, folderSel ? Loc.T("Delete folder") : Loc.T("Delete"), Pad + (bw + Gap) * 2f, y, bw, RowH,
-                () => { if (_selFolder != 0) DeleteFolder(ed); else DeleteDeco(ed); }, true);
-            // Red like the event panel's deletes; faded when nothing is selected (inert).
-            delBg.color = live ? Theme.DangerHover : new Color(1f, 1f, 1f, 0.03f);
-            var delTxt = delBg.GetComponentInChildren<TMPro.TMP_Text>();
-            if (delTxt != null) delTxt.color = live ? Theme.DangerText : new Color(1f, 0.48f, 0.48f, 0.35f);
-            y -= RowH + Gap;
-            EventRows.Cell(_content, _icons ? Loc.T("View: Icons") : Loc.T("View: List"), Pad, y, bw, RowH,
-                () => { _icons = !_icons; Go(_cwd, null); _sig = 0; }, true);
-            EventRows.Cell(_content, _byTag ? Loc.T("Group by tags: on") : Loc.T("Group by tags: off"), Pad + bw + Gap, y, bw, RowH,
-                () => { _byTag = !_byTag; Go(_cwd, null); _sig = 0; }, true);
-            EventRows.Cell(_content, _nameTag ? Loc.T("Names: tag") : Loc.T("Names: file"), Pad + (bw + Gap) * 2f, y, bw, RowH,
-                () => { _nameTag = !_nameTag; _sig = 0; }, true);
-            y -= RowH + Gap;
-            EventRows.Cell(_content, Loc.T("New folder"), Pad, y, bw, RowH, () => NewFolder(ed), true);
-            RoundedRectGraphic moveBg = null;
-            moveBg = EventRows.Cell(_content, Loc.T("Move to") + "  ▾", Pad + bw + Gap, y, bw, RowH,
-                () => OpenMoveTo(ed, (RectTransform)moveBg.transform), true);
-            FileBrowserKit.Dim(moveBg, live);
-            FileBrowserKit.Dim(EventRows.Cell(_content, Loc.T("Rename"), Pad + (bw + Gap) * 2f, y, bw, RowH,
-                () => { if (_selFolder != 0) { _renaming = _selFolder; _sig = 0; } }, true), folderSel);
-            y -= RowH + Gap * 2f;
+            y = Theme.Panels.DecoToolbar(_content, _ctx.PanelW, y, new EditorPanels.DecoBar
+            {
+                Search = _search,
+                Find = commitSearch,
+                // a list on focus alone lay over ← and turned a back click into a "beat" search
+                Bind = sf => UI.TagComplete.Bind(sf, () =>
+                {
+                    var l = new List<string>();
+                    var all = DecoList(scnEditor.instance);
+                    if (all != null) foreach (var d in all) l.Add(DecoFolders.Strip(UI.TagComplete.Str(d, "tag")));
+                    return l;
+                }, commitSearch, false),
+                Live = live,
+                FolderPicked = folderSel,
+                Icons = _icons,
+                ByTag = _byTag,
+                NameTag = _nameTag,
+                Add = cell => UI.EditorDropdown.Open(cell, typeLabels, 0, i => AddDeco(ed, types[i])),
+                Duplicate = () => DuplicateDeco(ed),
+                // A picked user folder is deleted as a folder (its contents move up), not its decorations.
+                Delete = () => { if (_selFolder != 0) DeleteFolder(ed); else DeleteDeco(ed); },
+                ToggleIcons = () => { _icons = !_icons; Go(_cwd, null); _sig = 0; },
+                ToggleTags = () => { _byTag = !_byTag; Go(_cwd, null); _sig = 0; },
+                ToggleNames = () => { _nameTag = !_nameTag; _sig = 0; },
+                NewFolder = () => NewFolder(ed),
+                MoveTo = cell => OpenMoveTo(ed, cell),
+                Rename = () => { if (_selFolder != 0) { _renaming = _selFolder; _sig = 0; } },
+            });
 
             if ((decos == null || decos.Count == 0) && DecoFolders.Children(ed, 0).Count == 0)
             {
@@ -750,7 +818,8 @@ namespace Sapphire
             _vis.Add(new VisRow { Key = f.Id, Members = arr });
             float x = Pad + indent, rw = w - indent;
             var hbg = EventRows.Cell(_content, "", x, y, rw, RowH, () => ClickRow(ed, vi), false, TextAnchor.MiddleLeft);
-            hbg.color = _selFolder == f.Id || (n > 0 && n == arr.Length) ? Accent(0.4f) : n > 0 ? Accent(0.18f) : new Color(1f, 1f, 1f, 0.06f);
+            hbg.color = Theme.Panels.Picked(_selFolder == f.Id ? arr.Length : n, arr.Length);
+            _paint.Add(new Paint { G = hbg, M = arr, User = f.Id, Kind = 1 });
             DecoDragSource.Attach(hbg.gameObject, vi);
             DecoDropTarget.Attach(hbg.gameObject, f.Id, hbg);
             Badges(hbg.rectTransform, arr, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), 16f);
@@ -779,7 +848,8 @@ namespace Sapphire
             _vis.Add(new VisRow { Key = key, Members = arr });
             var hbg = EventRows.Cell(_content, (expanded ? "▾  " : "▸  ") + label, Pad + indent, y, w - indent, RowH,
                 () => ClickRow(ed, vi), false, TextAnchor.MiddleLeft);
-            hbg.color = n == 0 ? new Color(1f, 1f, 1f, 0.06f) : Accent(n == arr.Length ? 0.4f : 0.18f);
+            hbg.color = Theme.Panels.Picked(n, arr.Length);
+            _paint.Add(new Paint { G = hbg, M = arr, Kind = 1 });
             DecoDragSource.Attach(hbg.gameObject, vi);
             DecoDropTarget.Attach(hbg.gameObject, level, hbg);
             Badges(hbg.rectTransform, arr, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), 16f);
@@ -801,7 +871,8 @@ namespace Sapphire
                 _vis.Add(new VisRow { Key = e, Members = new[] { e } });
                 var rbg = EventRows.Cell(_content, "    " + DecoLabel(e, i), Pad + indent, y, w - indent, RowH,
                     () => ClickRow(ed, vi), false, TextAnchor.MiddleLeft);
-                if (_sel.Contains(e)) rbg.color = Accent(0.4f);
+                _paint.Add(new Paint { G = rbg, M = _vis[vi].Members, Kind = 2, Rest = rbg.color });
+                if (_sel.Contains(e)) rbg.color = Theme.Selected;
                 DecoDragSource.Attach(rbg.gameObject, vi);
                 DecoDropTarget.Attach(rbg.gameObject, level, rbg);
                 Badges(rbg.rectTransform, _vis[vi].Members, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), 16f);
@@ -884,11 +955,12 @@ namespace Sapphire
             }
             var grid = FileBrowserKit.Layout(w);
             _cols = grid.Cols;
+            _lazyGrid = grid;
             for (int k = 0; k < items.Count; k++)
             {
                 int vi = _vis.Count;
                 _vis.Add(new VisRow { Key = items[k].Key, Members = items[k].Members });
-                IconCell(ed, items[k], vi, grid, FileBrowserKit.CellPos(grid, k, Pad, y));
+                _lazy.Add(new Lazy { It = items[k], Vi = vi, Pos = FileBrowserKit.CellPos(grid, k, Pad, y) });
             }
             return FileBrowserKit.Below(grid, items.Count, y) - Gap;
         }
@@ -920,6 +992,7 @@ namespace Sapphire
             var c = FileBrowserKit.IconCell(_content, grid, pos, renaming ? null : it.Name,
                 picked || (n > 0 && n == it.Members.Length) ? 2 : n > 0 ? 1 : 0);
             c.Go.name = it.Folder ? "FolderCell" : "DecoCell";
+            _paint.Add(new Paint { G = c.Bg, M = it.Members, User = it.UserId, Kind = 0 });
             UI.ClickHandler.Attach(c.Go, () => ClickRow(ed, vi));
             DecoDragSource.Attach(c.Go, vi);
             if (it.Drop >= 0) DecoDropTarget.Attach(c.Go, it.Drop, c.Bg);
@@ -1360,6 +1433,8 @@ namespace Sapphire
             if (_reveal == null || _content == null || _viewport == null) return;
             var key = _reveal;
             _reveal = null;
+            for (int k = 0; k < _lazy.Count; k++)
+                if (!_lazy[k].Built && Equals(_vis[_lazy[k].Vi].Key, key)) { BuildCell(scnEditor.instance, k); break; }
             _content.GetComponentsInChildren(_mqSrc);
             foreach (var src in _mqSrc)
             {
@@ -1439,7 +1514,7 @@ namespace Sapphire
             gr.anchorMin = gr.anchorMax = canvas.pivot;
             gr.pivot = new Vector2(0f, 1f);
             var gbg = _ghost.AddComponent<RoundedRectGraphic>();
-            gbg.Radius = 5f; gbg.color = Accent(0.9f); gbg.raycastTarget = false;
+            gbg.Radius = UI.Theme.Corner; gbg.color = Accent(0.9f); gbg.raycastTarget = false;
             var t = UIBuilder.Tmp(new GameObject("L", typeof(RectTransform)), label, 11f, TextAnchor.MiddleCenter, Color.white);
             t.rectTransform.SetParent(gr, false);
             t.rectTransform.anchorMin = Vector2.zero; t.rectTransform.anchorMax = Vector2.one;

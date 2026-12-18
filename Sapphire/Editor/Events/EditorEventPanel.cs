@@ -409,10 +409,10 @@ namespace Sapphire
                 r.anchoredPosition = new Vector2(-10f, -64f);    // below the master switch
                 r.sizeDelta = new Vector2(104f, 24f);
                 var bg = _chipGo.AddComponent<RoundedRectGraphic>();
-                bg.Radius = 7f;
-                bg.color = new Color(0.10f, 0.10f, 0.12f, 0.94f);
+                bg.Radius = UI.Theme.Corner;
+                bg.color = UI.Theme.Panel;
                 bg.BorderWidth = 1f;
-                bg.BorderColor = new Color(1f, 1f, 1f, 0.12f);
+                bg.BorderColor = UI.Theme.PanelBorder;
                 bg.raycastTarget = true;
                 var lGo = new GameObject("L", typeof(RectTransform));
                 lGo.transform.SetParent(_chipGo.transform, false);
@@ -673,7 +673,7 @@ namespace Sapphire
                 () => SelectRow(list, typeKey, single ? () => Open(list[0]) : toggleType), single ? null : toggleType);
             _cellHits.Add(new KeyValuePair<RectTransform, int>(head.rectTransform, headRow));
             // Collapsed folders sit brighter than leaf rows so the two tiers separate at a glance.
-            head.color = RowTint(list, tExp && !single, 0.4f, single ? 0.06f : 0.11f);
+            head.color = RowTint(list, tExp && !single, !single);
             RowBadge(head, list);
             head.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(list);   // into the tray / onto a tile, or elsewhere in the list
             DropBefore(head.gameObject, list[0], EventTitle(list[0]));
@@ -707,7 +707,7 @@ namespace Sapphire
                 sub.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(one);
                 DropBefore(sub.gameObject, evt, EventTitle(evt) + " " + label);
                 WhatItChanges(sub.gameObject, one, label);
-                sub.color = _sel.Contains(evt) ? SelTint : new Color(1f, 1f, 1f, 0.04f);
+                sub.color = Theme.Panels.EventTint(_sel.Contains(evt), false, false);
                 RowBadge(sub, one);
                 UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () => DeleteEvent(ed, evt)).gameObject,
                     Loc.T("Delete event"));
@@ -716,7 +716,7 @@ namespace Sapphire
             return y;
         }
 
-        internal static readonly Color SelTint = new Color(0.35f, 0.76f, 1f, 0.45f);
+        internal static Color SelTint => Theme.Selected;
 
         // ── expand/collapse motion ─────────────────────────────────────────────
 
@@ -785,13 +785,8 @@ namespace Sapphire
             }
         }
 
-        private static Color RowTint(List<ADOFAI.LevelEvent> list, bool expanded, float onA, float offA)
-        {
-            foreach (var e in list) if (_sel.Contains(e)) return SelTint;
-            return expanded
-                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, onA)
-                : new Color(1f, 1f, 1f, offA);
-        }
+        private static Color RowTint(List<ADOFAI.LevelEvent> list, bool open, bool group)
+            => Theme.Panels.EventTint(list.Exists(_sel.Contains), open, group);
 
         // ── browsing: places, the path bar, the icon grid, the rectangle ─────
 
@@ -1180,19 +1175,8 @@ namespace Sapphire
             return InstanceBody(ed, _multi.Draft, y, _bulkCtx);
         }
 
-        private static readonly Color ApplyBlue = new Color(0.17f, 0.42f, 0.95f, 1f);
-
-        // Full width and blue (user call), faded until something changed.
         private static float ApplyButton(scnEditor ed, float y, float w, int changes)
-        {
-            var b = EventRows.Cell(_content, Loc.T("Apply edits") + (changes > 0 ? " (" + changes + ")" : ""), Pad, y, w, RowH + 4f,
-                () => ApplyBulk(ed), changes > 0);
-            b.color = changes > 0 ? ApplyBlue : new Color(ApplyBlue.r, ApplyBlue.g, ApplyBlue.b, 0.3f);
-            var t = b.GetComponentInChildren<TextMeshProUGUI>();
-            if (t != null) { t.color = changes > 0 ? Color.white : new Color(1f, 1f, 1f, 0.5f); t.fontStyle = FontStyles.Bold; }
-            UI.HoverTip.Attach(b.gameObject, Loc.T("Write these settings into every selected event (one undo step) and close this page"));
-            return y - (RowH + 4f + Gap);
-        }
+            => Theme.Panels.ApplyEdits(_content, w + Pad * 2f, y, changes, () => ApplyBulk(ed));
 
         // The bulk page's draft into every selected event, a notice of what changed, back up a level.
         private static void ApplyBulk(scnEditor ed)
@@ -1220,53 +1204,31 @@ namespace Sapphire
            rows below never jump; the bar's buttons fade (and do nothing) with nothing selected. */
         private static float TopBar(scnEditor ed, List<ADOFAI.LevelEvent> events, float y)
         {
-            float w = _size.x - Pad * 2f;
+            var selected = _flat.FindAll(_sel.Contains);
+            var all = new List<ADOFAI.LevelEvent>(events);
+            // The filter manager moved to the timeline's FILTER mode, the tray into the inspector tool.
+            return Theme.Panels.SelectionBar(_content, _size.x, y, new EditorPanels.Selection
             {
-                bool live = _sel.Count > 0;
-                float third = (w - Gap * 3f) / 4f;
-                var selected = _flat.FindAll(_sel.Contains);
-                var count = EventRows.Cell(_content, _sel.Count + " " + Loc.T("selected"), Pad, y, third, RowH,
-                    () => { _sel.Clear(); _anchor = null; _sig = 0; }, false);
-                if (live) count.color = SelTint;
+                Count = _sel.Count,
+                Total = all.FindAll(e => !EventFolders.IsMarker(e)).Count,
+                Clear = () => { _sel.Clear(); _anchor = null; _sig = 0; },
                 // one settings page for the lot: an edit there goes to every selected event
-                var edit = EventRows.Cell(_content, Loc.T("Edit"), Pad + third + Gap, y, third, RowH, () =>
+                Edit = () =>
                 {
                     var lead = _gameSel != null && _sel.Contains(_gameSel) ? _gameSel : _flat.Find(_sel.Contains);
                     if (lead != null) Open(lead);
-                }, true);
-                UI.HoverTip.Attach(edit.gameObject, Loc.T("Edit the selected events' settings together"));
-                var copy = EventRows.Cell(_content, Loc.T("Copy"), Pad + (third + Gap) * 2f, y, third, RowH,
-                    () => { if (selected.Count > 0) CopyEvents(selected); }, true);
-                var del = EventRows.Cell(_content, Loc.T("Delete"), Pad + (third + Gap) * 3f, y, third, RowH, () =>
+                },
+                Copy = () => { if (selected.Count > 0) CopyEvents(selected); },
+                Delete = () =>
                 {
                     if (selected.Count == 1) DeleteEvents(ed, selected);   // one event: no question, as its trash can
                     else if (selected.Count > 1)
                         ConfirmBox.Ask(Loc.T("Delete selected events?") + "\n" + selected.Count, Loc.T("Delete"), () => DeleteEvents(ed, selected));
-                }, true);
-                // red like the decoration browser's Delete
-                del.color = live ? Theme.DangerHover : new Color(1f, 1f, 1f, 0.03f);
-                var delTxt = del.GetComponentInChildren<TMP_Text>();
-                if (delTxt != null) delTxt.color = live ? Theme.DangerText : new Color(1f, 0.48f, 0.48f, 0.35f);
-                if (!live)
-                    foreach (var c in new[] { edit, copy })
-                    {
-                        var t = c.GetComponentInChildren<TMP_Text>();
-                        if (t != null) t.color = new Color(t.color.r, t.color.g, t.color.b, 0.35f);
-                    }
-                y -= RowH + Gap;
-            }
-            var all = new List<ADOFAI.LevelEvent>(events);
-            // The filter manager moved to the timeline's FILTER mode, the tray into the inspector tool.
-            float half = (w - Gap) * 0.5f;
-            int real = all.FindAll(e => !EventFolders.IsMarker(e)).Count;
-            UI.HoverTip.Attach(EventRows.Cell(_content, Loc.T("+ Folder"), Pad, y, half, RowH,
-                () => NewFolder(ed), true).gameObject, Loc.T("A new folder here, holding the selected events"));
-            EventRows.Cell(_content, Loc.T("Delete all events") + " (" + real + ")",
-                Pad + half + Gap, y, half, RowH,
-                () => ConfirmBox.Ask(Loc.T("Delete all events on this tile?") + "\n#" + _floor + " · " + real,
-                    Loc.T("Delete"), () => DeleteEvents(ed, all)), true)
-                .color = new Color(0.80f, 0.22f, 0.26f, 0.4f);
-            return y - (RowH + Gap);
+                },
+                Folder = () => NewFolder(ed),
+                DeleteAll = () => ConfirmBox.Ask(Loc.T("Delete all events on this tile?") + "\n#" + _floor + " · "
+                    + all.FindAll(e => !EventFolders.IsMarker(e)).Count, Loc.T("Delete"), () => DeleteEvents(ed, all)),
+            });
         }
 
         // ── search ─────────────────────────────────────────────────────────────
@@ -1392,7 +1354,7 @@ namespace Sapphire
         {
             float w = _size.x - Pad * 2f;
             var bg = EventRows.Cell(_content, "", Pad, y, w, RowH, () => FolderClick(f.Id), false, TextAnchor.MiddleLeft);
-            bg.color = new Color(1f, 1f, 1f, 0.11f);
+            bg.color = Theme.Panels.EventTint(false, false, true);
             FileBrowserKit.FolderShape(FileBrowserKit.Box(bg.transform, new Vector2(0f, 0.5f), new Vector2(15f, 0f), 18f));
             EventRows.Label(_content, f.Name + "   (" + f.Count + ")", Pad + 30f, y, w - 34f, RowH, Theme.Text);
             FolderDrag(bg.gameObject, f);
@@ -1660,8 +1622,6 @@ namespace Sapphire
         }
 
         // [▸ icon | title .......... muted preview]
-        private const float DiscW = 28f, DiscIconW = 48f, ChevW = 20f, IconSz = 16f;
-
         private static RoundedRectGraphic HeaderCell(string title, string preview, float x, float y,
             float w, bool expanded, Sprite icon, Action onSelect, Action onToggle)
             => HeaderCell(_content, title, preview, x, y, w, expanded, icon, onSelect, onToggle);
@@ -1669,114 +1629,7 @@ namespace Sapphire
         // Shared with the VFX window, whose effect events list and open the same way.
         internal static RoundedRectGraphic HeaderCell(RectTransform parent, string title, string preview, float x, float y,
             float w, bool expanded, Sprite icon, Action onSelect, Action onToggle)
-        {
-            var bg = EventRows.Cell(parent, title, x, y, w, RowH, onSelect, false, TextAnchor.MiddleLeft);
-            bool disclose = onToggle != null;   // nothing to open in place: the icon alone, no button
-            float dw = disclose ? (icon != null ? DiscIconW : DiscW) : (icon != null ? IconSz + 6f : 0f);
-            var lbl = bg.transform.Find("L") as RectTransform;
-            if (lbl != null) lbl.offsetMin = new Vector2(dw + 8f, lbl.offsetMin.y);
-            if (!disclose)
-            {
-                if (icon != null)
-                {
-                    var iGo = new GameObject("I", typeof(RectTransform));
-                    iGo.transform.SetParent(bg.transform, false);
-                    var ir = (RectTransform)iGo.transform;
-                    ir.anchorMin = ir.anchorMax = new Vector2(0f, 0.5f);
-                    ir.pivot = new Vector2(0f, 0.5f);
-                    ir.anchoredPosition = new Vector2(6f, 0f);
-                    ir.sizeDelta = new Vector2(IconSz, IconSz);
-                    var img = iGo.AddComponent<Image>();
-                    img.sprite = icon; img.preserveAspect = true; img.raycastTarget = false;
-                }
-                AddPreview(bg, lbl, title, preview, dw, w);
-                return bg;
-            }
-            // A visible button, not a glyph-sized hit zone. Its own handler takes the click before
-            // the row's, so it expands without selecting.
-            var dGo = new GameObject("D", typeof(RectTransform));
-            dGo.transform.SetParent(bg.transform, false);
-            var dr = (RectTransform)dGo.transform;
-            dr.anchorMin = Vector2.zero; dr.anchorMax = new Vector2(0f, 1f);
-            dr.offsetMin = new Vector2(2f, 2f); dr.offsetMax = new Vector2(2f + dw, -2f);
-            var dbg = dGo.AddComponent<RoundedRectGraphic>();
-            dbg.Radius = 4f;
-            dbg.color = new Color(1f, 1f, 1f, expanded ? 0.16f : 0.09f);
-            UI.ClickHandler.Attach(dGo, onToggle);
-            UI.HoverTip.Attach(dGo, Loc.T(expanded ? "Collapse" : "Expand"));
-            var cGo = new GameObject("V", typeof(RectTransform));
-            cGo.transform.SetParent(dGo.transform, false);
-            var cr = (RectTransform)cGo.transform;
-            cr.anchorMin = Vector2.zero; cr.anchorMax = new Vector2(0f, 1f);
-            cr.offsetMin = Vector2.zero; cr.offsetMax = new Vector2(ChevW, 0f);
-            UIBuilder.Tmp(cGo, expanded ? "▾" : "▸", 13f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-            if (icon != null)
-            {
-                var iGo = new GameObject("I", typeof(RectTransform));
-                iGo.transform.SetParent(dGo.transform, false);
-                var ir = (RectTransform)iGo.transform;
-                ir.anchorMin = ir.anchorMax = new Vector2(0f, 0.5f);
-                ir.pivot = new Vector2(0f, 0.5f);
-                ir.anchoredPosition = new Vector2(ChevW, 0f);
-                ir.sizeDelta = new Vector2(IconSz, IconSz);
-                var img = iGo.AddComponent<Image>();
-                img.sprite = icon;
-                img.preserveAspect = true;
-                img.raycastTarget = false;
-            }
-            AddPreview(bg, lbl, title, preview, dw, w);
-            return bg;
-        }
-
-        // Right-aligned in the room after the title, so a long tag list ends in … instead of
-        // running under the title; no preview where that room is too small to read.
-        private static void AddPreview(RoundedRectGraphic bg, RectTransform lbl, string title, string preview, float dw, float w)
-        {
-            var tt = lbl != null ? lbl.GetComponent<TMP_Text>() : null;
-            if (!string.IsNullOrEmpty(preview) && tt != null)
-            {
-                var pGo = new GameObject("P", typeof(RectTransform));
-                pGo.transform.SetParent(bg.transform, false);
-                var pr = (RectTransform)pGo.transform;
-                pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one;
-                pr.offsetMax = new Vector2(-8f, 0f);
-                var pt = UIBuilder.Tmp(pGo, preview, 11f, TextAnchor.MiddleRight, Theme.TextMuted);
-                pt.enableWordWrapping = false;
-                pt.overflowMode = TextOverflowModes.Ellipsis;
-                pt.raycastTarget = false;
-                var follow = bg.gameObject.AddComponent<PreviewAfterTitle>();
-                follow.Title = tt; follow.Preview = pr; follow.Start0 = dw + 8f + 12f; follow.RowW = w;
-                follow.Place(tt.GetPreferredValues(title).x);
-            }
-        }
-
-        /* Keeps a header's tag preview clear of its title. The width measured while building can
-           come out short (seen with Korean titles), and the preview then ran under the title; this
-           re-places it from what the title actually renders. */
-        private class PreviewAfterTitle : MonoBehaviour
-        {
-            internal TMP_Text Title;
-            internal RectTransform Preview;
-            internal float Start0, RowW;
-            private float _w = -1f;
-
-            internal void Place(float titleW)
-            {
-                if (Mathf.Abs(titleW - _w) < 0.5f) return;
-                _w = titleW;
-                float left = Start0 + Mathf.Min(titleW, RowW);
-                Preview.offsetMin = new Vector2(left, 0f);
-                bool room = RowW - 8f - left >= 28f;
-                if (Preview.gameObject.activeSelf != room) Preview.gameObject.SetActive(room);
-            }
-
-            private void LateUpdate()
-            {
-                if (Title == null || Preview == null) return;
-                float rw = Title.renderedWidth;
-                if (rw > 0f) Place(Mathf.Max(rw, Title.preferredWidth));
-            }
-        }
+            => Theme.Panels.EventHeader(parent, new Rect(x, y, w, RowH), title, preview, expanded, icon, onSelect, onToggle);
 
         // ── commits (SaveStateScope, fidelity from the registry's affect flags) ──
 

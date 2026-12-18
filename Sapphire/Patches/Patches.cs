@@ -16,6 +16,14 @@ namespace Sapphire
            SaveState(clearRedo: true, dataHasChanged: false): edits pass dataHasChanged true;
            decoration selection, ShowPanel and Undo itself pass clearRedo false. Undo still
            restores the selection an edit was made with — it lives in that edit's own state. */
+        // The decoration browser selects many decorations a call each, and every SelectDecoration
+        // rebuilt the game's own decoration list (hidden under the suite): it refreshes once after.
+        [HarmonyPatch(typeof(ADOFAI.LevelEditor.Controls.PropertyControl_List), nameof(ADOFAI.LevelEditor.Controls.PropertyControl_List.RefreshItemsList))]
+        private static class DecoListBatchPatch
+        {
+            private static bool Prefix() => !EditorDecoMenu.Batching;
+        }
+
         [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.SaveState))]
         private static class SelectionUndoPatch
         {
@@ -96,7 +104,18 @@ namespace Sapphire
         {
             private static bool Prefix()
             {
-                try { return !(EditorQuickEdit.SwallowsEsc || EditorEventPanel.SwallowsEsc || UI.ConfirmBox.OwnsKeys); }
+                try { return !(EditorQuickEdit.SwallowsEsc || EditorEventPanel.SwallowsEsc || UI.ConfirmBox.OwnsKeys || EditorChrome.OwnsEsc); }
+                catch { return true; }
+            }
+        }
+
+        // Esc that closes Sapphire's file menu must not also toggle the game's file-actions panel.
+        [HarmonyPatch(typeof(ADOFAI.Editor.Actions.ToggleFileActionsPanelEditorAction), "Execute")]
+        private static class FileMenuEscPatch
+        {
+            private static bool Prefix()
+            {
+                try { return !EditorChrome.OwnsEsc; }
                 catch { return true; }
             }
         }

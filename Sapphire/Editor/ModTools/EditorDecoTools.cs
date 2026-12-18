@@ -26,14 +26,7 @@ namespace Sapphire
         private static readonly ToolRun.SelWatch _sel = new ToolRun.SelWatch();
 
         // flipbook state (defaults = MappingHelper's)
-        private static int _fbFrom, _fbTo = -1;
-        private static string _fbFolder = "", _fbTag = "", _fbEventTag = "";
-        private static bool _fbWindowOn; private static int _fbStart = 1, _fbEnd = 1;
-        private static float _fbInitAngle, _fbStep;
-
-        // extract state
-        private static string _exVideo = "";
-        private static int _exFormat;          // 0 png, 1 jpg
+        private static readonly ToolPalette.Frames Frames = new ToolPalette.Frames();
         private static bool _exRunning;
 
         // 3d stack state
@@ -104,8 +97,8 @@ namespace Sapphire
             if (!want) { K.Show(false); return; }
             if (_sel.Poll(out int smin, out int smax) && smin != smax)
             {
-                _fbFrom = _d3From = _lyFrom = smin;
-                _fbTo = _d3To = _lyTo = smax;
+                Frames.From = _d3From = _lyFrom = smin;
+                Frames.To = _d3To = _lyTo = smax;
                 _layoutSig = NoSig;
             }
             // Integer fold, not a string: `int + string` boxes each operand and the chain
@@ -115,7 +108,7 @@ namespace Sapphire
             sig = sig * 31 + _tab;
             sig = sig * 31 + (_lyAsDeco ? 1 : 0);
             sig = sig * 31 + (_lyDis ? 1 : 0);
-            sig = sig * 31 + (_fbWindowOn ? 1 : 0);
+            sig = sig * 31 + (Frames.Window ? 1 : 0);
             if (K.SyncWidth()) _layoutSig = NoSig;   // resized/docked → rows relayout
             if (!K.Built || sig != _layoutSig)
             {
@@ -165,30 +158,30 @@ namespace Sapphire
         private static void DoFlipbook(bool tryIt)
         {
             if (DecoToolsEngine.LevelDir() == null) { SetStatus(Loc.T("Save the level first")); return; }
-            if (string.IsNullOrEmpty(_fbTag)) { SetStatus(Loc.T("Enter a tag first")); return; }
-            string dir = Path.Combine(DecoToolsEngine.LevelDir(), Path.GetFileName(_fbFolder.TrimEnd('/', Path.DirectorySeparatorChar)));
-            if (string.IsNullOrEmpty(_fbFolder) || !Directory.Exists(dir)) { SetStatus(Loc.T("Frame folder not found in the level folder")); return; }
-            var r = Range(_fbFrom, _fbTo);
+            if (string.IsNullOrEmpty(Frames.Tag)) { SetStatus(Loc.T("Enter a tag first")); return; }
+            string dir = Path.Combine(DecoToolsEngine.LevelDir(), Path.GetFileName(Frames.Folder.TrimEnd('/', Path.DirectorySeparatorChar)));
+            if (string.IsNullOrEmpty(Frames.Folder) || !Directory.Exists(dir)) { SetStatus(Loc.T("Frame folder not found in the level folder")); return; }
+            var r = Range(Frames.From, Frames.To);
             SetStatus(ToolRun.Apply(Loc.T("Flipbook"), r.Item1, r.Item2, () =>
                 DecoToolsEngine.Flipbook(new DecoToolsEngine.FlipbookParams
                 {
                     From = r.Item1, To = r.Item2,
-                    Folder = _fbFolder, Tag = _fbTag, EventTag = _fbEventTag,
-                    WindowOn = _fbWindowOn, FrameStart = _fbStart, FrameEnd = _fbEnd,
-                    InitialAngleOffset = _fbInitAngle, AngleStep = _fbStep,
+                    Folder = Frames.Folder, Tag = Frames.Tag, EventTag = Frames.EventTag,
+                    WindowOn = Frames.Window, FrameStart = Frames.Start, FrameEnd = Frames.End,
+                    InitialAngleOffset = Frames.Angle, AngleStep = Frames.Step,
                 }) > 0 ? null : Loc.T("No frames found"), tryIt, SetStatus));
         }
 
         private static void DoExtract()
         {
             if (_exRunning) { SetStatus(Loc.T("Already extracting…")); return; }
-            string videoAbs = InLevelDir(_exVideo, out string levelDir);
+            string videoAbs = InLevelDir(Frames.Video, out string levelDir);
             if (levelDir == null) { SetStatus(Loc.T("Save the level first")); return; }
             if (videoAbs == null || !File.Exists(videoAbs)) { SetStatus(Loc.T("Video file not found")); return; }
             string outDir = Path.Combine(levelDir, Path.GetFileNameWithoutExtension(videoAbs));
             _exRunning = true;
             SetStatus(Loc.T("Extracting frames…"));
-            DecoToolsEngine.ExtractFrames(videoAbs, outDir, _exFormat == 1, count =>
+            DecoToolsEngine.ExtractFrames(videoAbs, outDir, Frames.Format == 1, count =>
             {
                 _exRunning = false;
                 SetStatus(string.Format(Loc.T("Extracted {0} frames to {1}"), count, Path.GetFileName(outDir)));
@@ -277,11 +270,7 @@ namespace Sapphire
             K.Rebuild(Loc.T("Deco Tools"), Toggle, new Vector2(690f, -120f));
             ResizeHandle.AttachAll((RectTransform)K.PanelGo.transform, true, MinW, MinH);
 
-            float y = -34f;
-            y = K.TabRow(y, new[] { Loc.T("Flipbook"), Loc.T("Extract"), Loc.T("3D stack"), Loc.T("Lyrics") },
-                         _tab, i => { _tab = i; _status = ""; Refresh(); });
-            y = K.Hint(y, Loc.T(TabHints[_tab]));
-
+            float y = K.Tools(Refresh, SetStatus).DecoTabs(_tab, i => { _tab = i; _status = ""; Refresh(); });
             switch (_tab)
             {
                 case 0: y = BuildFlipbook(y); break;
@@ -297,40 +286,11 @@ namespace Sapphire
             K.SetHeight(y);
         }
 
-        private static readonly string[] TabHints =
-        {
-            "On each tile, flips one decoration through a folder of numbered images, one frame every Angle per frame.",
-            "Splits a video in the level folder into numbered frames for Flipbook.",
-            "Stacks copies of one image on each tile, values eased from → to, for a 3D-looking pile.",
-            "Places lyric words or letters as text (or PNG) decorations that animate in, and optionally out.",
-        };
 
-        private static float BuildFlipbook(float y)
-        {
-            y = K.RangeRow(y, () => _fbFrom, () => _fbTo, (a, b) => { _fbFrom = a; _fbTo = b; }, Refresh, SetStatus);
-            y = K.FieldRow(y, Loc.T("Frame folder"), _fbFolder, v => _fbFolder = v.Trim());
-            y = K.FieldRow(y, Loc.T("Tag"), _fbTag, v => _fbTag = v.Trim());
-            y = K.FieldRow(y, Loc.T("Event tag"), _fbEventTag, v => _fbEventTag = v.Trim());
-            y = K.ToggleRow(y, Loc.T("Frame window (off: all frames)"), _fbWindowOn, v => { _fbWindowOn = v; Refresh(); });
-            if (_fbWindowOn)
-                y = K.PairRow(y, Loc.T("Frames"), () => _fbStart, () => _fbEnd, (a, b) => { _fbStart = Math.Max(1, a); _fbEnd = Math.Max(1, b); });
-            y = K.FloatRow(y, Loc.T("Start angle"), _fbInitAngle, v => _fbInitAngle = v);
-            y = K.FloatRow(y, Loc.T("Angle per frame"), _fbStep, v => _fbStep = v);
-            return ApplyRow(y, DoFlipbook, Loc.T("Create flipbook"));
-        }
 
-        private static float BuildExtract(float y)
-        {
-            K.Label(Loc.T("Video file (in the level folder)"), Pad, y, K.W - Pad * 2f, 16f, Theme.TextMuted); y -= 18f;
-            K.InputField(Pad, y, K.W - Pad * 2f, _exVideo, v => _exVideo = v.Trim());
-            y -= RowH + Gap;
-            y = K.SegRow(y, Loc.T("Format"), new[] { "PNG", "JPG" }, () => _exFormat, v => _exFormat = v);
-            y -= 4f;
-            y = K.PrimaryRow(y, Loc.T("Extract frames"), DoExtract);
-            K.Label(Loc.T("Frames land in a folder named after the video — use it in Flipbook."),
-                Pad, y, K.W - Pad * 2f, 28f, Theme.TextMuted, 10.5f);
-            return y - 30f - 6f;
-        }
+        private static float BuildFlipbook(float y) => K.Tools(Refresh, SetStatus).Flipbook(y, Frames, DoFlipbook);
+
+        private static float BuildExtract(float y) => K.Tools(Refresh, SetStatus).Extract(y, Frames, DoExtract);
 
         private static float Build3D(float y)
         {

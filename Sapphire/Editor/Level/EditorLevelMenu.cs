@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -256,35 +257,7 @@ namespace Sapphire
             K.OnDragEnd = () => K.SnapDockOnDragEnd();
             if (!_dockInited) { _dockInited = true; K.SetDock(1); } // left-dock tab, same as Events
 
-            // left tab rail
-            var railGo = new GameObject("Rail", typeof(RectTransform));
-            railGo.transform.SetParent(K.PanelGo.transform, false);
-            _railHost = (RectTransform)railGo.transform;
-            _railHost.anchorMin = new Vector2(0f, 0f); _railHost.anchorMax = new Vector2(0f, 1f);
-            _railHost.pivot = new Vector2(0f, 1f);
-            _railHost.offsetMin = new Vector2(Pad, 3f);
-            _railHost.offsetMax = new Vector2(Pad + RailW, -HeaderH);
-
-            // right scroll viewport
-            var vpGo = new GameObject("View", typeof(RectTransform));
-            vpGo.transform.SetParent(K.PanelGo.transform, false);
-            _viewport = (RectTransform)vpGo.transform;
-            _viewport.anchorMin = new Vector2(0f, 0f);
-            _viewport.anchorMax = new Vector2(1f, 1f);
-            _viewport.offsetMin = new Vector2(Pad + RailW + Pad, 3f);
-            _viewport.offsetMax = new Vector2(-Pad, -HeaderH);
-            vpGo.AddComponent<RectMask2D>();
-            var vpImg = vpGo.AddComponent<Image>();
-            vpImg.color = new Color(0f, 0f, 0f, 0.01f);
-            vpImg.raycastTarget = true;
-
-            var cGo = new GameObject("Content", typeof(RectTransform));
-            cGo.transform.SetParent(vpGo.transform, false);
-            _content = (RectTransform)cGo.transform;
-            _content.anchorMin = new Vector2(0f, 1f);
-            _content.anchorMax = new Vector2(1f, 1f);
-            _content.pivot = new Vector2(0.5f, 1f);
-            _content.anchoredPosition = new Vector2(0f, _scroll);
+            _railHost = Theme.Panels.TabbedShell(K.PanelGo.transform, HeaderH, CurRailW(), _scroll, out _viewport, out _content);
         }
 
         private static void BuildContent(scnEditor ed)
@@ -294,8 +267,7 @@ namespace Sapphire
             // frame), so rows always use the correct content width.
             float railW = CurRailW();
             bool collapsed = railW < 100f;
-            if (_railHost != null) _railHost.offsetMax = new Vector2(Pad + railW, -HeaderH);
-            if (_viewport != null) _viewport.offsetMin = new Vector2(Pad + railW + Pad, 3f);
+            if (_railHost != null && _viewport != null) Theme.Panels.FitTabs(_railHost, _viewport, HeaderH, railW);
             BuildRail(collapsed);
             if (_content == null) return;
             for (int i = _content.childCount - 1; i >= 0; i--)
@@ -337,35 +309,8 @@ namespace Sapphire
             ApprovalLevel lvl;
             try { if (!GameCompat.TryApprovalLevel(ed, artist, out lvl)) return y; } catch { return y; }
 
-            float w = _ctx.PanelW - Pad * 2f;
-            var bg = EventRows.Cell(_content,
-                Loc.T("Artist permission") + ": " + ApprovalText(lvl) + "   " + (_approvalOpen ? "▾" : "▸"),
-                Pad, y, w, RowH,
-                () => { _approvalOpen = !_approvalOpen; _sig = 0; }, false, TextAnchor.MiddleLeft);
-            bg.color = ApprovalTint(lvl);
-            y -= RowH + Gap;
-
-            if (_approvalOpen)
-            {
-                string detail = ApprovalDetail(lvl, artist);
-                var tGo = new GameObject("D", typeof(RectTransform));
-                var tmp = UIBuilder.Tmp(tGo, detail, 11f, TextAnchor.UpperLeft, Theme.TextMuted);
-                tmp.enableWordWrapping = true;
-                tmp.raycastTarget = false;
-                // Measured, not estimated: the string is game-localized (CJK is ~2x the width per
-                // character) and the panel font is user-swappable, so a chars-per-line guess
-                // under-estimates and TMP has no clip here — the overflow lands on the rows below.
-                float textW = w - 16f;                       // the cell's 8f horizontal insets
-                float h = Mathf.Max(RowH, tmp.GetPreferredValues(detail, textW, 0f).y + 8f);
-                var lbl = EventRows.Cell(_content, "", Pad, y, w, h, () => { }, false);
-                lbl.color = new Color(1f, 1f, 1f, 0.03f);
-                tGo.transform.SetParent(lbl.transform, false);
-                var tr = (RectTransform)tGo.transform;
-                tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
-                tr.offsetMin = new Vector2(8f, 4f); tr.offsetMax = new Vector2(-8f, -4f);
-                y -= h + Gap;
-            }
-            return y - Gap;
+            return Theme.Panels.Permission(_content, _ctx.PanelW, y, ApprovalText(lvl), Verdict(lvl), _approvalOpen,
+                ApprovalDetail(lvl, artist), () => { _approvalOpen = !_approvalOpen; _sig = 0; });
         }
 
         private static string ApprovalText(ApprovalLevel lvl)
@@ -400,17 +345,17 @@ namespace Sapphire
             return "";
         }
 
-        private static Color ApprovalTint(ApprovalLevel lvl)
+        private static EditorPanels.Verdict Verdict(ApprovalLevel lvl)
         {
             switch (lvl)
             {
-                case ApprovalLevel.Allowed:           return new Color(0.42f, 0.78f, 0.48f, 0.28f);
+                case ApprovalLevel.Allowed:           return EditorPanels.Verdict.Allowed;
                 case ApprovalLevel.MostlyAllowed:
-                case ApprovalLevel.PartiallyDeclined: return new Color(0.95f, 0.72f, 0.32f, 0.28f);
+                case ApprovalLevel.PartiallyDeclined: return EditorPanels.Verdict.Partial;
                 case ApprovalLevel.Declined:
-                case ApprovalLevel.ListingRejected:   return new Color(0.89f, 0.40f, 0.43f, 0.28f);
+                case ApprovalLevel.ListingRejected:   return EditorPanels.Verdict.Declined;
             }
-            return new Color(1f, 1f, 1f, 0.06f);
+            return EditorPanels.Verdict.Unknown;
         }
 
         private static void BuildRail(bool collapsed)
@@ -419,71 +364,23 @@ namespace Sapphire
             for (int i = _railHost.childCount - 1; i >= 0; i--)
                 UnityEngine.Object.Destroy(_railHost.GetChild(i).gameObject);
 
-            const float rowH = 26f, gap = 3f; // match the compact row scale of the other panels
-            float y = 0f;
+            var tabs = new List<EditorPanels.Tab>();
             for (int i = 0; i < Tabs.Length; i++)
             {
                 int idx = i;
-                var go = new GameObject("Tab", typeof(RectTransform));
-                go.transform.SetParent(_railHost, false);
-                var r = (RectTransform)go.transform;
-                r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f);
-                r.pivot = new Vector2(0.5f, 1f);
-                r.anchoredPosition = new Vector2(0f, y);
-                r.sizeDelta = new Vector2(0f, rowH);
-                // Same shape and fill as the palette buttons (PanelKit.Cell) — this rail used to
-                // be the one control in the suite with its own radius and its own border-less fill.
-                var bg = go.AddComponent<RoundedRectGraphic>();
-                bg.Radius = 5f;
-                bg.color = i == _tab
-                    ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.35f)
-                    : new Color(1f, 1f, 1f, 0.08f);
-                bg.BorderWidth = 1f;
-                bg.BorderColor = new Color(1f, 1f, 1f, 0.1f);
-                bg.raycastTarget = true;
-
-                var icon = Tabs[i].Label == null ? TabIcon(Tabs[i].Type) : null;
-                if (icon == null && collapsed && Tabs[i].Glyph != null)
+                tabs.Add(new EditorPanels.Tab
                 {
-                    var gGo = new GameObject("G", typeof(RectTransform));
-                    gGo.transform.SetParent(go.transform, false);
-                    var gr = (RectTransform)gGo.transform;
-                    gr.anchorMin = Vector2.zero; gr.anchorMax = Vector2.one; gr.offsetMin = gr.offsetMax = Vector2.zero;
-                    UIBuilder.Tmp(gGo, Tabs[i].Glyph, 12f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-                }
-                if (icon != null)
-                {
-                    var iGo = new GameObject("I", typeof(RectTransform));
-                    iGo.transform.SetParent(go.transform, false);
-                    var ir = (RectTransform)iGo.transform;
-                    // collapsed: icon centred (no label); expanded: icon left, label beside it
-                    ir.anchorMin = ir.anchorMax = new Vector2(collapsed ? 0.5f : 0f, 0.5f);
-                    ir.pivot = new Vector2(0.5f, 0.5f);
-                    ir.anchoredPosition = new Vector2(collapsed ? 0f : 16f, 0f);
-                    ir.sizeDelta = new Vector2(18f, 18f);
-                    var img = iGo.AddComponent<Image>();
-                    img.sprite = icon; img.preserveAspect = true; img.raycastTarget = false;
-                }
-                if (!collapsed)
-                {
-                    var lGo = new GameObject("L", typeof(RectTransform));
-                    lGo.transform.SetParent(go.transform, false);
-                    var lr = (RectTransform)lGo.transform;
-                    lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-                    lr.offsetMin = new Vector2(icon != null ? 29f : 8f, 0f); lr.offsetMax = new Vector2(-6f, 0f);
-                    var lt = UIBuilder.Tmp(lGo, Tabs[i].Label != null ? Loc.T(Tabs[i].Label) : TabLabel(Tabs[i].Type), 12f, TextAnchor.MiddleLeft, Theme.Text);
-                    lt.enableWordWrapping = false;
-                    lt.overflowMode = TextOverflowModes.Ellipsis;
-                    lt.raycastTarget = false;
-                }
-
-                UI.ClickHandler.Attach(go, () =>
-                {
-                    if (Tabs[idx].Open != null) { Tabs[idx].Open(); return; }
-                    _tab = idx; _scroll = 0f; _sig = 0;
+                    Name = Tabs[i].Label != null ? Loc.T(Tabs[i].Label) : TabLabel(Tabs[i].Type),
+                    Glyph = Tabs[i].Glyph,
+                    Icon = Tabs[i].Label == null ? TabIcon(Tabs[i].Type) : null,
+                    Pick = () =>
+                    {
+                        if (Tabs[idx].Open != null) { Tabs[idx].Open(); return; }
+                        _tab = idx; _scroll = 0f; _sig = 0;
+                    },
                 });
-                y -= rowH + gap;
             }
+            Theme.Panels.Tabs(_railHost, tabs, _tab, collapsed);
         }
 
         // ── scroll / resize / clamp ─────────────────────────────────────────

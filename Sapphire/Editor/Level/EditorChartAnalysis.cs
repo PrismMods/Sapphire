@@ -28,7 +28,7 @@ namespace Sapphire
     internal static class EditorChartAnalysis
     {
         private static readonly PanelKit K = new PanelKit("SapphireChartAnalysis", 906, PanelW, focusable: true);
-        private const float PanelW = 560f, HeaderH = 28f + Gap, RowStep = 17f;
+        private const float PanelW = 560f, HeaderH = 28f + Gap;
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
         private enum Kind { Subdivision, MagicShape, TempoChange }
@@ -319,23 +319,14 @@ namespace Sapphire
                 UnityEngine.Object.Destroy(_content.GetChild(i).gameObject);
 
             float w = _size.x - Pad * 2f;
-            float y = -2f;
-            EventRows.Label(_content, _summary, 0f, y, w, 16f, Theme.TextMuted);
-            y -= 20f;
+            _content.sizeDelta = new Vector2(0, Theme.Panels.Analysis(_content, w, _summary, _onlyFindings,
+                _changes.Count == 0, Findings(), () => { _onlyFindings = !_onlyFindings; _dirty = true; },
+                () => _dirty = true));
+            ClampScroll();
+        }
 
-            float bw = (w - Gap) * 0.5f;
-            EventRows.Cell(_content, _onlyFindings ? Loc.T("Showing: to check") : Loc.T("Showing: all changes"),
-                0f, y, bw, RowH, () => { _onlyFindings = !_onlyFindings; _dirty = true; }, true);
-            EventRows.Cell(_content, Loc.T("Rescan"), bw + Gap, y, bw, RowH, () => { _dirty = true; }, true);
-            y -= RowH + Gap * 2f;
-
-            if (_changes.Count == 0)
-            {
-                EventRows.Label(_content, Loc.T("(no speed changes)"), 0f, y, w, RowH, Theme.TextMuted);
-                _content.sizeDelta = new Vector2(0f, -y + 6f);
-                return;
-            }
-
+        private static System.Collections.Generic.IEnumerable<EditorPanels.Finding> Findings()
+        {
             int shown = 0;
             for (int i = 0; i < _changes.Count; i++)
             {
@@ -347,7 +338,7 @@ namespace Sapphire
                 var col = c.Kind == Kind.TempoChange ? new Color(1f, 0.85f, 0.35f, 1f)
                         : c.Kind == Kind.MagicShape ? new Color(0.65f, 0.82f, 1f, 1f)
                         : Theme.TextMuted;
-                if (check) col = new Color(1f, 0.55f, 0.5f, 1f);
+                if (check) col = Theme.DangerText;
 
                 string kind = c.Kind == Kind.Subdivision ? Loc.T("subdivision")
                             : c.Kind == Kind.MagicShape ? Loc.T("magic shape") : Loc.T("tempo change");
@@ -365,11 +356,8 @@ namespace Sapphire
                     : string.Format("{0}  #{1}   {2:0.#}→{3:0.#}  ×{4:0.###}   {5}   {6}",
                         Clock(c.Time), c.Floor, c.From, c.To, c.Ratio, kind, audio);
                 if (c.Map > 0f) line += string.Format("   {0} {1:0.#}", Loc.T("map"), c.Map);
-                EventRows.Label(_content, line, 0f, y, w, RowStep, col);
-                y -= RowStep;
+                yield return new EditorPanels.Finding { Text = line, Color = col };
             }
-            _content.sizeDelta = new Vector2(0f, -y + 6f);
-            ClampScroll();
         }
 
         private static string Clock(float t)

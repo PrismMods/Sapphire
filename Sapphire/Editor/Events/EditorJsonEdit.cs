@@ -16,13 +16,14 @@ namespace Sapphire
     internal static class EditorJsonEdit
     {
         private static readonly PanelKit K = new PanelKit("SapphireJson", 909, PanelW, focusable: true);
-        private const float PanelW = 560f, HeaderH = 28f, BarH = 30f, Pad = 8f, GutterW = 34f, FontSz = 13f;
+        private const float PanelW = 560f;
         private static readonly Vector2 Size = new Vector2(PanelW, 520f);
         private static ADOFAI.LevelEvent _evt;
         private static string _saved = "", _err;   // the comment as last loaded or applied; the parse error
         private static int _errLine, _checkCd;
         private static TMP_InputField _field;
-        private static TextMeshProUGUI _txt, _hl, _gutter, _status;
+        private static CodeEditor _code;
+        private static TextMeshProUGUI _status;
 
         internal static bool IsOpen => _evt != null;
 
@@ -72,13 +73,13 @@ namespace Sapphire
             }
             if (!K.Built) { BuildShell(); Load(); }
             K.Show(true);
-            SyncOverlay();
+            _code?.SyncOverlay();
         }
 
         internal static void Dispose()
         {
             K.Dispose();
-            _field = null; _txt = _hl = _gutter = _status = null;
+            _field = null; _code = null; _status = null;
             _evt = null;
         }
 
@@ -127,73 +128,7 @@ namespace Sapphire
 
         // ── colours: keys, strings, numbers, true / false / null; the error's line marked ──
 
-        private static void Paint(string src)
-        {
-            if (_hl == null) return;
-            var lines = (src ?? "").Replace("\r", "").Split('\n');
-            var sb = new StringBuilder();
-            var nums = new StringBuilder();
-            for (int i = 0; i < lines.Length; i++)
-            {
-                if (i > 0) { sb.Append('\n'); nums.Append('\n'); }
-                nums.Append(i + 1);
-                bool err = _errLine == i + 1;
-                if (err) sb.Append("<mark=#FF404038>");
-                PaintLine(lines[i], sb);
-                if (err) sb.Append("</mark>");
-            }
-            _hl.text = sb.ToString();
-            if (_gutter != null) _gutter.text = nums.ToString();
-        }
-
-        private static void PaintLine(string line, StringBuilder sb)
-        {
-            int i = 0;
-            while (i < line.Length)
-            {
-                char c = line[i];
-                int j = i + 1;
-                if (c == '"')
-                {
-                    while (j < line.Length && line[j] != '"') j += line[j] == '\\' ? 2 : 1;
-                    j = Math.Min(j + 1, line.Length);
-                    int k = j;
-                    while (k < line.Length && line[k] == ' ') k++;
-                    bool key = k < line.Length && line[k] == ':';
-                    sb.Append(key ? "<color=#9CDCFE>" : "<color=#CE9178>").Append(Esc(line.Substring(i, j - i))).Append("</color>");
-                }
-                else if (c == '-' || char.IsDigit(c))
-                {
-                    while (j < line.Length && (char.IsDigit(line[j]) || ".eE+-".IndexOf(line[j]) >= 0)) j++;
-                    sb.Append("<color=#B5CEA8>").Append(line, i, j - i).Append("</color>");
-                }
-                else if (char.IsLetter(c))
-                {
-                    while (j < line.Length && char.IsLetter(line[j])) j++;
-                    sb.Append("<color=#569CD6>").Append(Esc(line.Substring(i, j - i))).Append("</color>");
-                }
-                else sb.Append(Esc(c.ToString()));
-                i = j;
-            }
-        }
-
-        private static string Esc(string s) => s.Replace("<", "<noparse><</noparse>");
-
-        // The overlay and line numbers ride the field's own scroll.
-        private static void SyncOverlay()
-        {
-            if (_txt == null || _hl == null) return;
-            var tr = _txt.rectTransform;
-            var hr = _hl.rectTransform;
-            if (hr.anchoredPosition != tr.anchoredPosition) hr.anchoredPosition = tr.anchoredPosition;
-            if (hr.sizeDelta != tr.sizeDelta) hr.sizeDelta = tr.sizeDelta;
-            if (_gutter != null)
-            {
-                var gr = _gutter.rectTransform;
-                var gp = new Vector2(gr.anchoredPosition.x, tr.anchoredPosition.y);
-                if (gr.anchoredPosition != gp) gr.anchoredPosition = gp;
-            }
-        }
+        private static void Paint(string src) => _code?.Paint(src, line => line == _errLine);
 
         private static void BuildShell()
         {
@@ -203,48 +138,11 @@ namespace Sapphire
             K.OnDragEnd = () => K.SnapDockOnDragEnd();
             ResizeHandle.AttachAll(panel, true, 360f, 260f);
 
-            var bar = EditorScript.Rect("Bar", K.PanelGo.transform, new Vector2(0f, 1f), new Vector2(1f, 1f),
-                new Vector2(Pad, -(HeaderH + BarH)), new Vector2(-Pad, -HeaderH));
-            float x = 0f;
-            x = EditorScript.BarButton(bar, Loc.T("Apply"), x, 70f, Apply, Loc.T("Write the text back into the comment (closing the window does too)"), true);
-            x = EditorScript.BarButton(bar, Loc.T("Indent"), x, 70f, () => Format(true), Loc.T("Indent the JSON"), false);
-            x = EditorScript.BarButton(bar, Loc.T("Minify"), x, 70f, () => Format(false), Loc.T("Put the JSON on one line"), false);
-            var stGo = EditorScript.Rect("S", bar, Vector2.zero, Vector2.one, new Vector2(x + 6f, 0f), Vector2.zero);
-            _status = UIBuilder.Tmp(stGo.gameObject, "", 11f, TextAnchor.MiddleLeft, Theme.TextMuted);
-            _status.enableWordWrapping = false;
-            _status.overflowMode = TextOverflowModes.Ellipsis;
-            _status.raycastTarget = false;
-
-            var box = EditorScript.Rect("Editor", K.PanelGo.transform, Vector2.zero, Vector2.one,
-                new Vector2(Pad, Pad), new Vector2(-Pad, -(HeaderH + BarH + Pad)));
-            var bg = box.gameObject.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f; bg.color = new Color(0.04f, 0.045f, 0.06f, 1f);
-            bg.BorderWidth = 1f; bg.BorderColor = new Color(1f, 1f, 1f, 0.10f);
-            box.gameObject.AddComponent<RectMask2D>();
-
-            var gut = EditorScript.Rect("Gutter", box, Vector2.zero, new Vector2(0f, 1f), new Vector2(0f, 6f), new Vector2(GutterW, -6f));
-            _gutter = UIBuilder.Tmp(gut.gameObject, "1", FontSz, TextAnchor.UpperRight, new Color(1f, 1f, 1f, 0.28f));
-            _gutter.enableWordWrapping = false;
-            _gutter.raycastTarget = false;
-
-            var fGo = EditorScript.Rect("Code", box, Vector2.zero, Vector2.one, new Vector2(GutterW + 8f, 0f), Vector2.zero);
-            var txtGo = EditorScript.Rect("T", fGo, Vector2.zero, Vector2.one, new Vector2(0f, 6f), new Vector2(-6f, -6f));
-            var hlGo = EditorScript.Rect("H", fGo, Vector2.zero, Vector2.one, new Vector2(0f, 6f), new Vector2(-6f, -6f));
-            hlGo.SetSiblingIndex(0);   // under the (transparent) field text and its caret
-            _hl = UIBuilder.Tmp(hlGo.gameObject, "", FontSz, TextAnchor.UpperLeft, Theme.Text);
-            _hl.enableWordWrapping = false;
-            _hl.richText = true;
-            _hl.raycastTarget = false;
-            _txt = UIBuilder.Tmp(txtGo.gameObject, "", FontSz, TextAnchor.UpperLeft, new Color(1f, 1f, 1f, 0f));
-            _txt.enableWordWrapping = false;
-            _txt.richText = false;
-            fGo.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.001f);   // click target
-            _field = UIBuilder.BuildInputField(fGo.gameObject, _txt);
-            _field.lineType = TMP_InputField.LineType.MultiLineNewline;
-            _field.richText = false;
-            _field.onFocusSelectAll = false;
-            _field.scrollSensitivity = 3f;
-            _field.onValueChanged.AddListener(OnEdit);
+            _code = new CodeEditor(panel, Theme.Overlays, Theme.TmpFont, false, Loc.T,
+                (go, action) => ClickHandler.Attach(go, action), HoverTip.Attach,
+                Apply, () => Format(true), () => Format(false), OnEdit);
+            _field = _code.Field;
+            _status = _code.Status;
         }
     }
 }

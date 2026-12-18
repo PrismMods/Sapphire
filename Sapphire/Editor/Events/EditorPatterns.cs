@@ -33,7 +33,7 @@ namespace Sapphire
         private static int _rampIdx, _rampPlace, _rampCount = 8;   // place 0 one per tile, 1 all on first
         private static DG.Tweening.Ease _rampEase = DG.Tweening.Ease.Linear;
         private static readonly Dictionary<string, string> _rampEnd = new Dictionary<string, string>();
-        private static float _camZoom = 100f, _camPunch = 10f, _camSway = 0f, _camTween = 0.5f;
+        private static readonly ToolPalette.Pulse Pulse = new ToolPalette.Pulse();
         private static DG.Tweening.Ease _camEase = DG.Tweening.Ease.OutCubic;
         private static int _retimeMode, _retimeN = 4;               // 0 uniform 1/N, 1 fit
 
@@ -177,7 +177,7 @@ namespace Sapphire
             if (ed == null || !Range(out int a, out int b)) return;
             try
             {
-                int n = PatternEngine.ApplyCameraPulse(ed, a, b, _every, _camZoom, _camPunch, _camSway, _camTween, _camEase);
+                int n = PatternEngine.ApplyCameraPulse(ed, a, b, _every, Pulse.Zoom, Pulse.Punch, Pulse.Sway, Pulse.Return, _camEase);
                 SetStatus(string.Format(Loc.T("Wrote {0} events"), n));
             }
             catch (Exception ex) { SapphireLog.Log("Patterns: camera failed: " + ex); SetStatus(Loc.T("Failed — see log")); }
@@ -325,9 +325,7 @@ namespace Sapphire
             K.Rebuild(Loc.T("Patterns") + " · " + Loc.T("experimental"), Toggle, new Vector2(360f, -140f));
             ResizeHandle.AttachAll((RectTransform)K.PanelGo.transform, true, PanelKit.PaletteMinW, PanelKit.PaletteMinH);
 
-            float y = -34f;
-            y = K.TabRow(y, new[] { Loc.T("Train"), Loc.T("Ramp"), Loc.T("Camera"), Loc.T("Retime") }, _tab,
-                         i => { _tab = i; _status = ""; });
+            float y = K.Tools(Refresh, SetStatus).PatternTabs(_tab, i => { _tab = i; _status = ""; Refresh(); });
 
             if (_tab == 0 || _tab == 1)
             {
@@ -349,11 +347,7 @@ namespace Sapphire
         }
 
         private static float BuildTrain(float y)
-        {
-            y = K.FloatRow(y, Loc.T("Every (beats)"), _every, v => { _every = Mathf.Max(1f / 64f, v); Refresh(); });
-            y = PreviewLine(y, TrainCount(_captured.Count));
-            return K.PrimaryRow(y, Loc.T("Write train"), DoTrain);
-        }
+            => K.Tools(Refresh, SetStatus).Train(y, _every, v => _every = v, TrainCount(_captured.Count), DoTrain);
 
         private static float BuildRamp(float y)
         {
@@ -381,27 +375,15 @@ namespace Sapphire
         }
 
         private static float BuildCamera(float y)
-        {
-            y = K.FloatRow(y, Loc.T("Every (beats)"), _every, v => { _every = Mathf.Max(1f / 64f, v); Refresh(); });
-            y = K.FloatRow(y, Loc.T("Base zoom %"), _camZoom, v => _camZoom = Mathf.Max(1f, v));
-            y = K.FloatRow(y, Loc.T("Zoom punch %"), _camPunch, v => _camPunch = v);
-            y = K.FloatRow(y, Loc.T("Rotation sway °"), _camSway, v => _camSway = v);
-            y = K.FloatRow(y, Loc.T("Return (beats)"), _camTween, v => _camTween = Mathf.Max(0f, v));
-            y = K.EaseRow(y, () => _camEase, v => _camEase = v);
-            y = PreviewLine(y, TrainCount(2));
-            return K.PrimaryRow(y, Loc.T("Write pulses"), DoCamera);
-        }
+            => K.Tools(Refresh, SetStatus).Camera(y, Pulse, _every, v => _every = v,
+                top => K.EaseRow(top, () => _camEase, v => _camEase = v), TrainCount(2), DoCamera);
 
         private static float BuildRetime(float y)
         {
-            y = K.SegRow(y, Loc.T("Rhythm"), new[] { Loc.T("Uniform 1/N"), Loc.T("Fit run") }, () => _retimeMode, v => _retimeMode = v);
-            if (_retimeMode == 0) y = K.IntRow(y, "N", _retimeN, v => { _retimeN = Mathf.Clamp(v, 1, 64); Refresh(); });
             string info = "";
             if (Range(out int a, out int b)) RetimeGap(a, b, out info);
-            y = PreviewLine(y, info);
-            K.Status(Loc.T("One BPM SetSpeed per tile; the next tile gets its old speed back."), y);
-            y -= RowH;
-            return K.PrimaryRow(y, Loc.T("Retime range"), DoRetime);
+            return K.Tools(Refresh, SetStatus).Retime(y, Facet.Bind.To(() => _retimeMode, v => _retimeMode = v),
+                _retimeN, v => _retimeN = v, info, DoRetime);
         }
 
         private static float PreviewLine(float y, string text)

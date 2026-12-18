@@ -227,53 +227,42 @@ namespace Sapphire
         {
             if (_railHost == null) return;
             ClearChildren(_railList);
-            const float rowH = 24f, gap = 2f;
             float rw = RailWidth();
-            float y = 0f;
-
+            var groups = new List<EditorPanels.ShapeGroup>();
             foreach (var cat in ShapeStore.Categories)
             {
                 string c = cat;
                 bool collapsed = IsCollapsed(c);
-                bool builtin = ShapeStore.IsBuiltInCat(c);
-
-                var hgo = RailRow(y, rowH, new Color(1f, 1f, 1f, 0.06f));
-                // collapse arrow (+ = expand, − = collapse) — plain ASCII, always available
-                var arrow = SmallBtn(hgo, collapsed ? "+" : "−", 2f, 18f, () => { SetCollapsed(c, !collapsed); BuildRail(); });
-                if (builtin)
-                    RailLabel(hgo, Loc.T(c), 22f, rw - 30f, Theme.Text, 12f);
-                else
+                var shapes = new List<EditorPanels.ShapeItem>();
+                groups.Add(new EditorPanels.ShapeGroup
                 {
-                    MakeMiniFieldIn(hgo, 22f, 2f, rw - 46f, rowH - 4f, c, txt => { ShapeStore.RenameCategory(c, txt); BuildRail(); });
-                    SmallBtn(hgo, "×", rw - 22f, 18f, () => ShowConfirm(Loc.T("Delete category") + " \"" + c + "\"?\n" + Loc.T("(its shapes are removed too)"),
-                        () => { ShapeStore.DeleteCategory(c); _selId = null; BuildRail(); BuildPreview(); }));
-                }
-                y -= rowH + gap;
-
+                    Name = ShapeStore.IsBuiltInCat(c) ? Loc.T(c) : c,
+                    BuiltIn = ShapeStore.IsBuiltInCat(c),
+                    Collapsed = collapsed,
+                    Toggle = () => { SetCollapsed(c, !collapsed); BuildRail(); },
+                    Rename = txt => { ShapeStore.RenameCategory(c, txt); BuildRail(); },
+                    Delete = () => ShowConfirm(Loc.T("Delete category") + " \"" + c + "\"?\n" + Loc.T("(its shapes are removed too)"),
+                        () => { ShapeStore.DeleteCategory(c); _selId = null; BuildRail(); BuildPreview(); }),
+                    Shapes = shapes,
+                });
                 if (collapsed) continue;
                 foreach (var sh in ShapeStore.InCategory(c))
                 {
                     ShapeEntry s = sh;
-                    var rgo = RailRow(y, rowH, PanelKit.Tint(s.Id == _selId));
-                    string name = s.BuiltIn ? Loc.T(s.Name) : s.Name;
-                    float lw = rw - (s.BuiltIn ? 24f : 44f);
-                    var lbl = RailLabel(rgo, name, 18f, lw, Theme.Text, 12f);
-                    lbl.raycastTarget = false;
-                    if (lbl.GetPreferredValues(name).x > lw) UI.HoverTip.Attach(rgo.gameObject, name);   // cut with "…"
-
-                    UI.ClickHandler.Attach(rgo.gameObject, () => { _selId = s.Id; _formOpen = false; _scroll = 0f; BuildRail(); BuildPreview(); });
-                    if (!s.BuiltIn)
-                        SmallBtn(rgo, "×", rw - 22f, 18f, () => ShowConfirm(Loc.T("Delete shape") + " \"" + s.Name + "\"?",
-                            () => { ShapeStore.DeleteShape(s); _selId = null; BuildRail(); BuildPreview(); }));
-                    y -= rowH + gap;
+                    shapes.Add(new EditorPanels.ShapeItem
+                    {
+                        Name = s.BuiltIn ? Loc.T(s.Name) : s.Name,
+                        Selected = s.Id == _selId,
+                        Pick = () => { _selId = s.Id; _formOpen = false; _scroll = 0f; BuildRail(); BuildPreview(); },
+                        Delete = s.BuiltIn ? null : (Action)(() => ShowConfirm(Loc.T("Delete shape") + " \"" + s.Name + "\"?",
+                            () => { ShapeStore.DeleteShape(s); _selId = null; BuildRail(); BuildPreview(); })),
+                    });
                 }
             }
+            float h = Theme.Panels.ShapeRail(_railList, rw, groups,
+                () => { ShapeStore.AddCategory(NextCatName()); BuildRail(); },
+                () => { _formOpen = true; BuildPreview(); });
 
-            y -= 4f;
-            SmallTextBtn(y, 0f, rw * 0.5f - 3f, rowH, Loc.T("+ Category"), () => { ShapeStore.AddCategory(NextCatName()); BuildRail(); });
-            SmallTextBtn(y, rw * 0.5f + 3f, rw * 0.5f - 3f, rowH, Loc.T("+ Shape"), () => { _formOpen = true; BuildPreview(); });
-
-            float h = -y + rowH;
             bool moved = Mathf.Abs(h - _railH) > 0.5f;
             _railH = h;
             _railList.sizeDelta = new Vector2(0f, _railH);
@@ -329,8 +318,6 @@ namespace Sapphire
             SettleText(_content);
         }
 
-        private const float PreviewH = 130f, CapH = 16f, MetaH = 14f, BlockGap = 10f;
-        private const float BtnH = 24f, BtnW = 130f, FieldW = 60f, FieldGap = 6f, FieldH = 22f;
 
         private static string Key(ShapeEntry sh, ShapeVariant v) => sh.Id + ":" + v.K;
 
@@ -348,47 +335,30 @@ namespace Sapphire
 
         private static float AddShapeBlock(float y, float w, ShapeEntry sh, ShapeVariant v)
         {
-            EventRows.Label(_content, (sh.BuiltIn ? Loc.T(sh.Name) : sh.Name) + " · " + v.K + "-key", 0f, y, w, CapH, Theme.Text);
-            y -= CapH + 2f;
-
             double[] rel = CurRel(sh, v);
             int n = ReadN(sh, v);
             bool[] mask = v.Twirls;
-            // angle fields wrap; the first line leaves room for the × N field on its right
-            const float SumW = 70f;
-            float lineEnd = w - 100f, fx = 0f, fy = y;
-            for (int i = 0; i < rel.Length; i++)
-            {
-                int ii = i;
-                if (fx > 0f && fx + FieldW > (fy == y ? lineEnd : w)) { fx = 0f; fy -= FieldH + 4f; }
-                MakeMiniField(_content, fx, fy, FieldW, FieldH, Trim(rel[i]) + (i < mask.Length && mask[i] ? "t" : ""),
-                    s => EditAngle(sh, v, ii, s));
-                fx += FieldW + FieldGap;
-            }
-            if (fx > 0f && fx + SumW > (fy == y ? lineEnd : w)) { fx = 0f; fy -= FieldH + 4f; }
-            EventRows.Label(_content, "(sum " + Trim(sh.Base) + ")", fx + 2f, fy - 3f, SumW, MetaH, Theme.TextMuted);
-            EventRows.Label(_content, "×", w - 96f, y - 2f, 14f, FieldH, Theme.TextMuted);
-            MakeMiniField(_content, w - 80f, y, 52f, FieldH, n.ToString(), s => EditN(sh, v, s), true);
-            y = fy - (FieldH + 6f);
-
+            var angles = new List<string>();
+            for (int i = 0; i < rel.Length; i++) angles.Add(Trim(rel[i]) + (i < mask.Length && mask[i] ? "t" : ""));
+            bool anyTwirl = false; foreach (var t in mask) anyTwirl |= t;
             bool rotate = _rotate.TryGetValue(Key(sh, v), out var rv) && rv;
-            var g = MakePreview(_content, 0f, y, w, PreviewH);
-            g.SetPath(BuildSteps(sh, v, rel, n, rotate));
-            y -= PreviewH + 6f;
-
-            bool anyTwirl = false; foreach (var m in mask) anyTwirl |= m;
-            float bw = anyTwirl ? Mathf.Min(BtnW, (w - 8f) * 0.58f) : Mathf.Min(BtnW, w);
-            float rotW = Mathf.Min(96f, w - bw - 8f);
-            MakeButton(_content, Loc.T("Insert"), 0f, y, bw, BtnH, () => InsertShape(sh, v, ReadN(sh, v)));
-            if (anyTwirl)
-                MakeButton(_content, Loc.T("Rotate"), bw + 8f, y, rotW, BtnH, () => { _rotate[Key(sh, v)] = !rotate; BuildPreview(); });
-            // Insert needs a tile to build from and now refuses without one; say so rather than
-            // leaving the button looking broken. Too narrow beside the buttons: under them.
-            float hx = bw + (anyTwirl ? rotW + 16f : 8f);
-            bool hintBelow = w - hx < 90f;
-            _insertHint = hintBelow ? ContentLabel("", 0f, y - BtnH - 2f, w, MetaH, Theme.TextMuted)
-                                    : ContentLabel("", hx, y, w - hx, BtnH, Theme.TextMuted);
-            y -= BtnH + BlockGap + (hintBelow ? MetaH + 2f : 0f);
+            y = Theme.Panels.ShapeBlock(_content, w, y, new EditorPanels.ShapeCard
+            {
+                Title = (sh.BuiltIn ? Loc.T(sh.Name) : sh.Name) + " · " + v.K + "-key",
+                Sum = "(sum " + Trim(sh.Base) + ")",
+                Angles = angles,
+                SetAngle = (i, s) => EditAngle(sh, v, i, s),
+                N = n,
+                SetN = s => EditN(sh, v, s),
+                Twirls = anyTwirl,
+                Insert = () => InsertShape(sh, v, ReadN(sh, v)),
+                Rotate = () => { _rotate[Key(sh, v)] = !rotate; BuildPreview(); },
+            }, out var frame, out _insertHint);
+            var pgo = new GameObject("Path", typeof(RectTransform));
+            pgo.transform.SetParent(frame, false);
+            var pr = (RectTransform)pgo.transform;
+            pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one; pr.offsetMin = pr.offsetMax = Vector2.zero;
+            pgo.AddComponent<ShapePathGraphic>().SetPath(BuildSteps(sh, v, rel, n, rotate));
             return y;
         }
 
@@ -417,35 +387,18 @@ namespace Sapphire
 
         private static void BuildForm(float w, float y)
         {
-            EventRows.Label(_content, Loc.T("New shape"), 0f, y, w, CapH, Theme.Text); y -= CapH + 6f;
-
-            EventRows.Label(_content, Loc.T("Name"), 0f, y, 70f, FieldH, Theme.TextMuted);
-            _fName = MakeMiniField(_content, 70f, y, w - 70f, FieldH, "", null); y -= FieldH + 6f;
-
-            EventRows.Label(_content, Loc.T("Category"), 0f, y, 70f, FieldH, Theme.TextMuted);
-            _fCat = MakeMiniField(_content, 70f, y, w - 70f, FieldH, "My shapes", null); y -= FieldH + 6f;
-
-            EventRows.Label(_content, Loc.T("Angles"), 0f, y, 70f, FieldH, Theme.TextMuted);
-            _fExpr = MakeMiniField(_content, 70f, y, w - 70f, FieldH, "", null); y -= FieldH + 4f;
-            EventRows.Label(_content, Loc.T("e.g. 30t 30t 180  (t = twirl · sum = base)"), 70f, y, w - 70f, MetaH, Theme.TextMuted);
-            y -= MetaH + 6f;
-
-            MakeButton(_content, Loc.T("From selection"), 0f, y, 130f, BtnH, FillFromSelection); y -= BtnH + 8f;
-
-            _formHint = ContentLabel("", 0f, y, w, MetaH, Theme.TextMuted); y -= MetaH + 6f;
-
-            MakeButton(_content, Loc.T("Create"), 0f, y, 110f, BtnH, CreateFromForm);
-            MakeButton(_content, Loc.T("Cancel"), 118f, y, 90f, BtnH, () => { _formOpen = false; BuildPreview(); });
-            y -= BtnH + BlockGap;
-
-            _content.sizeDelta = new Vector2(0f, -y + 6f);
+            var d = new EditorPanels.ShapeDraft();
+            float h = Theme.Panels.ShapeForm(_content, w, y, d, FillFromSelection, CreateFromForm,
+                () => { _formOpen = false; BuildPreview(); });
+            _fName = d.Name; _fCat = d.Category; _fExpr = d.Angles; _formHint = d.Hint;
+            _content.sizeDelta = new Vector2(0f, h);
             ClampScroll();
         }
 
         private static void FillFromSelection()
         {
             var v = ShapeStore.CaptureSelection();
-            if (v == null) { if (_formHint != null) { _formHint.text = Loc.T("select a run of tiles first"); _formHint.color = Theme.DangerHover; } return; }
+            if (v == null) { if (_formHint != null) { _formHint.text = Loc.T("select a run of tiles first"); _formHint.color = Theme.DangerText; } return; }
             if (_fExpr != null) _fExpr.text = FormatUnit(v);
             if (_formHint != null) { _formHint.color = Theme.TextMuted; _formHint.text = v.Angles.Length + Loc.T(" tiles captured"); }
         }
@@ -453,21 +406,10 @@ namespace Sapphire
         private static void CreateFromForm()
         {
             var v = ShapeStore.ParseUnit(_fExpr != null ? _fExpr.text : null);
-            if (v == null) { if (_formHint != null) { _formHint.text = Loc.T("check the angles"); _formHint.color = Theme.DangerHover; } return; }
+            if (v == null) { if (_formHint != null) { _formHint.text = Loc.T("check the angles"); _formHint.color = Theme.DangerText; } return; }
             double baseAngle = ShapeStore.SumOf(v);
             var e = ShapeStore.AddShape(_fName != null ? _fName.text : null, _fCat != null ? _fCat.text : null, baseAngle, v);
             if (e != null) { _selId = e.Id; _formOpen = false; SetCollapsed(e.Category, false); BuildRail(); BuildPreview(); }
-        }
-
-        private static TextMeshProUGUI ContentLabel(string text, float x, float y, float w, float h, Color col)
-        {
-            var go = new GameObject("L", typeof(RectTransform));
-            go.transform.SetParent(_content, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y); r.sizeDelta = new Vector2(w, h);
-            var t = UIBuilder.Tmp(go, text, 11f, TextAnchor.MiddleLeft, col); t.raycastTarget = false;
-            return t;
         }
 
         private static string FormatUnit(ShapeVariant v)
@@ -492,7 +434,7 @@ namespace Sapphire
             if (!PseudoBuild.HasAnchor(ed))
             {
                 if (_insertHint != null)
-                { _insertHint.text = Loc.T("select a tile first"); _insertHint.color = Theme.DangerHover; }
+                { _insertHint.text = Loc.T("select a tile first"); _insertHint.color = Theme.DangerText; }
                 return;
             }
             if (_insertHint != null) _insertHint.text = "";
@@ -535,81 +477,6 @@ namespace Sapphire
             return steps;
         }
 
-        // ── shared widgets ────────────────────────────────────────────────────
-
-        private static RectTransform RailRow(float y, float h, Color bg)
-        {
-            var go = new GameObject("Row", typeof(RectTransform));
-            go.transform.SetParent(_railList, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(0.5f, 1f);
-            r.anchoredPosition = new Vector2(0f, y); r.sizeDelta = new Vector2(0f, h);
-            var g = go.AddComponent<RoundedRectGraphic>(); g.Radius = 5f; g.color = bg; g.raycastTarget = true;
-            return r;
-        }
-
-        private static TextMeshProUGUI RailLabel(RectTransform parent, string text, float x, float w, Color col, float size)
-        {
-            var go = new GameObject("L", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 0f); r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 0.5f);
-            r.anchoredPosition = new Vector2(x, 0f); r.sizeDelta = new Vector2(w, 0f);
-            var t = UIBuilder.Tmp(go, text, size, TextAnchor.MiddleLeft, col);
-            t.enableWordWrapping = false;
-            t.overflowMode = TextOverflowModes.Ellipsis;
-            return t;
-        }
-
-        private static void SmallTextBtn(float y, float x, float w, float h, string label, Action onClick)
-        {
-            var go = new GameObject("Btn", typeof(RectTransform));
-            go.transform.SetParent(_railList, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y); r.sizeDelta = new Vector2(w, h);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f; bg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.35f);
-            bg.BorderWidth = 1f; bg.BorderColor = new Color(1f, 1f, 1f, 0.12f); bg.raycastTarget = true;
-            var t = RailLabel(r, label, 0f, w, Theme.Text, 11.5f); t.alignment = TextAlignmentOptions.Center; t.raycastTarget = false;
-            UI.ClickHandler.Attach(go, () => { Deselect(); onClick(); });
-        }
-
-        private static GameObject SmallBtn(RectTransform parent, string label, float x, float sz, Action onClick)
-        {
-            var go = new GameObject("B", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = new Vector2(0f, 0.5f); r.anchorMax = new Vector2(0f, 0.5f); r.pivot = new Vector2(0f, 0.5f);
-            r.anchoredPosition = new Vector2(x, 0f); r.sizeDelta = new Vector2(sz, sz);
-            var bg = go.AddComponent<RoundedRectGraphic>(); bg.Radius = 4f; bg.color = new Color(1f, 1f, 1f, 0.06f); bg.raycastTarget = true;
-            var t = RailLabel(r, label, 0f, sz, Theme.TextMuted, 13f); t.alignment = TextAlignmentOptions.Center; t.raycastTarget = false;
-            UI.ClickHandler.Attach(go, () => { Deselect(); onClick(); });
-            return go;
-        }
-
-        private static void MakeButton(RectTransform parent, string label, float x, float y, float w, float h, Action onClick, bool danger = false)
-        {
-            var go = new GameObject("Btn", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y); r.sizeDelta = new Vector2(w, h);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = danger ? new Color(0.80f, 0.22f, 0.26f, 0.55f)
-                              : new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f);
-            bg.BorderWidth = 1f; bg.BorderColor = new Color(1f, 1f, 1f, 0.14f); bg.raycastTarget = true;
-            var txtGo = new GameObject("T", typeof(RectTransform));
-            txtGo.transform.SetParent(go.transform, false);
-            var tr = (RectTransform)txtGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one; tr.offsetMin = tr.offsetMax = Vector2.zero;
-            var txt = UIBuilder.Tmp(txtGo, label, 12.5f, TextAnchor.MiddleCenter, Theme.Text); txt.raycastTarget = false;
-            UI.ClickHandler.Attach(go, () => { Deselect(); onClick(); });
-        }
-
-        private static void Deselect() { try { if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null); } catch { } }
-
         // ── delete confirmation popup (modal over the panel) ──────────────────
 
         private static GameObject _confirmGo;
@@ -622,86 +489,8 @@ namespace Sapphire
         private static void ShowConfirm(string message, Action onYes)
         {
             HideConfirm();
-            _confirmGo = new GameObject("Confirm", typeof(RectTransform));
-            _confirmGo.transform.SetParent(K.PanelGo.transform, false);
-            var r = (RectTransform)_confirmGo.transform;
-            r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = r.offsetMax = Vector2.zero;
-            r.SetAsLastSibling();
-            var dim = _confirmGo.AddComponent<RoundedRectGraphic>();
-            dim.Radius = 0f; dim.color = new Color(0f, 0f, 0f, 0.55f); dim.raycastTarget = true;  // blocks clicks behind
-
-            var card = new GameObject("Card", typeof(RectTransform));
-            card.transform.SetParent(_confirmGo.transform, false);
-            var cr = (RectTransform)card.transform;
-            cr.anchorMin = cr.anchorMax = new Vector2(0.5f, 0.5f); cr.pivot = new Vector2(0.5f, 0.5f);
-            cr.sizeDelta = new Vector2(340f, 130f); cr.anchoredPosition = Vector2.zero;
-            var cbg = card.AddComponent<RoundedRectGraphic>();
-            cbg.Radius = 10f; cbg.color = new Color(0.12f, 0.12f, 0.14f, 0.99f);
-            cbg.BorderWidth = 1f; cbg.BorderColor = new Color(1f, 1f, 1f, 0.16f); cbg.raycastTarget = true;
-
-            var mGo = new GameObject("Msg", typeof(RectTransform));
-            mGo.transform.SetParent(card.transform, false);
-            var mr = (RectTransform)mGo.transform;
-            mr.anchorMin = new Vector2(0f, 1f); mr.anchorMax = new Vector2(1f, 1f); mr.pivot = new Vector2(0.5f, 1f);
-            mr.offsetMin = new Vector2(14f, -74f); mr.offsetMax = new Vector2(-14f, -14f);
-            UIBuilder.Tmp(mGo, message, 13f, TextAnchor.UpperCenter, Theme.Text).raycastTarget = false;
-
-            MakeButton(cr, Loc.T("Delete"), 340f - 14f - 100f, -130f + 14f + BtnH, 100f, BtnH, () => { HideConfirm(); onYes(); }, danger: true);
-            MakeButton(cr, Loc.T("Cancel"), 14f, -130f + 14f + BtnH, 100f, BtnH, HideConfirm);
-        }
-
-        private static ShapePathGraphic MakePreview(RectTransform parent, float x, float y, float w, float h)
-        {
-            var go = new GameObject("Preview", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y); r.sizeDelta = new Vector2(w, h);
-            var bg = go.AddComponent<RoundedRectGraphic>(); bg.Radius = 6f; bg.color = new Color(0f, 0f, 0f, 0.35f);
-            var pgo = new GameObject("Path", typeof(RectTransform));
-            pgo.transform.SetParent(go.transform, false);
-            var pr = (RectTransform)pgo.transform;
-            pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one; pr.offsetMin = pr.offsetMax = Vector2.zero;
-            return pgo.AddComponent<ShapePathGraphic>();
-        }
-
-        private static TMP_InputField MakeMiniField(RectTransform parent, float x, float y, float w, float h, string text, Action<string> onEnd, bool integer = false)
-        {
-            var go = new GameObject("Field", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f); r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y); r.sizeDelta = new Vector2(w, h);
-            return MakeFieldInner(go, text, onEnd, integer);
-        }
-
-        // Same as MakeMiniField but hosted in a vertically-centred rail row (pivot 0,0.5).
-        private static TMP_InputField MakeMiniFieldIn(RectTransform parent, float x, float y, float w, float h, string text, Action<string> onEnd)
-        {
-            var go = new GameObject("Field", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f); r.pivot = new Vector2(0f, 0.5f);
-            r.anchoredPosition = new Vector2(x, 0f); r.sizeDelta = new Vector2(w, h);
-            return MakeFieldInner(go, text, onEnd, false);
-        }
-
-        private static TMP_InputField MakeFieldInner(GameObject go, string text, Action<string> onEnd, bool integer)
-        {
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f; bg.color = new Color(0f, 0f, 0f, 0.35f);
-            bg.BorderWidth = 1f; bg.BorderColor = new Color(1f, 1f, 1f, 0.14f); bg.raycastTarget = true;
-            var tGo = new GameObject("T", typeof(RectTransform));
-            tGo.transform.SetParent(go.transform, false);
-            var tr = (RectTransform)tGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one; tr.offsetMin = new Vector2(6f, 0f); tr.offsetMax = new Vector2(-4f, 0f);
-            var txt = UIBuilder.Tmp(tGo, text ?? "", 12f, TextAnchor.MiddleLeft, Theme.Text); txt.richText = false;
-            var field = UIBuilder.BuildInputField(go, txt);
-            field.lineType = TMP_InputField.LineType.SingleLine;
-            if (integer) UIBuilder.MakeNumericField(field);
-            field.text = text ?? "";
-            if (onEnd != null) field.onEndEdit.AddListener(s => onEnd(s));
-            return field;
+            _confirmGo = Theme.Panels.Confirm(K.PanelGo.transform, message, Loc.T("Delete"),
+                () => { HideConfirm(); onYes(); }, HideConfirm);
         }
 
         private static string Trim(double v) =>

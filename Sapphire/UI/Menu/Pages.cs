@@ -83,7 +83,6 @@ namespace Sapphire.UI.Menu
             ("Panels", new[]
             {
                 F("Event timeline", () => S.FeatTimeline, v => S.FeatTimeline = v),
-                F("Song waveform", () => S.EditorWaveform, v => S.EditorWaveform = v),
                 F("Event panels", () => S.FeatEventPanels, v => S.FeatEventPanels = v),
                 F("Pin event presets", () => S.EventPresetsFloating, v => S.EventPresetsFloating = v),
                 F("File menu bar", () => S.FeatFileBar, v => S.FeatFileBar = v),
@@ -141,7 +140,7 @@ namespace Sapphire.UI.Menu
             var head = C.PageHeader(p, "Features", null, o =>
             {
                 o.DescriptionText = () => string.Format(Loc.T("{0} of {1} on"), all.Count(f => f.On.Get()), all.Length);
-                o.Tooltip = "Turns whole groups of features on and off. The master switch at the top right of the editor controls all of them together; here you choose which groups it switches.";
+                o.Tooltip = "Turns whole groups of features on and off. The power button at the top right of the editor controls all of them together; here you choose which groups it switches.";
             });
             PrismLib.UI.Toolkit.Suite.AlignHeader(head.Root);
             C.Chips(head.Root, Facet.Bind.To(() => _shown, v => _shown = v), new[] { 0, 1, 2 }, v => v == 0 ? "All" : v == 1 ? "On" : "Off").Root.style.flexShrink = 0f;

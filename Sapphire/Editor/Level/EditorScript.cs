@@ -21,11 +21,12 @@ namespace Sapphire
     internal static class EditorScript
     {
         private static readonly PanelKit K = new PanelKit("SapphireScript", 909, PanelW, focusable: true);
-        private const float PanelW = 580f, HeaderH = 28f, BarH = 30f, DiagH = 120f, Pad = 8f, GutterW = 34f, FontSz = 13f;
+        private const float PanelW = 580f;
         private static Vector2 _size = new Vector2(PanelW, 540f);
         private static bool _open, _help;
         private static TMP_InputField _field;
-        private static TextMeshProUGUI _txt, _hl, _gutter, _diag, _status;
+        private static CodeEditor _code;
+        private static TextMeshProUGUI _diag, _status;
         private static LevelVars.ScriptBox _shown;
         private static float _lintAt = -1f;
         private static List<Diag> _diags = new List<Diag>();
@@ -51,13 +52,13 @@ namespace Sapphire
             }
             if (_lintAt > 0f && Time.unscaledTime >= _lintAt) Relint();
             K.Show(true);
-            SyncOverlay();
+            _code?.SyncOverlay();
         }
 
         internal static void Dispose()
         {
             K.Dispose();
-            _field = null; _txt = _hl = _gutter = _diag = _status = null;
+            _field = null; _code = null; _diag = _status = null;
             _shown = null;
         }
 
@@ -248,80 +249,11 @@ namespace Sapphire
 
         private static void Paint(string src)
         {
-            if (_hl == null) return;
-            var errLines = new HashSet<int>(_diags.Where(d => !d.Warning).Select(d => d.Line));
-            var lines = (src ?? "").Replace("\r", "").Split('\n');
-            var sb = new StringBuilder();
-            var nums = new StringBuilder();
-            for (int i = 0; i < lines.Length; i++)
-            {
-                if (i > 0) { sb.Append('\n'); nums.Append('\n'); }
-                nums.Append(i + 1);
-                bool err = errLines.Contains(i + 1);
-                if (err) sb.Append("<mark=#FF404038>");
-                PaintLine(lines[i], sb);
-                if (err) sb.Append("</mark>");
-            }
-            _hl.text = sb.ToString();
-            if (_gutter != null) _gutter.text = nums.ToString();
-        }
-
-        private static void PaintLine(string line, StringBuilder sb)
-        {
-            int hash = line.IndexOf('#');
-            string code = hash >= 0 ? line.Substring(0, hash) : line;
-            int i = 0;
-            bool afterRun = false;
-            while (i < code.Length)
-            {
-                char c = code[i];
-                if (char.IsLetter(c) || c == '_')
-                {
-                    int st = i;
-                    while (i < code.Length && (char.IsLetterOrDigit(code[i]) || code[i] == '_' || (afterRun && code[i] == '-'))) i++;
-                    string w = code.Substring(st, i - st);
-                    string col = afterRun ? "#8FD19E"
-                        : Lang.Keywords.Contains(w) ? "#8AB4FF"
-                        : Lang.Keys.Contains(w) || Lang.Judgments.ContainsKey(w) ? "#D79BFF"
-                        : w == "on" || w == "off" || w == "true" || w == "false" ? "#E8C167"
-                        : null;
-                    afterRun = w == "run";
-                    if (col != null) sb.Append("<color=").Append(col).Append('>').Append(w).Append("</color>");
-                    else sb.Append(w);
-                    continue;
-                }
-                if (char.IsDigit(c))
-                {
-                    int st = i;
-                    while (i < code.Length && char.IsDigit(code[i])) i++;
-                    sb.Append("<color=#F2A36B>").Append(code, st, i - st).Append("</color>");
-                    continue;
-                }
-                sb.Append(c == '<' ? "<noparse><</noparse>" : c.ToString());
-                i++;
-            }
-            if (hash >= 0) sb.Append("<color=#7C8595>").Append(Esc(line.Substring(hash))).Append("</color>");
+            var errors = new HashSet<int>(_diags.Where(d => !d.Warning).Select(d => d.Line));
+            _code?.Paint(src, errors.Contains);
         }
 
         private static string Esc(string s) => (s ?? "").Replace("<", "<noparse><</noparse>");
-
-        // The overlay and line numbers ride the field's own scroll.
-        private static void SyncOverlay()
-        {
-            if (_txt == null || _hl == null) return;
-            var tr = _txt.rectTransform;
-            var hr = _hl.rectTransform;
-            if (hr.anchoredPosition != tr.anchoredPosition) hr.anchoredPosition = tr.anchoredPosition;
-            if (hr.sizeDelta != tr.sizeDelta) hr.sizeDelta = tr.sizeDelta;
-            if (_gutter != null)
-            {
-                var gr = _gutter.rectTransform;
-                var gp = new Vector2(gr.anchoredPosition.x, tr.anchoredPosition.y);
-                if (gr.anchoredPosition != gp) gr.anchoredPosition = gp;
-            }
-        }
-
-        // ── shell ───────────────────────────────────────────────────────────────
 
         private static void BuildShell()
         {
@@ -331,87 +263,13 @@ namespace Sapphire
             K.OnDragEnd = () => K.SnapDockOnDragEnd();
             ResizeHandle.AttachAll(panel, true, 380f, 300f);
 
-            // toolbar
-            var bar = Rect("Bar", K.PanelGo.transform, new Vector2(0f, 1f), new Vector2(1f, 1f),
-                new Vector2(Pad, -(HeaderH + BarH)), new Vector2(-Pad, -HeaderH));
-            float x = 0f;
-            x = BarButton(bar, Loc.T("Compile"), x, 84f, Compile, Loc.T("Write the script into the level as ordinary events (replaces the previous output)"), true);
-            x = BarButton(bar, Loc.T("Remove"), x, 74f, Remove, Loc.T("Delete the compiled events and switch the templates back on"), false);
-            x = BarButton(bar, Loc.T("Help"), x, 60f, () => { _help = !_help; ShowDiags(); }, Loc.T("Show the language reference"), false);
-            var stGo = Rect("S", bar, Vector2.zero, Vector2.one, new Vector2(x + 6f, 0f), Vector2.zero);
-            _status = UIBuilder.Tmp(stGo.gameObject, Loc.T("Runs in the unmodded game: compiles to SetInputEvent / SetConditionalEvents"), 11f,
-                TextAnchor.MiddleLeft, Theme.TextMuted);
-            _status.enableWordWrapping = false;
-            _status.overflowMode = TextOverflowModes.Ellipsis;
-            _status.raycastTarget = false;
-
-            // editor
-            var box = Rect("Editor", K.PanelGo.transform, Vector2.zero, Vector2.one,
-                new Vector2(Pad, DiagH + Pad * 2f), new Vector2(-Pad, -(HeaderH + BarH + Pad)));
-            var bg = box.gameObject.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f; bg.color = new Color(0.04f, 0.045f, 0.06f, 1f);
-            bg.BorderWidth = 1f; bg.BorderColor = new Color(1f, 1f, 1f, 0.10f);
-            box.gameObject.AddComponent<RectMask2D>();
-
-            var gut = Rect("Gutter", box, Vector2.zero, new Vector2(0f, 1f), new Vector2(0f, 6f), new Vector2(GutterW, -6f));
-            _gutter = UIBuilder.Tmp(gut.gameObject, "1", FontSz, TextAnchor.UpperRight, new Color(1f, 1f, 1f, 0.28f));
-            _gutter.enableWordWrapping = false;
-            _gutter.raycastTarget = false;
-
-            var fGo = Rect("Code", box, Vector2.zero, Vector2.one, new Vector2(GutterW + 8f, 0f), Vector2.zero);
-            var txtGo = Rect("T", fGo, Vector2.zero, Vector2.one, new Vector2(0f, 6f), new Vector2(-6f, -6f));
-            var hlGo = Rect("H", fGo, Vector2.zero, Vector2.one, new Vector2(0f, 6f), new Vector2(-6f, -6f));
-            hlGo.SetSiblingIndex(0);   // under the (transparent) field text and its caret
-            _hl = UIBuilder.Tmp(hlGo.gameObject, "", FontSz, TextAnchor.UpperLeft, Theme.Text);
-            _hl.enableWordWrapping = false;
-            _hl.richText = true;
-            _hl.raycastTarget = false;
-            _txt = UIBuilder.Tmp(txtGo.gameObject, "", FontSz, TextAnchor.UpperLeft, new Color(1f, 1f, 1f, 0f));
-            _txt.enableWordWrapping = false;
-            _txt.richText = false;
-            fGo.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.001f);   // click target
-            _field = UIBuilder.BuildInputField(fGo.gameObject, _txt);
-            _field.lineType = TMP_InputField.LineType.MultiLineNewline;
-            _field.richText = false;
-            _field.onFocusSelectAll = false;
-            _field.scrollSensitivity = 3f;
-            _field.onValueChanged.AddListener(OnEdit);
-
-            // diagnostics / help
-            var dGo = Rect("Diag", K.PanelGo.transform, Vector2.zero, new Vector2(1f, 0f), new Vector2(Pad, Pad), new Vector2(-Pad, Pad + DiagH));
-            var dbg = dGo.gameObject.AddComponent<RoundedRectGraphic>();
-            dbg.Radius = 6f; dbg.color = new Color(1f, 1f, 1f, 0.04f);
-            dGo.gameObject.AddComponent<RectMask2D>();
-            var dtGo = Rect("T", dGo, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -6f));
-            _diag = UIBuilder.Tmp(dtGo.gameObject, "", 11.5f, TextAnchor.UpperLeft, Theme.Text);
-            _diag.enableWordWrapping = true;
-            _diag.richText = true;
-            _diag.raycastTarget = false;
-
-            _shown = null;   // Tick loads the level's script into the fresh field
-        }
-
-        internal static RectTransform Rect(string name, Transform parent, Vector2 amin, Vector2 amax, Vector2 omin, Vector2 omax)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = amin; r.anchorMax = amax; r.offsetMin = omin; r.offsetMax = omax;
-            return r;
-        }
-
-        internal static float BarButton(RectTransform bar, string label, float x, float w, Action onClick, string tip, bool accent)
-        {
-            var r = Rect("B", bar, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(x, 3f), new Vector2(x + w, -3f));
-            var bg = r.gameObject.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = accent ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.35f) : new Color(1f, 1f, 1f, 0.08f);
-            bg.raycastTarget = true;
-            var l = Rect("L", r, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            UIBuilder.Tmp(l.gameObject, label, 12f, TextAnchor.MiddleCenter, Theme.Text).raycastTarget = false;
-            ClickHandler.Attach(r.gameObject, onClick);
-            HoverTip.Attach(r.gameObject, tip);
-            return x + w + 6f;
+            _code = new CodeEditor(panel, Theme.Overlays, Theme.TmpFont, true, Loc.T,
+                (go, action) => ClickHandler.Attach(go, action), HoverTip.Attach,
+                Compile, Remove, () => { _help = !_help; ShowDiags(); }, OnEdit);
+            _diag = _code.Diagnostics;
+            _shown = null;
+            _field = _code.Field;
+            _status = _code.Status;
         }
 
         private const string HelpText =

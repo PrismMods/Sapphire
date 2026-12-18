@@ -113,7 +113,7 @@ namespace Sapphire
         // Grey text in an empty field.
         internal static void Placeholder(TMP_InputField f, string text)
         {
-            var ph = UIBuilder.Tmp(new GameObject("PH", typeof(RectTransform)), text, 12f, TextAnchor.MiddleLeft, new Color(0.5f, 0.5f, 0.55f, 1f));
+            var ph = UIBuilder.Tmp(new GameObject("PH", typeof(RectTransform)), text, 12f, TextAnchor.MiddleLeft, Theme.TextMuted);
             var pr = ph.rectTransform;
             pr.SetParent(f.transform, false);
             pr.anchorMin = Vector2.zero; pr.anchorMax = Vector2.one;
@@ -244,7 +244,7 @@ namespace Sapphire
                 w -= 24f;
             }
 
-            var lblCol = isDisabled ? new Color(0.45f, 0.45f, 0.5f, 1f) : Theme.TextMuted;
+            var lblCol = isDisabled ? Disabled : Theme.TextMuted;
             // Collapsed to save space: a disabled (toggle-off) property shows just its radio + label,
             // no input field. Clicking the radio OR the label re-enables it (field returns on rebuild).
             if (canDisable && isDisabled)
@@ -330,9 +330,7 @@ namespace Sapphire
             if (val is bool bv)
             {
                 var cellBg = Cell(content, lbl, x, y, w, RowH, () => Commit(c, ed, e2, p2, k, !bv), false, TextAnchor.MiddleLeft);
-                cellBg.color = bv && !isDisabled
-                    ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.35f)
-                    : new Color(1f, 1f, 1f, 0.05f);
+                cellBg.color = bv && !isDisabled ? UI.Theme.Selected : UI.Theme.ButtonBg;
                 return y - (RowH + Gap);
             }
             if (val is DG.Tweening.Ease ez)
@@ -457,7 +455,7 @@ namespace Sapphire
             if (!(val == null || val is string || val is int || val is long
                   || val is float || val is double))
             {
-                Label(content, FormatVal(val), x, y, w, RowH, new Color(0.45f, 0.45f, 0.5f, 1f));
+                Label(content, FormatVal(val), x, y, w, RowH, Disabled);
                 return y - (RowH + Gap);
             }
             // The song offset gets a Suggest button: the value is measurable from the audio, and
@@ -609,7 +607,7 @@ namespace Sapphire
         {
             if (field == null || LevelVars.FormulaOf(evt, bindKey) == null) return;
             var bg = field.GetComponent<RoundedRectGraphic>();
-            if (bg != null) bg.color = new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.22f);
+            if (bg != null) bg.color = Color.Lerp(Theme.Field, Theme.Accent, .22f);
             UI.HoverTip.Attach(field.gameObject, "= " + value);
         }
 
@@ -728,11 +726,11 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(x, y);
             r.sizeDelta = new Vector2(RowH, RowH);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
+            bg.Radius = UI.Theme.Overlays.Skin.Sizes.Radius;
             Color col;
             bg.color = HexColor(hex);
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.2f);
+            bg.BorderColor = Theme.PanelBorder;
             bg.raycastTarget = pick != null;
             if (pick != null)
                 UI.ClickHandler.Attach(go, () =>
@@ -748,20 +746,11 @@ namespace Sapphire
                 ? col : Color.magenta;
         }
 
+        static Color Disabled => Color.Lerp(Theme.TextMuted, Theme.Panel, .4f);
+
         internal static GameObject Label(RectTransform content, string text, float x, float y, float w, float h, Color color)
         {
-            var go = new GameObject("L", typeof(RectTransform));
-            go.transform.SetParent(content, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y);
-            r.sizeDelta = new Vector2(w, h);
-            var t = UIBuilder.Tmp(go, text, 11.5f, TextAnchor.MiddleLeft, color);
-            t.enableWordWrapping = false;
-            t.overflowMode = TextOverflowModes.Ellipsis;
-            t.raycastTarget = false;
-            return go;
+            return Theme.Overlays.Label(content, new Rect(x, y, w, h), Theme.TmpFont, text, color, 11.5f).gameObject;
         }
 
         // A 2-option enum as a side-by-side segmented toggle (label row already emitted): the
@@ -782,28 +771,8 @@ namespace Sapphire
         internal static RoundedRectGraphic Cell(RectTransform content, string text, float x, float y, float w, float h,
             Action onClick, bool button, TextAnchor anchor = TextAnchor.MiddleCenter)
         {
-            var go = new GameObject("C", typeof(RectTransform));
-            go.transform.SetParent(content, false);
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(x, y);
-            rt.sizeDelta = new Vector2(w, h);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = button ? new Color(1f, 1f, 1f, 0.08f) : new Color(1f, 1f, 1f, 0.05f);
-            bg.raycastTarget = true;
-            var lGo = new GameObject("L", typeof(RectTransform));
-            lGo.transform.SetParent(go.transform, false);
-            var lr = (RectTransform)lGo.transform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
-            lr.offsetMin = new Vector2(anchor == TextAnchor.MiddleLeft ? 8f : 0f, 0f);
-            lr.offsetMax = Vector2.zero;
-            var t = UIBuilder.Tmp(lGo, text, 12f, anchor, Theme.Text);
-            t.enableWordWrapping = false;
-            t.overflowMode = TextOverflowModes.Ellipsis;
-            t.raycastTarget = false;
-            UI.ClickHandler.Attach(go, onClick);
+            var bg = Theme.Overlays.Cell(content, new Rect(x, y, w, h), Theme.TmpFont, text, anchor, button, false);
+            UI.ClickHandler.Attach(bg.gameObject, onClick);
             return bg;
         }
 
@@ -818,33 +787,11 @@ namespace Sapphire
         internal static TMP_InputField InputRow(RectTransform content, float x, float y, float w, string value, Action<string> commit,
                                                 int lines = 1)
         {
-            var go = new GameObject("F", typeof(RectTransform));
-            go.transform.SetParent(content, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f);
-            r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, y);
-            r.sizeDelta = new Vector2(w, RowH * lines);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 5f;
-            bg.color = new Color(1f, 1f, 1f, 0.08f);
-            bg.raycastTarget = true;
-            go.AddComponent<RectMask2D>(); // clip long values (e.g. a filename) to the field, not onto the browse "…"
-            var txtGo = new GameObject("T", typeof(RectTransform));
-            txtGo.transform.SetParent(go.transform, false);
-            var tr = (RectTransform)txtGo.transform;
-            tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
             bool multi = lines > 1;
-            tr.offsetMin = new Vector2(7f, multi ? 4f : 0f); tr.offsetMax = new Vector2(-7f, multi ? -4f : 0f);
-            var txt = UIBuilder.Tmp(txtGo, value, 12f, multi ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft, Theme.Text);
-            txt.richText = false;
-            if (multi) txt.enableWordWrapping = true;
-            var field = UIBuilder.BuildInputField(go, txt);
-            // Enter makes a new line in a multi-line field; it commits when focus leaves.
-            field.lineType = multi ? TMP_InputField.LineType.MultiLineNewline : TMP_InputField.LineType.SingleLine;
-            field.text = value;
+            var field = Theme.Overlays.Field(content, new Rect(x, y, w, RowH * lines), Theme.TmpFont, value,
+                multi ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft, multi);
             field.onEndEdit.AddListener(v => commit(v));
-            if (multi) FitTall(content, field, txt, RowH * lines);
+            if (multi) FitTall(content, field, (TextMeshProUGUI)field.textComponent, RowH * lines);
             return field;
         }
 
@@ -901,7 +848,7 @@ namespace Sapphire
             rt.offsetMin = new Vector2(-8f, 4f); rt.offsetMax = new Vector2(-3f, -4f);
             var track = go.AddComponent<RoundedRectGraphic>();
             track.Radius = 2.5f;
-            track.color = new Color(1f, 1f, 1f, 0.06f);
+            track.color = UI.Theme.ButtonBg;
             var hGo = new GameObject("H", typeof(RectTransform));
             hGo.transform.SetParent(go.transform, false);
             var hr = (RectTransform)hGo.transform;

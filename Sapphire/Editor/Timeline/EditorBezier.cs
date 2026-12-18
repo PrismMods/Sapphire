@@ -105,15 +105,16 @@ namespace Sapphire
 
             var panelGo = new GameObject("Panel", typeof(RectTransform));
             panelGo.transform.SetParent(_popupGo.transform, false);
+            UI.UiAnim.Appear(_popupGo, UI.UiAnim.Kind.Zoom, panelGo);   // the dimmer fades, the card grows
             var panel = (RectTransform)panelGo.transform;
             panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 0.5f);
             panel.pivot = new Vector2(0.5f, 0.5f);
             panel.sizeDelta = new Vector2(w, h);
             var bg = panelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 12f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.98f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true; // swallow — the blocker behind closes
 
             var titleGo = new GameObject("Title", typeof(RectTransform));
@@ -164,8 +165,8 @@ namespace Sapphire
             sgr.anchoredPosition = new Vector2(120f, rowY - 12f);
             sgr.sizeDelta = new Vector2(56f, 24f);
             var sbg = segGo.AddComponent<RoundedRectGraphic>();
-            sbg.Radius = 5f;
-            sbg.color = new Color(1f, 1f, 1f, 0.08f);
+            sbg.Radius = UI.Theme.Corner;
+            sbg.color = UI.Theme.ButtonBg;
             sbg.raycastTarget = true;
             var stGo = new GameObject("T", typeof(RectTransform));
             stGo.transform.SetParent(segGo.transform, false);
@@ -189,7 +190,7 @@ namespace Sapphire
             str3.pivot = new Vector2(0.5f, 0f);
             str3.anchoredPosition = new Vector2(0f, 44f);
             str3.sizeDelta = new Vector2(-40f, 20f);
-            _status = UIBuilder.Tmp(stGo2, "", 12f, TextAnchor.MiddleLeft, new Color(1f, 0.62f, 0.45f));
+            _status = UIBuilder.Tmp(stGo2, "", 12f, TextAnchor.MiddleLeft, UI.Theme.DangerText);
             _status.raycastTarget = false;
 
             SyncHandles();
@@ -307,19 +308,18 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(fromBottomRight.x, fromBottomRight.y - 8f);
             r.sizeDelta = new Vector2(w, 28f);
             var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = accent
-                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.55f)
-                : new Color(1f, 1f, 1f, 0.09f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = accent ? Theme.Accent : UI.Theme.ButtonBg;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
             var txtGo = new GameObject("T", typeof(RectTransform));
             txtGo.transform.SetParent(go.transform, false);
             var tr = (RectTransform)txtGo.transform;
             tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
             tr.offsetMin = tr.offsetMax = Vector2.zero;
-            var txt = UIBuilder.Tmp(txtGo, label, 13f, TextAnchor.MiddleCenter, Theme.Text);
+            var txt = UIBuilder.Tmp(txtGo, label, 13f, TextAnchor.MiddleCenter,
+                accent ? UI.Theme.Overlays.Skin[Facet.Role.AccentText] : Theme.Text);
             txt.raycastTarget = false;
             UI.ClickHandler.Attach(go, onClick);
         }
@@ -469,11 +469,11 @@ namespace Sapphire
 
         private static void Close()
         {
-            if (_popupGo != null) UnityEngine.Object.Destroy(_popupGo);
-            if (_curveTex != null) UnityEngine.Object.Destroy(_curveTex);
+            // The curve texture goes with the popup once it has faded; the canvas, empty after, draws nothing.
+            if (_curveTex != null) UI.UiAnim.Own(_popupGo, new UnityEngine.Object[] { _curveTex });
+            UI.UiAnim.Close(_popupGo, true, false);
             _popupGo = null; _target = null; _curveTex = null;
             _curveImg = null; _curveArea = null; _h1 = null; _h2 = null; _segField = null; _status = null;
-            if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
         }
 
         private static void BuildCanvas()
@@ -483,11 +483,7 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 947; // above the ease picker
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
             _canvasRect = (RectTransform)_canvasGo.transform;
         }

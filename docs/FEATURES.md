@@ -19,8 +19,13 @@ This page is a running summary of what Sapphire does. It will be updated as feat
 
 ## Toolbar tools
 
-An Adobe-style toolbar replaces the event palette. Digit keys
+An Adobe-style toolbar replaces the event palette; thin dividers separate its tool groups and an
+armed tool lights in the suite's muted accent. Digit keys
 `1`–`0` pick the tools under the current selected category when nothing is selected; each cell has a hover tooltip.
+The Events palette names the category it shows (or how many events a search found) above its list,
+shows each row's digit key as a muted hint at the row's right edge, and lists the events you placed
+lately from other categories under **Recently used** (this session, up to six). Its search box carries
+a magnifier, like every Sapphire search box.
 
 | Tool | What it does |
 |---|---|
@@ -171,8 +176,13 @@ Other QoL tools:
 ## Timeline & camera
 
 The bottom-docked **event timeline** puts events on a song-time axis with a playhead, scrub,
-zoom (the − / + buttons, or the `-` / `=` keys while the timeline is open), transport controls, and a
-mode cluster.
+zoom (the − / + buttons, the `-` / `=` keys while the timeline is open, or Ctrl/Cmd + wheel over the
+strip; the plain wheel pans when zoomed in), transport controls, and a mode cluster.
+
+- **Lanes** — drag the thin line under a lane's name to change that lane's height; the strip keeps
+  the height you set when you switch modes. Click a lane's name to show only that lane (it fills the
+  strip and its name stays lit); click it again to bring every lane back. Each mode (EVENTS / DECO /
+  FILTER) remembers its own solo lane until the game closes.
 
 - **Transport / mode cluster** — play/scrub; the timeline's mode dropdown (**EVENTS / CAM / DECO /
   FILTER**) is the first chip of the mode cluster, so it stays reachable with the strip folded away
@@ -417,19 +427,14 @@ key-count variants, inserted as a repeating pseudo. Docked in a side panel, or n
 The level-settings panel is Sapphire-native, rendered from the game's own property registry.
 It lives in the left sidebar as a tab next to the event palette — the tab strip above the
 sidebar switches between them, and clicking the open tab collapses the sidebar to a vertical
-edge rail carrying the tab names. Drop a window **on the rail** to add it as a tab (shape
+edge rail carrying the tab names (Korean names stand upright, one syllable per line; English
+ones are turned on their side). Drop a window **on the rail** to add it as a tab (shape
 library, Magic Shape, track tools, deco tools, Hz tool) — the rail lights up as you hover it —
 and drag the tab itself off the rail to turn it back into a floating window (release it back
 over the rail to change your mind). Dropping on a sidebar *body* still splits it the way docking
 always did — but an **empty** sidebar has no body to split, so a drop there joins its rail. The
 right sidebar works the same way; it just starts with no tabs on it.
 
-- **Song waveform** — the timeline gives the song its own **AUDIO** track along the foot of the
-  strip, aligned to the same time axis as the event lanes. It is built once per song and panned
-  by UV, so zooming and scrubbing cost nothing; the level offset shifts it, so it lines up with
-  what you actually hear. The **♪ AUDIO** button in the strip's right-hand column toggles the
-  track (the Features tab holds the same switch); it dims while the song is still being read,
-  and the track reserves no height when the song cannot be read at all.
 - **Audio window** — the `Audio` button beside the song offset opens it. Nothing is analysed
   until you press **Analyse**: a full decode and tempo pass on every level open is felt as the
   editor being slow to open, and most sessions never need one. Until then the window is just that
@@ -589,14 +594,21 @@ right sidebar works the same way; it just starts with no tabs on it.
   folder; left empty, Sapphire writes a white rounded bar there once as `sapphire_note.png`. A tile
   holds one lane note in either mode, and lane markers and hit flashes cover both.
 - **Timeline heights** — drag the strip's top edge to scale the event lanes (now up to 400 units
-  rather than a fixed ceiling), and drag the **audio track's** own top edge to size just that
-  track. They are separate grips because they hold different kinds of content and one control for
-  both means neither can be set.
-- **Panel animations** — windows, dropdowns and both context menus fade and ease open over
-  0.11 s by default (`Animation duration (s)`, 0–0.6 s, in `Alt+E` → Misc) instead of snapping in, with the arrival eased out and the exit eased in. `Alt+E` → Misc
-  turns it off and restores the instant show/hide exactly. The motion is on alpha and
-  `localScale`, never the rect, because the dock layout writes size and position every frame and
-  would fight anything that touched them. A panel on its way out takes no part in the dock layout,
+  rather than a fixed ceiling).
+- **Panel animations** — every surface eases in instead of snapping, and each kind moves the way it
+  arrives: tooltips, key hints and the help frame just fade (quickest); the file menu, dropdowns,
+  the toolbar's pseudo / camera / zip menus and the artist list unfold down from their button
+  (up, for the difficulty menu, the ease picker and a dropdown with no room below); right-click
+  menus grow out of the click; the bezier editor and Sapphire's game popups grow from their centre
+  while the background dims; the copy panel slides in from the right and the graph panel up off
+  the timeline; floating windows keep a slight grow. Tab markers (docks, timeline modes) travel
+  from the old tab to the new one, and buttons dip a little while pressed. The base length is
+  0.11 s (`Animation duration (s)`, 0–0.6 s, in `Alt+E` → Appearance; fades run shorter, dialogs
+  and slides longer), arrivals ease out and exits ease in a third quicker. `Alt+E` → Appearance
+  turns it off and restores the instant show/hide exactly. The motion is alpha, `localScale` and
+  an offset added on top of where the owner placed the surface (taken back off afterwards), never
+  the rect, because the dock layout writes size and position every frame and would fight anything
+  that touched them. A panel on its way out takes no part in the dock layout,
   so switching sidebar tabs no longer splits the sidebar between the outgoing and incoming panel
   for the length of the fade, and a closing dropdown stops catching clicks the instant it starts
   leaving rather than swallowing the next one.
@@ -902,7 +914,7 @@ release asset, and archive entries that would escape the mods folder are rejecte
   from undo history**) — the game saves an undo step on every tile click, so Ctrl+Z walks back through
   selections and a click wipes redo. With this on, Ctrl+Z goes straight to the last edit and selecting
   keeps redo; undoing an edit still restores the selection it was made with.
-- **On-screen key hints** — a card in the bottom-right lists the keys live in the current
+- **On-screen key hints** — a translucent card in the bottom-right lists the keys live in the current
   context that have no button of their own. Keys that belong to a button sit on the button:
   hovering a toolbar tool shows its key after its name (`1`–`0`, `Shift+F` for the Hz tool),
   and hovering the Quickchart button lists every quick-chart key. The card rides above the

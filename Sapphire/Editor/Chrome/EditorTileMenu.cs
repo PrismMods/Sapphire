@@ -176,6 +176,8 @@ namespace Sapphire
 
             var panelGo = new GameObject("Panel", typeof(RectTransform));
             panelGo.transform.SetParent(_menuGo.transform, false);
+            UI.UiAnim.Appear(_menuGo, UI.UiAnim.Kind.Pop, panelGo);   // the catcher fades; the menu grows out of the click
+            UI.UiAnim.From(panelGo, screenPos);
             var panel = (RectTransform)panelGo.transform;
             /* Anchored at the canvas CENTRE, not a corner: ScreenPointToLocalPointInRectangle
                returns a point relative to the rect's PIVOT, and the canvas pivot is (0.5, 0.5).
@@ -183,10 +185,10 @@ namespace Sapphire
             panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 0.5f);
             panel.pivot = new Vector2(0f, 1f); // grows down-right from the cursor
             var bg = panelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 10f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.97f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             const float rowH = 30f, padY = 6f;
@@ -207,7 +209,7 @@ namespace Sapphire
                this frame still has its unscaled rect, which put the first menu ever opened off
                the cursor (every later one was right). */
             var scr = new Vector2(Screen.width, Screen.height);
-            float sf = Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(scr.x / 1920f, 2f), Mathf.Log(scr.y / 1080f, 2f), 0.5f));
+            float sf = UI.Theme.Overlays.PixelsPerUnit(scr);
             if (sf > 0f)
             {
                 var half = scr * 0.5f / sf;
@@ -349,7 +351,7 @@ namespace Sapphire
             row.anchoredPosition = new Vector2(0f, y);
             row.sizeDelta = new Vector2(row.sizeDelta.x, rowH);
             var rowBg = rowGo.AddComponent<RoundedRectGraphic>();
-            rowBg.Radius = 6f;
+            rowBg.Radius = UI.Theme.Corner;
             rowBg.color = new Color(1f, 1f, 1f, 0f);
             rowBg.raycastTarget = true;
             rowGo.AddComponent<RowHover>().Bg = rowBg;
@@ -369,7 +371,7 @@ namespace Sapphire
                 var kr = (RectTransform)kGo.transform;
                 kr.anchorMin = Vector2.zero; kr.anchorMax = Vector2.one;
                 kr.offsetMin = new Vector2(12f, 0f); kr.offsetMax = new Vector2(-12f, 0f);
-                var k = UIBuilder.Tmp(kGo, key, 14f, TextAnchor.MiddleRight, new Color(0.56f, 0.56f, 0.6f, 1f));
+                var k = UIBuilder.Tmp(kGo, key, 14f, TextAnchor.MiddleRight, Theme.TextMuted);
                 keyW = 24f + k.GetPreferredValues(key).x;
             }
 
@@ -387,9 +389,9 @@ namespace Sapphire
 
         private static void CloseMenu()
         {
-            if (_menuGo != null) UnityEngine.Object.Destroy(_menuGo);
+            // The canvas stays up: hiding it cut the fade short. Empty, it draws nothing.
+            UI.UiAnim.Close(_menuGo, true, false);
             _menuGo = null;
-            if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
         }
 
         private static void BuildCanvas()
@@ -399,11 +401,7 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 954; // right-click context menu above windows/toolbar
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
             _canvasRect = (RectTransform)_canvasGo.transform;
         }
@@ -411,7 +409,7 @@ namespace Sapphire
         private class RowHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
         {
             public RoundedRectGraphic Bg;
-            public void OnPointerEnter(PointerEventData e) { if (Bg != null) Bg.color = new Color(1f, 1f, 1f, 0.08f); }
+            public void OnPointerEnter(PointerEventData e) { if (Bg != null) Bg.color = UI.Theme.ButtonBg; }
             public void OnPointerExit(PointerEventData e) { if (Bg != null) Bg.color = new Color(1f, 1f, 1f, 0f); }
         }
     }

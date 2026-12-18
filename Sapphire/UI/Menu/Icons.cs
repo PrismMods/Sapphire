@@ -1,62 +1,55 @@
-using System;
 using UnityEngine;
 
 namespace Sapphire.UI.Menu
 {
-    /* The rail's pictograms, drawn in code so the mod ships no image files. White on clear: the
-       shell tints them. Each is a distance to the shape on a 24-unit square, inside below zero. */
+    /* The rail's pictograms, drawn in code so the mod ships no image files: rounded boxes and
+       round-ended strokes on a 16-unit grid, white, tinted by the shell. Topaz's rasteriser, so the
+       two menus match: no mipmaps (a mip chain blurred them at rail size) and strokes ~2 px thick. */
     internal static class Icons
     {
-        private const int Size = 96;
-        private static Texture2D _features, _keys, _updates, _misc;
+        private struct Shape { public float X, Y, W, H, R, Line; }   // Line > 0: an outline that wide
+        private static Shape Box(float x, float y, float w, float h, float r = 1f, float line = 0f)
+            => new Shape { X = x, Y = y, W = w, H = h, R = r, Line = line };
+        // A line with round ends between two points: W and H hold the second, a negative Line marks it.
+        private static Shape Stroke(float x, float y, float x2, float y2, float r = .75f)
+            => new Shape { X = x, Y = y, W = x2, H = y2, R = r, Line = -1f };
 
-        internal static Texture2D Features => _features ? _features : _features = Draw(p =>
-            Min(Box(p, 7.5f, 16.5f, 3.5f, 3.5f), Box(p, 16.5f, 16.5f, 3.5f, 3.5f), Box(p, 7.5f, 7.5f, 3.5f, 3.5f),
-                Mathf.Abs(Box(p, 16.5f, 7.5f, 2.8f, 2.8f)) - 0.7f));
+        internal static readonly Texture2D
+            Features = Make(Box(1, 1, 6, 6, 1.5f), Box(9, 1, 6, 6, 1.5f), Box(1, 9, 6, 6, 1.5f), Box(9, 9, 6, 6, 1.5f, 1.5f)),
+            Keys = Make(Box(1, 3, 14, 10, 2, 1.5f), Box(4, 6, 1.6f, 1.6f, .4f), Box(7.2f, 6, 1.6f, 1.6f, .4f), Box(10.4f, 6, 1.6f, 1.6f, .4f), Box(5, 9, 6, 1.5f, .7f)),
+            Appearance = Make(Box(1, 3.3f, 14, 1.5f, .7f), Box(4, 2, 4, 4, 2), Box(1, 11.3f, 14, 1.5f, .7f), Box(9, 10, 4, 4, 2)),
+            Updates = Make(Stroke(8, 1.8f, 8, 10.2f), Stroke(4.6f, 6.8f, 8, 10.2f), Stroke(11.4f, 6.8f, 8, 10.2f), Stroke(2.2f, 14, 13.8f, 14)),
+            Misc = Make(Box(1, 6.5f, 3, 3, 1.5f), Box(6.5f, 6.5f, 3, 3, 1.5f), Box(12, 6.5f, 3, 3, 1.5f));
 
-        internal static Texture2D Keys => _keys ? _keys : _keys = Draw(p =>
+        private static Texture2D Make(params Shape[] shapes)
         {
-            float d = Min(Mathf.Abs(Box(p, 12f, 12f, 9f, 6f)) - 0.7f, Box(p, 12f, 9f, 4f, 0.2f));
-            for (int i = 0; i < 4; i++) d = Min(d, Box(p, 6.75f + 3.5f * i, 13.5f, 0.4f, 0.4f));
-            return d;
-        });
-
-        internal static Texture2D Updates => _updates ? _updates : _updates = Draw(p =>
-            Min(Line(p, 12f, 20f, 12f, 9f), Line(p, 12f, 9f, 7.5f, 13.5f), Line(p, 12f, 9f, 16.5f, 13.5f),
-                Line(p, 5f, 4.5f, 19f, 4.5f)));
-
-        internal static Texture2D Misc => _misc ? _misc : _misc = Draw(p => Min(Dot(p, 5f), Dot(p, 12f), Dot(p, 19f)));
-
-        private static float Min(params float[] d) => Mathf.Min(d);
-        private static float Dot(Vector2 p, float x) => (p - new Vector2(x, 12f)).magnitude - 1.6f;
-
-        // Corners rounded by 0.8.
-        private static float Box(Vector2 p, float x, float y, float w, float h)
-        {
-            var q = new Vector2(Mathf.Abs(p.x - x) - w, Mathf.Abs(p.y - y) - h);
-            return new Vector2(Mathf.Max(q.x, 0f), Mathf.Max(q.y, 0f)).magnitude + Mathf.Min(Mathf.Max(q.x, q.y), 0f) - 0.8f;
-        }
-
-        private static float Line(Vector2 p, float ax, float ay, float bx, float by)
-        {
-            Vector2 a = new Vector2(ax, ay), ab = new Vector2(bx, by) - a;
-            return (p - a - ab * Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude)).magnitude - 0.85f;
-        }
-
-        private static Texture2D Draw(Func<Vector2, float> distance)
-        {
-            var t = new Texture2D(Size, Size, TextureFormat.RGBA32, true) { name = "SapphireIcon", hideFlags = HideFlags.HideAndDontSave };
-            var px = new Color32[Size * Size];
-            float unit = 24f / Size;
-            for (int y = 0; y < Size; y++)
-                for (int x = 0; x < Size; x++)
+            const int n = 64;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false)
+            { name = "SapphireIcon", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.HideAndDontSave };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
                 {
-                    float a = Mathf.Clamp01(0.5f - distance(new Vector2((x + 0.5f) * unit, (y + 0.5f) * unit)) / unit);
-                    px[y * Size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                    float d = float.MaxValue;
+                    // Row 0 of a texture is its bottom.
+                    foreach (var s in shapes) d = Mathf.Min(d, Distance(s, (x + .5f) / 4f, 16f - (y + .5f) / 4f));
+                    px[y * n + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(.5f - d * 4f) * 255f));
                 }
             t.SetPixels32(px);
-            t.Apply(true, true);
+            t.Apply(false, true);
             return t;
+        }
+
+        private static float Distance(Shape s, float x, float y)
+        {
+            if (s.Line < 0f)
+            {
+                Vector2 a = new Vector2(s.X, s.Y), ab = new Vector2(s.W, s.H) - a, ap = new Vector2(x, y) - a;
+                return (ap - ab * Mathf.Clamp01(Vector2.Dot(ap, ab) / ab.sqrMagnitude)).magnitude - s.R;
+            }
+            float qx = Mathf.Abs(x - s.X - s.W / 2f) - s.W / 2f + s.R, qy = Mathf.Abs(y - s.Y - s.H / 2f) - s.H / 2f + s.R;
+            float d = new Vector2(Mathf.Max(qx, 0f), Mathf.Max(qy, 0f)).magnitude + Mathf.Min(Mathf.Max(qx, qy), 0f) - s.R;
+            return s.Line > 0f ? Mathf.Abs(d + s.Line / 2f) - s.Line / 2f : d;
         }
     }
 }

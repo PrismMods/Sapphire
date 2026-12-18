@@ -101,15 +101,16 @@ namespace Sapphire
 
             var panelGo = new GameObject("Panel", typeof(RectTransform));
             panelGo.transform.SetParent(_popupGo.transform, false);
+            UI.UiAnim.Appear(_popupGo, UI.UiAnim.Kind.Rise, panelGo);   // opens above its row: unfolds upward
             var panel = (RectTransform)panelGo.transform;
             panel.anchorMin = panel.anchorMax = new Vector2(0f, 0f);
             panel.pivot = new Vector2(0.5f, 0f);
             panel.sizeDelta = new Vector2(w, h);
             var bg = panelGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 10f;
-            bg.color = new Color(0.07f, 0.07f, 0.09f, 0.97f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.Panel;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.14f);
+            bg.BorderColor = UI.Theme.PanelBorder;
             bg.raycastTarget = true;
 
             // Title: ease + which event it applies to.
@@ -139,16 +140,62 @@ namespace Sapphire
                 MakeCustomCell(panelGo.transform, Pad + col * (CellW + Gap), -(Pad + 22f + row * (CellH + Gap)));
             }
 
-            // At the cursor, clamped on-screen; opens upward (the timeline is at the bottom).
-            Vector2 local;
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screenPos, null, out local))
+            Place(panel, screenPos, w, h);
+        }
+
+        /* Beside what opened it, never on top of it, and wholly below the top band (the band and
+           the power button draw over this canvas, so the title used to sit under them). Opened
+           from a window (an inspector row), it goes right or left of that window; opened from a
+           point (a timeline keyframe), above or below it. No free side: above, clamped. */
+        private static void Place(RectTransform panel, Vector2 screenPos, float w, float h)
+        {
+            Vector2 p;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_canvasRect, screenPos, null, out p)) return;
+            var cr = _canvasRect.rect;
+            float xMin = cr.xMin + 4f, xMax = cr.xMax - 4f, yMin = cr.yMin + 4f;
+            float yMax = cr.yMax - EditorMasterSwitch.ChromeBottom - 4f;
+            Rect win;
+            bool inWindow = WindowAt(screenPos, out win) && win.width < cr.width * 0.6f;
+            float cx = Mathf.Clamp(p.x - w * 0.5f, xMin, Mathf.Max(xMin, xMax - w));
+            float sideY = Mathf.Clamp(p.y + 12f - h, yMin, Mathf.Max(yMin, yMax - h));   // top level with the anchor
+            Vector2 right = new Vector2(win.xMax + 8f, sideY), left = new Vector2(win.xMin - 8f - w, sideY);
+            Vector2 above = new Vector2(cx, p.y + 12f), below = new Vector2(cx, p.y - 12f - h);
+            bool rightOk = inWindow && right.x + w <= xMax, leftOk = inWindow && left.x >= xMin;
+            bool aboveOk = above.y + h <= yMax, belowOk = below.y >= yMin;
+            Vector2 at;
+            if (inWindow && rightOk) at = right;
+            else if (inWindow && leftOk) at = left;
+            else if (aboveOk) at = above;
+            else if (belowOk) at = below;
+            else at = new Vector2(cx, Mathf.Clamp(above.y, yMin, Mathf.Max(yMin, yMax - h)));
+            panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 0.5f);
+            panel.pivot = Vector2.zero;
+            panel.anchoredPosition = at;
+        }
+
+        // The window (top object under its canvas) at a screen point, in this canvas's space.
+        private static bool WindowAt(Vector2 screen, out Rect r)
+        {
+            r = default(Rect);
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es == null) return false;
+            var ped = new UnityEngine.EventSystems.PointerEventData(es) { position = screen };
+            var hits = new List<UnityEngine.EventSystems.RaycastResult>();
+            es.RaycastAll(ped, hits);
+            foreach (var hit in hits)
             {
-                var half = _canvasRect.rect.size * 0.5f;
-                local.x = Mathf.Clamp(local.x, -half.x + w * 0.5f + 4f, half.x - w * 0.5f - 4f);
-                local.y = Mathf.Clamp(local.y + 12f, -half.y + 4f, half.y - h - 4f);
-                panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 0.5f);
-                panel.anchoredPosition = local;
+                if (hit.gameObject == null || hit.gameObject.transform.IsChildOf(_canvasGo.transform)) continue;
+                var t = hit.gameObject.transform;
+                while (t.parent != null && t.parent.GetComponent<Canvas>() == null) t = t.parent;
+                var rt = t as RectTransform;
+                if (rt == null) continue;
+                var c = new Vector3[4];
+                rt.GetWorldCorners(c);
+                Vector2 a = _canvasRect.InverseTransformPoint(c[0]), b = _canvasRect.InverseTransformPoint(c[2]);
+                r = Rect.MinMaxRect(a.x, a.y, b.x, b.y);
+                return true;
             }
+            return false;
         }
 
         private static void MakeCell(Transform parent, DG.Tweening.Ease ease, bool current, float x, float y)
@@ -161,10 +208,8 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(x, y);
             r.sizeDelta = new Vector2(CellW, CellH);
             var bg = cellGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = current
-                ? new Color(Theme.Accent.r, Theme.Accent.g, Theme.Accent.b, 0.4f)
-                : new Color(1f, 1f, 1f, 0.05f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = current ? UI.Theme.Selected : UI.Theme.ButtonBg;
             bg.raycastTarget = true;
 
             var curveGo = new GameObject("Curve", typeof(RectTransform));
@@ -205,10 +250,10 @@ namespace Sapphire
             r.anchoredPosition = new Vector2(x, y);
             r.sizeDelta = new Vector2(CellW, CellH);
             var bg = cellGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 6f;
-            bg.color = new Color(1f, 1f, 1f, 0.05f);
+            bg.Radius = UI.Theme.Corner;
+            bg.color = UI.Theme.ButtonBg;
             bg.BorderWidth = 1f;
-            bg.BorderColor = new Color(1f, 1f, 1f, 0.25f); // outlined = "opens an editor", not selected
+            bg.BorderColor = UI.Theme.TextMuted; // outlined = "opens an editor", not selected
             bg.raycastTarget = true;
             var lblGo = new GameObject("L", typeof(RectTransform));
             lblGo.transform.SetParent(cellGo.transform, false);
@@ -295,11 +340,11 @@ namespace Sapphire
 
         private static void Close()
         {
-            if (_popupGo != null) UnityEngine.Object.Destroy(_popupGo);
+            // The curve textures go with the popup once it has faded; the canvas, empty after, draws nothing.
+            UI.UiAnim.Own(_popupGo, _curveTex);
+            UI.UiAnim.Close(_popupGo, true, false);
             _popupGo = null; _onPick = null;
-            foreach (var t in _curveTex) if (t != null) UnityEngine.Object.Destroy(t);
             _curveTex.Clear();
-            if (_canvasGo != null && _canvasGo.activeSelf) _canvasGo.SetActive(false);
         }
 
         private static void BuildCanvas()
@@ -309,11 +354,7 @@ namespace Sapphire
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 946; // above timeline/dock, below help
-            var scaler = _canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            global::Sapphire.UI.Theme.Overlays.Attach(_canvasGo);
             _canvasGo.AddComponent<GraphicRaycaster>();
             _canvasRect = (RectTransform)_canvasGo.transform;
             // Size the canvas now so the FIRST open's on-screen clamp (uses _canvasRect.rect.size)

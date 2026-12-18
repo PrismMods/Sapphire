@@ -12,7 +12,6 @@ namespace Sapphire
     internal static class EditorTempoMap
     {
         private static readonly PanelKit K = new PanelKit("SapphireTempoMap", 906, 440f, focusable: true);
-        private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
         private const int MaxRows = 200;
         private static readonly TempoShape[] RampShapes = { TempoShape.Linear, TempoShape.EaseIn, TempoShape.EaseOut };
 
@@ -84,120 +83,52 @@ namespace Sapphire
             K.Rebuild(Loc.T("Tempo map"), Close, new Vector2(320f, -140f));
             ResizeHandle.AttachAll((RectTransform)K.PanelGo.transform, true, PanelKit.PaletteMinW, PanelKit.PaletteMinH);
             K.OnDragEnd = () => K.SnapDockOnDragEnd();
-            float y = -34f, w = K.W - Pad * 2f;
 
-            if (MultitrackSwap.Active)
+            var m = new ToolPalette.Tempo
             {
-                K.Label(Loc.T("The tempo map belongs to the main level. Leave the multitrack edit to use it."),
-                    Pad, y, w, RowH * 2f, Theme.TextMuted);
-                K.SetHeight(y - RowH * 2f - Gap);
-                return;
-            }
+                Blocked = MultitrackSwap.Active ? Loc.T("The tempo map belongs to the main level. Leave the multitrack edit to use it.") : null,
+                Audio = AudioMapReady(), Status = _status,
+                From = _from, To = _to, Shape = _shape, Back = _back,
+                SetRamp = (f, t) => { _from = f; _to = t; },
+                SetShape = v => _shape = v,
+                SetBack = v => _back = v,
+                FromAudio = () => { if (AudioMapReady()) Replace(AudioMap, "audio"); else Say(Loc.T("Run the audio analysis first")); },
+                FromChart = () => Replace(ChartMap, "chart"),
+                Clear = () =>
+                {
+                    if (TempoMapStore.Get(ed) == null) return;
+                    ConfirmBox.Ask(Loc.T("Remove the tempo map?"), Loc.T("Remove"), () => Commit(null, Loc.T("Map removed")));
+                },
+                Add = () => AddPoint(ed), Ramp = AddRamp, ApplySelection = ApplySelection, ApplyWhole = ApplyWhole,
+            };
             int count = TempoMapStore.Count(ed);
-            if (count > 1)
+            if (count > 1) m.Warning = string.Format(Loc.T("{0} tempo maps in this level; using the first"), count);
+            if (map != null)
             {
-                K.Label(string.Format(Loc.T("{0} tempo maps in this level; using the first"), count), Pad, y, w, RowH,
-                    new Color(1f, 0.75f, 0.4f, 1f));
-                y -= RowH + Gap;
-            }
-
-            // Source row.
-            float bw = (w - Gap * 2f) / 3f;
-            bool audio = AudioMapReady();
-            var fromAudio = K.Cell(Loc.T("From audio"), Pad, y, bw, RowH,
-                () => { if (AudioMapReady()) Replace(AudioMap, "audio"); else Say(Loc.T("Run the audio analysis first")); }, true);
-            if (!audio)
-            {
-                fromAudio.color = new Color(1f, 1f, 1f, 0.03f);
-                HoverTip.Attach(fromAudio.gameObject, Loc.T("Run the audio analysis first"));
-            }
-            K.Cell(Loc.T("From chart"), Pad + bw + Gap, y, bw, RowH, () => Replace(ChartMap, "chart"), true);
-            K.Cell(Loc.T("Clear"), Pad + (bw + Gap) * 2f, y, bw, RowH, () =>
-            {
-                if (TempoMapStore.Get(ed) == null) return;
-                ConfirmBox.Ask(Loc.T("Remove the tempo map?"), Loc.T("Remove"), () => Commit(null, Loc.T("Map removed")));
-            }, true);
-            y -= RowH + Gap * 2f;
-
-            y = Points(ed, map, y, w);
-            y = RampRows(y, w);
-
-            // Apply row.
-            float hw = (w - Gap) * 0.5f;
-            K.Cell(Loc.T("Apply to selection"), Pad, y, hw, RowH, ApplySelection, true, true);
-            K.Cell(Loc.T("Apply to whole chart"), Pad + hw + Gap, y, hw, RowH, ApplyWhole, true);
-            y -= RowH + Gap;
-            K.Status(_status, y);
-            y -= 30f;
-            K.SetHeight(y);
-        }
-
-        private static float Points(scnEditor ed, TempoMap map, float y, float w)
-        {
-            K.Label(Loc.T("Points"), Pad, y, w, 18f, Theme.TextMuted);
-            y -= 18f + Gap;
-            if (map == null)
-            {
-                K.Label(Loc.T("No map yet: build one from the audio or the chart, or add a point."), Pad, y, w, RowH, Theme.TextMuted);
-                y -= RowH + Gap;
-            }
-            else
-            {
-                var shapes = new List<string> { Loc.T("Jump"), Loc.T("Linear"), Loc.T("Ease in"), Loc.T("Ease out") };
-                const float rw = 18f, cw = 66f, bl = 32f;
-                float sw = 78f;
-                float fw = (w - rw - cw - bl - sw - RowH - Gap * 6f) * 0.5f;
-                int n = Math.Min(map.Points.Count, MaxRows);
-                for (int i = 0; i < n; i++)
+                m.Points = new List<ToolPalette.TempoPoint>();
+                m.Total = map.Points.Count;
+                for (int i = 0; i < Math.Min(map.Points.Count, MaxRows); i++)
                 {
                     int idx = i;
                     var p = map.Points[i];
-                    float x = Pad;
-                    EventRows.Radio((RectTransform)K.RowParent, idx == _sel, x, y - 4f, () => { _sel = idx; _sig = long.MinValue; });
-                    x += rw + Gap;
-                    var clock = K.Label(Clock(p.Time), x, y, cw, RowH, Theme.TextMuted);
-                    x += cw + Gap;
-                    var tf = K.InputField(x, y, fw, p.Time.ToString("0.###"), v =>
+                    m.Points.Add(new ToolPalette.TempoPoint
                     {
-                        if (ParseTime(v, out double t)) EditPoint(idx, q => new TempoPoint(t, q.Bpm, q.Shape));
+                        Clock = Clock(p.Time), Time = p.Time.ToString("0.###"), Bpm = p.Bpm.ToString("0.###"),
+                        Shape = (int)p.Shape, Selected = idx == _sel,
+                        Select = () => { _sel = idx; _sig = long.MinValue; },
+                        Remove = () => DeletePoint(idx),
+                        SetTime = v => { if (ParseTime(v, out double t)) EditPoint(idx, q => new TempoPoint(t, q.Bpm, q.Shape)); },
+                        SetBpm = v =>
+                        {
+                            if (ExprEval.TryParseDouble(v, out double bpm) && bpm > 0) EditPoint(idx, q => new TempoPoint(q.Time, bpm, q.Shape));
+                        },
+                        SetShape = v => EditPoint(idx, q => new TempoPoint(q.Time, q.Bpm, (TempoShape)v)),
                     });
-                    ScrubLabel.Attach(clock.gameObject, tf.GetComponent<TMP_InputField>(), false);
-                    x += fw + Gap;
-                    var bpmL = K.Label("BPM", x, y, bl, RowH, Theme.TextMuted);
-                    x += bl + Gap;
-                    var bf = K.InputField(x, y, fw, p.Bpm.ToString("0.###"), v =>
-                    {
-                        if (ExprEval.TryParseDouble(v, out double bpm) && bpm > 0) EditPoint(idx, q => new TempoPoint(q.Time, bpm, q.Shape));
-                    });
-                    ScrubLabel.Attach(bpmL.gameObject, bf.GetComponent<TMP_InputField>(), false);
-                    x += fw + Gap;
-                    RoundedRectGraphic sc = null;
-                    int cur = (int)p.Shape;
-                    sc = K.Cell(shapes[cur] + "  ▾", x, y, sw, RowH, () => EditorDropdown.Open((RectTransform)sc.transform, shapes, cur,
-                        s => EditPoint(idx, q => new TempoPoint(q.Time, q.Bpm, (TempoShape)s))), false, false, TextAnchor.MiddleLeft);
-                    x += sw + Gap;
-                    EventRows.TrashCell((RectTransform)K.RowParent, x, y, RowH, RowH, () => DeletePoint(idx));
-                    y -= RowH + Gap;
-                }
-                if (map.Points.Count > n)
-                {
-                    K.Label(string.Format(Loc.T("(first {0} of {1} points shown)"), n, map.Points.Count), Pad, y, w, RowH, Theme.TextMuted);
-                    y -= RowH + Gap;
                 }
             }
-            K.Cell("+ " + Loc.T("Add point"), Pad, y, w, RowH, () => AddPoint(ed), true);
-            return y - (RowH + Gap * 3f);
-        }
-
-        private static float RampRows(float y, float w)
-        {
-            K.Label(Loc.T("Rit / accel over the selected tiles"), Pad, y, w, 18f, Theme.TextMuted);
-            y -= 18f + Gap;
-            y = K.FloatPairRow(y, Loc.T("From → To BPM"), () => _from, () => _to, (f, t) => { _from = f; _to = t; });
-            y = K.SegRow(y, Loc.T("Shape"), new[] { Loc.T("Linear"), Loc.T("Ease in"), Loc.T("Ease out") }, () => _shape, v => _shape = v);
-            y = K.ToggleRow(y, Loc.T("then back to old tempo"), _back, v => _back = v);
-            K.Cell(Loc.T("Add ramp"), Pad, y, w, RowH, AddRamp, true, true);
-            return y - (RowH + Gap * 3f);
+            float y = K.Tools(() => _sig = long.MinValue, Say).TempoMap(-34f, m,
+                (cell, options, current, pick) => EditorDropdown.Open(cell, options, current, pick), HoverTip.Attach);
+            K.SetHeight(y);
         }
 
         // ── edits (each one undo step) ───────────────────────────────────────
