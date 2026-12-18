@@ -10,6 +10,8 @@ using UnityModManagerNet;
 
 namespace Sapphire
 {
+    // Both UMM and Celestine reload only a mod that carries this (the menu's Reload button).
+    [EnableReloading]
     public static class MainClass
     {
         public static bool IsEnabled { get; private set; }
@@ -41,6 +43,7 @@ namespace Sapphire
         private static Harmony harmony;
         private static List<FontLoader.FontEntry> availableFonts = new List<FontLoader.FontEntry>();
         private static UnityModManager.ModEntry _modEntry;
+        internal static UnityModManager.ModEntry Entry => _modEntry;
         // Retry init on first scene load when koren UMM loaded us before game statics were ready.
         private static bool _deferredApplyPending;
         private static GameObject _tickerGo;

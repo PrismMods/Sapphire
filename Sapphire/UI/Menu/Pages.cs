@@ -367,8 +367,17 @@ namespace Sapphire.UI.Menu
                 "Which panels are open, and where, is kept for the rest of the session. With this on it is restored after the game restarts too; with it off it resets on each launch.");
 
             c = C.Card(p, "Developer");
+            C.Action(c, "Reload Sapphire", "Reload", () =>
+            {
+                _reloadNote = ModReload.Request(MainClass.Entry);
+                if (_reloadNote == null && SapphireMenu.Visible) SapphireMenu.Toggle();
+            }, o => o.Tooltip = "Loads Sapphire again from its files, so a new version runs without restarting the game.");
+            C.Live(c, () => _reloadNote ?? "", q => { if (!string.IsNullOrEmpty(_reloadNote)) Note(q, _reloadNote); });
             Toggle(c, "Debug mode", () => S.DebugMode, v => S.DebugMode = v,
                 "Shows [dbg] lines in the log viewer. Only needed when reporting a problem.");
         }
+
+        // Why the last Reload press didn't reload; null after one that did.
+        private static string _reloadNote;
     }
 }
