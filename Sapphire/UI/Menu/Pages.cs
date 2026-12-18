@@ -333,6 +333,8 @@ namespace Sapphire.UI.Menu
         // ── misc ─────────────────────────────────────────────────────────
 
         private static readonly string[] Languages = { "Auto (follow game)", "English", "한국어" };
+        private static readonly int[] RenderHeights = { 0, 2160, 1440, 1080, 900, 720, 540 };
+        private static readonly string[] RenderHeightNames = { "Auto", "2160p", "1440p", "1080p", "900p", "720p", "540p" };
 
         private static void Misc(VisualElement p)
         {
@@ -343,6 +345,12 @@ namespace Sapphire.UI.Menu
                 o.Items = Languages;
             });
             Toggle(c, "Invert scroll direction", () => S.InvertScroll, v => S.InvertScroll = v);
+            C.Choice(c, "Render resolution", Bind(() => Mathf.Max(0, System.Array.IndexOf(RenderHeights, S.PlayRenderHeight)),
+                v => S.PlayRenderHeight = RenderHeights[v]), o =>
+            {
+                o.Items = RenderHeightNames;
+                o.Tooltip = "Draws the level at a lower resolution in the editor and while playing, so heavy levels run lighter; text and menus stay sharp. Auto is the screen's own size. Filters sized in screen pixels (blur, pixelate, glow) look a little different below it. Also on the timeline, beside the hitsound chip.";
+            });
             Toggle(c, "Parallel decoration loading", () => S.ParallelDecorationLoading, v => S.ParallelDecorationLoading = v,
                 "Decodes a level's decoration images on several threads before it opens, instead of one by one while the game stands still, so decoration-heavy levels open much faster. Off loads them the game's own way. Quartz's copy of this takes over when Quartz is on.");
             Toggle(c, "Exclude tile selection from undo history", () => S.UndoSkipSelection, v => S.UndoSkipSelection = v,

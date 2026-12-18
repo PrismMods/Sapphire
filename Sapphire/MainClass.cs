@@ -254,6 +254,7 @@ namespace Sapphire
                 if (++_esFrame >= 45) { _esFrame = 0; UICore.DedupEventSystem(); SapphireLog.Flush(); }
                 UI.FieldNav.Poll();   // before any module reads a key
                 try { UI.LoadBar.Tick(); } catch { }
+                try { RenderScalePatches.Tick(); } catch { }
                 try { DecorationPreload.Tick(); } catch { }
 
                 /* The menu hotkey and Prism polls ride this ticker, not UMM's OnUpdate: on 2.9

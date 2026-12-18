@@ -186,9 +186,13 @@ namespace Sapphire
             ["Auto (follow game)"] = "자동 (게임 설정)",
             ["English"] = "English",
             ["Invert scroll direction"] = "스크롤 방향 반전",
+            ["Render resolution"] = "렌더링 해상도",
             ["{0}/{1} decorations loaded"] = "장식 {0}/{1}개 불러옴",
             ["Parallel decoration loading"] = "병렬 장식 불러오기",
             ["Decodes a level's decoration images on several threads before it opens, instead of one by one while the game stands still, so decoration-heavy levels open much faster. Off loads them the game's own way. Quartz's copy of this takes over when Quartz is on."] = "레벨을 열기 전에 장식 이미지를 여러 스레드에서 미리 해독합니다. 게임이 멈춘 채 하나씩 불러오는 대신이라 장식이 많은 레벨이 훨씬 빨리 열립니다. 끄면 게임 원래 방식으로 불러옵니다. Quartz가 켜져 있으면 Quartz의 같은 기능이 대신 맡습니다.",
+            ["Draws the level at a lower resolution in the editor and while playing, so heavy levels run lighter; text and menus stay sharp. Auto is the screen's own size. Filters sized in screen pixels (blur, pixelate, glow) look a little different below it. Also on the timeline, beside the hitsound chip."] = "에디터와 플레이 중에 레벨을 더 낮은 해상도로 그려 무거운 레벨을 가볍게 합니다. 글자와 메뉴는 선명하게 유지됩니다. 자동은 화면 원래 크기입니다. 화면 픽셀 단위로 크기를 정하는 필터(흐림, 픽셀화, 발광)는 그보다 낮으면 조금 다르게 보입니다. 타임라인의 히트사운드 칩 옆에서도 바꿀 수 있습니다.",
+            ["Auto ({0})"] = "자동 ({0})",
+
             ["Exclude tile selection from undo history"] = "타일 선택을 실행 취소 기록에서 제외",
             ["Selecting tiles no longer adds undo steps: Ctrl+Z goes straight back to the last edit, and selecting does not clear redo. Undoing an edit still brings back the selection it was made with."] = "타일을 선택해도 실행 취소 단계가 생기지 않습니다. Ctrl+Z는 바로 마지막 편집으로 돌아가고, 선택해도 다시 실행 기록이 지워지지 않습니다. 편집을 실행 취소하면 그 편집 때의 선택은 그대로 돌아옵니다.",
             ["Updates"] = "업데이트",

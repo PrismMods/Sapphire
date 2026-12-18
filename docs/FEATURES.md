@@ -1094,6 +1094,15 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
   still. Decoration-heavy levels open much faster, and the loading bar counts them ("120/386
   decorations loaded"). An image that can't be decoded this way loads the
   game's own way. When Quartz is installed with its own copy on, Quartz's does the work.
+- **Render resolution** — the resolution chip on the timeline, beside the hitsound chip (or `Alt+E` →
+  Misc → **Render resolution**), draws the level below the screen's resolution, in the editor and while
+  playing, so heavy levels run lighter on big screens; text and menus stay at full resolution. **Auto**
+  is the screen's own size; the common heights under it (2160p, 1440p, 1080p, 900p, 720p, 540p) keep
+  the screen's shape, and the list shows the size each comes to. The chip shows the height in use and
+  lights while it is below the screen's. The game already draws play mode into an off-screen image
+  stretched over the screen; this makes that image smaller, and draws the editor the same way while
+  the setting is below Auto (clicks still land on the tile under the mouse). Filters sized in screen
+  pixels (blur, pixelate, glow) look a little different below Auto.
 - **Practice pitch** — `scnEditor.playbackSpeed` (the game's native lever; hitsounds follow).
 - **Non-destructive pitch overlay**.
 - **WASD** camera pan.

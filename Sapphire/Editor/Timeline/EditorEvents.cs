@@ -202,6 +202,9 @@ namespace Sapphire
         private static bool? _hitShown;
         private static bool _nfShown;
         private static int _diffShown = -1;
+        private static RectTransform _resRect;
+        private static TextMeshProUGUI _resLabel;
+        private static int _resShown = -1;
 
         // View window: [_viewStart, _viewStart + 1/_zoom] in beat-fraction space. Markers
         // re-render on window changes only, mapped into the window, so zoom gains real
@@ -664,6 +667,7 @@ namespace Sapphire
             _pmShown = null;
             _nfBg = null; _nfLabel = null; _nfShown = false; _diffShown = -1;
             _hitBg = null; _hitIcon = null; _hitShown = null;
+            _resRect = null; _resLabel = null; _resShown = -1;
             _diffClosing = false; _diffAnim = 0f;
         }
 
@@ -3289,6 +3293,9 @@ namespace Sapphire
             _hitIcon = UI.PanelKit.Icon(_hitBg.gameObject, "hits_on", Color.white);
             _hitShown = null;
             UI.HoverTip.Attach(_hitBg.gameObject, Loc.T("Hitsounds on/off") + " (" + Keybinds.Label(Bind.HitsoundToggle) + ")");
+            // What a run is drawn at (RenderScalePatches); lit while below the screen's own size.
+            _resRect = (RectTransform)MakeModeChip(0f, "0000p", out _resLabel, OpenResMenu).transform;
+            UI.HoverTip.Attach(_resRect.gameObject, Loc.T("Render resolution"));
             // Keep the chip: the menu anchors to it, and a hardcoded offset went stale the
             // moment the cluster reflowed (EDITOR and PLAY merging left it pointing 58px right).
             // Sized for the widest difficulty, so picking one never reflows the row.
@@ -3368,6 +3375,18 @@ namespace Sapphire
         }
 
         // Small dropdown above the difficulty chip; picking a row sets GCS.difficulty.
+        // Auto (the screen's size) and the common heights under it, each with the size it comes to.
+        private static void OpenResMenu()
+        {
+            if (_resRect == null) return;
+            var opts = new List<string> { string.Format(Loc.T("Auto ({0})"), RenderScalePatches.Label(0)) };
+            var vals = new List<int> { 0 };
+            foreach (int h in RenderScalePatches.Heights)
+                if (h < Screen.height) { opts.Add(h + "p  ·  " + RenderScalePatches.Label(h)); vals.Add(h); }
+            UI.EditorDropdown.Open(_resRect, opts, Mathf.Max(0, vals.IndexOf(RenderScalePatches.Setting)),
+                i => RenderScalePatches.Setting = vals[i]);
+        }
+
         private static void ToggleDiffMenu()
         {
             if (_diffMenuGo != null)
@@ -3676,6 +3695,15 @@ namespace Sapphire
             {
                 _diffShown = diff;
                 _diffLabel.text = Loc.T(diff == 0 ? "LENIENT" : diff == 2 ? "STRICT" : "NORMAL");
+            }
+
+            int rh = RenderScalePatches.HeightFor(RenderScalePatches.Setting);
+            if (rh != _resShown && _resLabel != null)
+            {
+                _resShown = rh;
+                _resLabel.text = rh + "p";
+                var rbg = _resRect.GetComponent<RoundedRectGraphic>();
+                if (rbg != null) rbg.color = rh < Screen.height ? ChipLit : UI.Theme.ButtonBg;
             }
 
             bool nf = false;

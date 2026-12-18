@@ -61,6 +61,8 @@ namespace Sapphire
         public int UiLanguage = 0;
         // Flips the wheel direction on Sapphire's scroll surfaces (timeline, graph, docks).
         public bool InvertScroll = false;
+        // Play mode draws the world this many pixels tall (0 = the screen's own); text stays full (RenderScalePatches).
+        public int PlayRenderHeight = 0;
         public bool ParallelDecorationLoading = true;
         // Tile select/deselect stops saving undo states: Ctrl+Z goes to the last edit, a click keeps redo.
         public bool UndoSkipSelection = true;
