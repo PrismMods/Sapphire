@@ -30,6 +30,44 @@ namespace Sapphire
         private static List<ADOFAI.LevelEvent> _edit;            // its scratch events
         private static ADOFAI.LevelEvent _detail;                // the one whose settings page is open
         private static float _listScroll;
+        private static string _search = "";
+        private static float _listTop;
+        private static TextMeshProUGUI _noMatch;
+
+        /* One block of the list: a group heading, or an effect with its open event list. Search
+           hides and restacks blocks in place, so typing never rebuilds the panel (a rebuild would
+           take the field away mid-word). */
+        private sealed class Block
+        {
+            internal Block Head;            // an effect's group heading; null for a heading
+            internal string Hay;            // lower-case text a search must find every word in
+            internal float Top, H;
+            internal bool On = true;
+            internal readonly List<RectTransform> Rts = new List<RectTransform>();
+            internal readonly List<float> Ys = new List<float>();
+
+            internal void Grab(Transform parent, int from)
+            {
+                for (int i = from; i < parent.childCount; i++)
+                {
+                    var r = parent.GetChild(i) as RectTransform;
+                    if (r == null) continue;
+                    Rts.Add(r); Ys.Add(r.anchoredPosition.y);
+                }
+            }
+
+            internal void Place(bool on, float top)
+            {
+                for (int i = 0; i < Rts.Count; i++)
+                {
+                    var r = Rts[i];
+                    if (r == null) continue;
+                    if (r.gameObject.activeSelf != on) r.gameObject.SetActive(on);
+                    if (on) r.anchoredPosition = new Vector2(r.anchoredPosition.x, Ys[i] + top - Top);
+                }
+            }
+        }
+        private static readonly List<Block> _blocks = new List<Block>();
         private static readonly EventRows.Ctx _ctx = new EventRows.Ctx
         {
             Scratch = true,   // stock events aren't in the chart: no undo step per edit
@@ -79,6 +117,7 @@ namespace Sapphire
             StockPreview.Dispose();
             K.Dispose();
             _status = null; _sig = long.MinValue; _open = false; _loaded = null; _editing = null; _edit = null; _detail = null;
+            _blocks.Clear(); _noMatch = null;
         }
 
         private static void Build()
@@ -87,30 +126,65 @@ namespace Sapphire
             K.LblW = PanelKit.PaletteLblW;
             K.Scrollable = true;
             K.DefaultH = PanelKit.PaletteDefaultH;
+            bool detail = _detail != null && _edit != null && _edit.Contains(_detail);
+            K.PinnedH = detail ? 0f : RowH + Gap;   // the list's search box stays put as it scrolls
             K.Rebuild(Loc.T("VFX"), Close, new Vector2(900f, -120f));
             ResizeHandle.AttachAll((RectTransform)K.PanelGo.transform, true, PanelKit.PaletteMinW, PanelKit.PaletteMinH);
             K.OnDragEnd = () => K.SnapDockOnDragEnd();
 
             float y = -34f, w = K.W - Pad * 2f;
-            if (_detail != null && _edit != null && _edit.Contains(_detail))
+            if (detail)
             {
                 y = DetailPage(y, w);
                 K.SetHeight(y);
                 return;
             }
             _detail = null;
+            SearchRow(y, w);
+            y -= K.PinnedH;
             y = K.ToggleRow(y, Loc.T("Whole chart at 200% opacity"), _bright, v => ToggleBright());
+            // Above the list, not under it: at the bottom it scrolled away and the key hints covered it.
+            _status = K.Status(Loc.T("Hover an effect to preview it; click it to edit its values, then right-click tiles to stamp it."), y);
+            y -= 34f;
+            _blocks.Clear();
+            _listTop = y;
+            var parent = K.RowParent;
             string group = null;
+            Block head = null;
             foreach (var sp in StockPresets.All)
             {
                 if (sp.Group != group)
                 {
                     group = sp.Group;
+                    head = new Block { Top = y, Hay = "" };
+                    int h0 = parent.childCount;
                     y -= Gap;
-                    K.Label(Loc.T(group), Pad, y, w, 18f, Theme.TextMuted);
+                    // The game's own icon for the kind of event the group is built from.
+                    float lx = Pad;
+                    var icon = EditorEventSelector.TypeIcon((int)GroupIcon(group));
+                    if (icon != null)
+                    {
+                        var ig = Theme.Overlays.Place(parent, "GroupIcon", new Rect(Pad, y - 1f, 16f, 16f));
+                        var img = ig.AddComponent<UnityEngine.UI.Image>();
+                        img.sprite = icon;
+                        img.preserveAspect = true;
+                        img.color = Theme.TextMuted;
+                        img.raycastTarget = false;
+                        lx += 21f;
+                    }
+                    K.Label(Loc.T(group), lx, y, w - (lx - Pad), 18f, Theme.TextMuted);
                     y -= 18f + Gap;
+                    head.Grab(parent, h0);
+                    head.H = head.Top - y;
+                    _blocks.Add(head);
                 }
                 var s = sp;
+                var blk = new Block
+                {
+                    Head = head, Top = y,
+                    Hay = (Loc.T(sp.Name) + " " + sp.Name + " " + Loc.T(sp.Description) + " " + Loc.T(sp.Group) + " " + sp.Group).ToLowerInvariant(),
+                };
+                int c0 = parent.childCount;
                 var cell = K.Cell((sp == _editing ? "▾ " : "") + Loc.T(sp.Name), Pad, y, w, RowH, () => Click(s), true,
                     sp.Name == _loaded, TextAnchor.MiddleLeft);
                 HoverTip.Attach(cell.gameObject, Loc.T(sp.Description));
@@ -119,9 +193,54 @@ namespace Sapphire
                 hover.OnExit = () => StockPreview.Unhover(s);
                 y -= RowH + Gap;
                 if (sp == _editing && _edit != null) y = EventList(y, w);
+                blk.Grab(parent, c0);
+                blk.H = blk.Top - y;
+                _blocks.Add(blk);
             }
-            _status = K.Status(Loc.T("Hover an effect to preview it; click it to edit its values, then right-click tiles to stamp it."), y);
-            y -= 30f;
+            _noMatch = K.Label(Loc.T("No effects match"), Pad, _listTop - Gap, w, 18f, Theme.TextMuted);
+            ApplySearch();
+        }
+
+        private static ADOFAI.LevelEventType GroupIcon(string group) =>
+            group == StockPresets.Cam ? ADOFAI.LevelEventType.MoveCamera
+            : group == StockPresets.Scr ? ADOFAI.LevelEventType.Flash
+            : group == StockPresets.Loops ? ADOFAI.LevelEventType.RepeatEvents
+            : ADOFAI.LevelEventType.MoveTrack;
+
+        // Live: every keystroke filters the built rows; the field itself is never rebuilt. Pinned
+        // above the scrolling list.
+        private static void SearchRow(float y, float w)
+        {
+            var f = EventRows.InputRow((RectTransform)K.PinParent, Pad, y, w, _search, v => { });
+            EventRows.Placeholder(f, Loc.T("Search effects"));
+            f.onValueChanged.AddListener(v => { _search = v ?? ""; ApplySearch(); });
+        }
+
+        // Every word must appear in the effect's name, description or group (English or Korean).
+        private static void ApplySearch()
+        {
+            var words = _search.ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (var b in _blocks)
+            {
+                if (b.Head == null) { b.On = false; continue; }
+                b.On = true;
+                foreach (var wd in words) if (b.Hay.IndexOf(wd, StringComparison.Ordinal) < 0) { b.On = false; break; }
+                if (b.On) b.Head.On = true;
+            }
+            float y = _listTop;
+            bool any = false;
+            foreach (var b in _blocks)
+            {
+                b.Place(b.On, y);
+                if (!b.On) continue;
+                if (b.Head != null) any = true;
+                y -= b.H;
+            }
+            if (_noMatch != null)
+            {
+                if (_noMatch.gameObject.activeSelf == any) _noMatch.gameObject.SetActive(!any);
+                if (!any) y -= 18f + Gap * 2f;
+            }
             K.SetHeight(y);
         }
 

@@ -154,7 +154,7 @@ Other QoL tools:
   **Enter** (pseudo tool on) or right-click → **Pseudos…**. After applying, the game's own floors are
   read back and any pair that doesn't add up to its tile's sweep is written to `SapphireLog.txt`.
 - **VFX window** — a tab on the right rail (drag it off or onto the left rail like any rail panel)
-  with ready-made camera, screen and tile effects distilled from charts that build them by hand: zoom kick, kick sway, zoom breathe, elastic tilt
+  with a search box at the top (it filters as you type, by name, description or group) and ready-made camera, screen and tile effects distilled from charts that build them by hand: zoom kick, kick sway, zoom breathe, elastic tilt
   settle, wind-up release, freeze-frame tile lock, flash zoom-out drop, impact, section drop, filter
   kick loop, approach blink + streak, twist reveal, exit trail and slash reveal. Tile effects act on the stamped
   tile and the next few: rainbow pseudo (a chord tile stretches in over-bright with a rainbow neon

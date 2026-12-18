@@ -728,6 +728,8 @@ namespace Sapphire
             ["+{0} more"] = "+{0}개 더",
             ["Dock here"] = "여기에 고정",
             ["Add as a tab"] = "탭으로 추가",
+            ["Search effects"] = "효과 검색",
+            ["No effects match"] = "일치하는 효과가 없습니다",
             ["Zoom in"] = "확대",
             ["Zoom out"] = "축소",
             ["Custom bezier"] = "커스텀 베지어",
