@@ -80,6 +80,10 @@ namespace Sapphire.UI.Menu
             ("Panels", new[]
             {
                 F("Event timeline", () => S.FeatTimeline, v => S.FeatTimeline = v),
+                F("Timeline while playing", () => S.ShowTimelineWhilePlaying, v => S.ShowTimelineWhilePlaying = v,
+                    "Keeps the whole event timeline up while a play-test runs, its playhead following the run. Off leaves only the mode, hitsound, resolution, difficulty, no-fail and autoplay chips and the pitch bar."),
+                F("Hide everything while playing", () => S.HideAllWhilePlaying, v => S.HideAllWhilePlaying = v,
+                    "With Timeline while playing off, also hides the chips and the pitch bar while a play-test runs. They come back when the run stops."),
                 F("Event panels", () => S.FeatEventPanels, v => S.FeatEventPanels = v),
                 F("Pin event presets", () => S.EventPresetsFloating, v => S.EventPresetsFloating = v),
                 F("File menu bar", () => S.FeatFileBar, v => S.FeatFileBar = v),

@@ -30,7 +30,12 @@ namespace Sapphire
             bool want = false;
             // MasterSwitchOn, not EditorSuiteOn: pitch is the one surface Play mode keeps, so it
             // answers to the corner switch directly rather than to the effective suite state.
-            try { ed = scnEditor.instance; want = ed != null && s != null && MainClass.MasterSwitchOn && s.EditorPitchOverlay; }
+            try
+            {
+                ed = scnEditor.instance;
+                want = ed != null && s != null && MainClass.MasterSwitchOn && s.EditorPitchOverlay
+                    && !(ed.playMode && s.HideAllWhilePlaying && !s.ShowTimelineWhilePlaying);
+            }
             catch { }
             if (!want)
             {

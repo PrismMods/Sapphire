@@ -277,6 +277,7 @@ namespace Sapphire
         private static RectTransform _tabBar;
         private static Image _headBg;
         private static GameObject _headLine;
+        private static bool _playSlim;   // a run is going: the header keeps only the chips (and pitch)
         private static readonly RoundedRectGraphic[] _tabBg = new RoundedRectGraphic[4];
         private static readonly TextMeshProUGUI[] _tabLbl = new TextMeshProUGUI[4];
         private static readonly GameObject[] _tabInd = new GameObject[4];
@@ -566,8 +567,8 @@ namespace Sapphire
                     bool playing = ed != null && ed.playMode;
                     wantChips = editing && s.EditorShowEvents
                         && ed.selectedFloors != null && ed.selectedFloors.Count > 0;
-                    // Always up while editing (open game panels included) and play-testing
-                    // (the playhead follows the run); only the fold arrow hides it (ESC kept
+                    // Always up while editing (open game panels included) and, with Timeline while
+                    // playing on, play-testing (the playhead follows the run); only the fold arrow hides it (ESC kept
                     // colliding with the game's own ESC behaviors — dropped July 11).
                     // Quick-chart mode hides the strip for a clean charting screen; the mode
                     // chips stay, and the game's play controls come back (below).
@@ -576,6 +577,18 @@ namespace Sapphire
                     wantTl = (inEditor || playing) && s.EditorTimeline && !_tlUserHidden && !qc;
                     wantFold = (inEditor || playing) && s.EditorTimeline && !qc;
                     wantModes = (inEditor || playing) && s.EditorTimeline;
+                }
+                /* A running play-test needs only the chips (mode, hitsounds, resolution, difficulty,
+                   no-fail, autoplay) and pitch: the strip, tabs, transport and the band's glass step
+                   aside unless Timeline while playing is on; Hide everything while playing takes the
+                   chips too. Play mode keeps the same slim row between runs. */
+                _playSlim = false;
+                bool running = ed != null && ed.playMode;
+                if (s != null && ed != null && (running && !s.ShowTimelineWhilePlaying || !running && s.PlayModeActive))
+                {
+                    wantChips = wantTl = wantFold = false;
+                    if (running && s.HideAllWhilePlaying) wantModes = false;
+                    _playSlim = wantModes;
                 }
             }
             catch { }
@@ -614,6 +627,7 @@ namespace Sapphire
             if (_canvasGo == null) BuildCanvas();
             if (!_canvasGo.activeSelf) _canvasGo.SetActive(true);
             TickModeCluster(wantModes);
+            SlimHeader(_playSlim);
 
             string tip = null;
             Vector2 tipAt = default;
@@ -651,7 +665,7 @@ namespace Sapphire
             if (_markerTex != null) Object.Destroy(_markerTex);
             _canvasGo = null; _canvasRect = null; _canvas = null; _chipsRow = null;
             _stripRect = null; _stripAnim = 1f; _markerArea = null; _markerImage = null; _markerTex = null; _graphBtnGo = null; _graphBtnBg = null; _dragGhostGo = null;
-            _tabBar = null; _headRect = null; _headBg = null; _headLine = null; _viewGo = null; _viewOn = false; _viewItems.Clear();
+            _tabBar = null; _headRect = null; _headBg = null; _headLine = null; _playSlim = false; _viewGo = null; _viewOn = false; _viewItems.Clear();
             _headContent = null; _headScale = 1f; _fits.Clear(); _fitsPending = false; System.Array.Clear(_tabBg, 0, 4); System.Array.Clear(_tabLbl, 0, 4); System.Array.Clear(_tabInd, 0, 4);
             _playhead = null; _laneLabelHost = null; _laneDivs.Clear(); _laneRows.Clear(); _laneNames.Clear(); _colDiv = null; _laneFitPending = false; _emptyHint = null;
             _tooltipGo = null; _tooltipRect = null; _tooltipText = null;
@@ -3650,6 +3664,15 @@ namespace Sapphire
            CANVAS and leaves the cluster's own flag true, so the corner-icon hiding keyed on this
            never reverted. */
         internal static bool ModeClusterVisible => _modeCluster != null && _modeCluster.gameObject.activeInHierarchy;
+
+        private static void SlimHeader(bool slim)
+        {
+            if (_headBg == null) return;
+            var col = slim ? Color.clear : UI.Theme.PanelGlass;
+            if (_headBg.color != col) { _headBg.color = col; _headBg.raycastTarget = !slim; }
+            if (_headLine != null && _headLine.activeSelf == slim) _headLine.SetActive(!slim);
+            if (_tabBar != null && _tabBar.gameObject.activeSelf == slim) _tabBar.gameObject.SetActive(!slim);
+        }
 
         private static void TickModeCluster(bool want)
         {

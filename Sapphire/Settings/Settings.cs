@@ -66,6 +66,10 @@ namespace Sapphire
         // The editor's frame rate after a second without input (EditorIdle); 0 leaves it alone.
         public int EditorIdleFps = 30;
         public bool ParallelDecorationLoading = true;
+        // While a play-test runs the timeline keeps only its chips and pitch (EditorEvents.Tick):
+        // Show keeps all of it, HideAll takes the chips and pitch too.
+        public bool ShowTimelineWhilePlaying = false;
+        public bool HideAllWhilePlaying = false;
         // Tile select/deselect stops saving undo states: Ctrl+Z goes to the last edit, a click keeps redo.
         public bool UndoSkipSelection = true;
 
