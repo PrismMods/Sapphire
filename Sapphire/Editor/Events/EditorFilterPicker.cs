@@ -129,6 +129,7 @@ namespace Sapphire
             if (!_open || !inEditor)
             {
                 if (FilterPreview.On) FilterPreview.Set(false);
+                else FilterPreview.Unhover();   // a hover preview must not outlive the manager
                 K.Show(false);
                 KS.Show(false);
                 return;
@@ -345,6 +346,7 @@ namespace Sapphire
                             return tipName + (_legacyMode ? "" : "  ·  " + cat) + (p.Length > 0 ? "\n" + p : "");
                         });
                         var hover = go.AddComponent<HoverHandler>();
+                        // With the preview switch off too: hovering shows that filter alone.
                         hover.OnEnter = () => FilterPreview.Hover(full, HoverEvent(full));
                         hover.OnExit = () => FilterPreview.Unhover(full);
                     },
@@ -606,20 +608,69 @@ namespace Sapphire
             evt["filter"] = cur != null && cur.GetType().IsEnum ? Enum.Parse(cur.GetType(), fullName) : (object)fullName;
         }
 
-        // What hovering `fullName` previews: the highlighted event's settings (not its filter's
-        // parameters, which belong to another filter) with the hovered filter switched on.
+        /* What hovering `fullName` previews: the highlighted event's settings with the hovered filter
+           switched on, and that filter's parameters at the values a new event of it gets (the
+           highlighted event's own when it already uses that filter). StartEffect sets any parameter
+           the event lacks to 0, which blanked most hover previews and threw ÷0 every frame in others
+           (Blur_Blurry, FX_8bits, Blur_Movie, Blur_Tilt_Shift). */
         private static ADOFAI.LevelEvent HoverEvent(string fullName)
         {
             var type = _legacyMode ? ADOFAI.LevelEventType.SetFilter : ADOFAI.LevelEventType.SetFilterAdvanced;
             var evt = new ADOFAI.LevelEvent(Math.Max(0, _floor), type);
-            var src = _target != null && _target.eventType == type ? EditorEvents.EventData(_target) : null;
+            bool same = _target != null && _target.eventType == type;
+            var src = same ? EditorEvents.EventData(_target) : null;
+            bool own = same && CurrentFilter(_target) == fullName;
             if (src != null)
                 foreach (var kv in src)
                     if (!kv.Key.StartsWith("filter", StringComparison.Ordinal)) evt[kv.Key] = kv.Value;
             SetFilterValue(evt, fullName);
             var d = EditorEvents.EventData(evt);
             if (d != null && d.ContainsKey("enabled")) evt["enabled"] = true;
+            if (!_legacyMode)
+                foreach (var kv in FilterDefaults(fullName))
+                {
+                    object v = kv.Value;
+                    bool off = false;
+                    if (own && src.TryGetValue(kv.Key, out var mine))
+                    {
+                        v = mine;
+                        if (_target.disabled != null) _target.disabled.TryGetValue(kv.Key, out off);
+                    }
+                    evt[kv.Key] = v;
+                    if (evt.disabled != null) evt.disabled[kv.Key] = off;   // Decode reads every filter_ key's flag
+                }
             return evt;
+        }
+
+        private static readonly Dictionary<string, List<KeyValuePair<string, object>>> _defaults =
+            new Dictionary<string, List<KeyValuePair<string, object>>>();
+
+        // A new event's parameters for the filter, as the game's filter inspector writes them: the
+        // component's field initialisers, scaled to the editor's units, colours as hex.
+        private static List<KeyValuePair<string, object>> FilterDefaults(string fullName)
+        {
+            if (_defaults.TryGetValue(fullName, out var cached)) return cached;
+            var list = new List<KeyValuePair<string, object>>();
+            try
+            {
+                var t = Type.GetType(fullName + ", Assembly-CSharp-firstpass");
+                object inst = t != null ? Activator.CreateInstance(t) : null;   // what the game's inspector does
+                if (inst != null)
+                    foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                    {
+                        var ft = f.FieldType;
+                        if (ft != typeof(float) && ft != typeof(int) && ft != typeof(Color) && ft != typeof(Vector2)) continue;
+                        float mult = RDEditorUtils.UnitMultiplier(RDEditorUtils.FilterFieldToUnit(RDEditorUtils.TypeToPropertyType(ft), f.Name));
+                        object v = f.GetValue(inst);
+                        if (ft == typeof(float)) v = (float)v * mult;
+                        else if (ft == typeof(int)) v = (int)((int)v * mult);
+                        else if (ft == typeof(Color)) v = RDUtils.ToHex((Color)v, true, false);
+                        list.Add(new KeyValuePair<string, object>("filter_" + f.Name, v));
+                    }
+            }
+            catch (Exception ex) { SapphireLog.Log("FilterManager: defaults of " + fullName + ": " + ex.Message); }
+            _defaults[fullName] = list;
+            return list;
         }
 
         private static void AddEvent(scnEditor ed)

@@ -92,10 +92,11 @@ namespace Sapphire
             SapphireLog.Debug("FilterPreview: #" + sel + ", " + ok + "/" + fx.Count + " filter effects applied");
         }
 
-        // `evt` is a scratch event (never in the level) carrying the filter to show; `key` names it for Unhover.
+        /* `evt` is a scratch event (never in the level) carrying the filter to show; `key` names it
+           for Unhover. Works with the preview switch off too: leaving clears the screen again. */
         internal static void Hover(string key, ADOFAI.LevelEvent evt)
         {
-            if (!On || evt == null || scnEditor.instance == null || scnEditor.instance.playMode) return;
+            if (evt == null || scnEditor.instance == null || scnEditor.instance.playMode) return;
             var floors = ADOBase.lm != null ? ADOBase.lm.listFloors : null;
             if (floors == null || floors.Count == 0) return;
             try
@@ -122,12 +123,14 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("FilterPreview: hover " + key + ": " + ex.Message); }
         }
 
-        // Back to the selected tile's filters (the next Tick reapplies them); null = whatever is hovered.
+        // Back to the selected tile's filters (the next Tick reapplies them), or with the preview
+        // off to none; null = whatever is hovered.
         internal static void Unhover(string key = null)
         {
             if (_hover == null || (key != null && key != _hover)) return;
             _hover = null;
             _sig = int.MinValue; _cd = 0;
+            if (!On) Clear();
         }
 
         // Every filter event's settings, by value (reference-typed values by their text).
