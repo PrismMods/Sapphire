@@ -106,3 +106,8 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
 ## Commits
 
 Read `agents/commits.md` before any commit or push (format, splitting, no AI co-author lines).
+
+## Docs
+
+Sapphire's player docs live in PrismWebsite (`../PrismWebsite/docs/sapphire/`). Read
+`../PrismWebsite/agents/docs.md` before writing or changing them (voice, examples, accuracy).
