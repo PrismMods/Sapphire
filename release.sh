@@ -29,8 +29,8 @@ if [ "$1" = modlist ]; then
 fi
 
 # The PrismLib bootstrap sources Sapphire/Util vendors must match PrismLib's (PRISMLIB_ROOT, default
-# ../PrismLib-suite beside this repo; skipped when that checkout is absent).
-PRISMLIB_ROOT="${PRISMLIB_ROOT:-$(dirname "$0")/../PrismLib-suite}"
+# ../PrismLib beside this repo; skipped when that checkout is absent).
+PRISMLIB_ROOT="${PRISMLIB_ROOT:-$(dirname "$0")/../PrismLib}"
 if [ -x "$PRISMLIB_ROOT/tools/check-vendored.sh" ]; then
     "$PRISMLIB_ROOT/tools/check-vendored.sh" "$(dirname "$0")"/Sapphire/Util/{PrismBootstrap,PrismGate,PrismSettingRows}.cs \
         || { echo "FAIL: copy $PRISMLIB_ROOT/bootstrap/ over the STALE Sapphire/Util files" >&2; exit 1; }
