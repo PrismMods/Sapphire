@@ -322,6 +322,28 @@ namespace Sapphire
             }
         }
 
+        /* scnEditor.SwitchToEditMode (the editor's start, and every play-test stop) calls
+           Resources.UnloadUnusedAssets(), which walks every loaded object: ~200 ms with a big level,
+           a freeze on each stop. Its call becomes EditorIdle.DeferUnload, and EditorIdle runs the
+           unload at the next idle second instead. Fails safe: no match, vanilla unload. */
+        [HarmonyPatch(typeof(scnEditor), "SwitchToEditMode")]
+        private static class EditorUnloadDeferPatch
+        {
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                var codes = new List<CodeInstruction>(instructions);
+                try
+                {
+                    var unload = AccessTools.Method(typeof(Resources), nameof(Resources.UnloadUnusedAssets));
+                    var defer = AccessTools.Method(typeof(EditorIdle), nameof(EditorIdle.DeferUnload));
+                    foreach (var c in codes)
+                        if (c.Calls(unload)) c.operand = defer;
+                }
+                catch { }
+                return codes;
+            }
+        }
+
         /* scnEditor.HandleMouseActions sets `freeAngleMode = Input.GetMouseButton(1) &&
            singleSelection && !oldLevel`, then (while true) drags the selected tile to a
            free angle and places it on release. We re-gate that one GetMouseButton(1) to

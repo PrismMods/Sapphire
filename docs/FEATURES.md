@@ -1145,10 +1145,11 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
   transport come back when the run stops. In `Alt+E` → Features → Panels, **Timeline while playing**
   keeps all of it up (its playhead following the run), and **Hide everything while playing** takes
   the chips and pitch bar away too.
-- **Idle editor frame rate** — `Alt+E` → Misc (Off, 60, 30, 15 fps; 30 by default). After a second
+- **Idle editor frame rate** — `Alt+E` → Misc (Off, 60, 30, 15 fps; 60 by default). After a second
   without input the editor redraws only that often, so it uses less power while you read or think;
-  any key, click, scroll or mouse move brings the full frame rate back at once. Play-tests are never
-  limited.
+  any key, click, scroll or mouse move brings the full frame rate back at once. Play-tests, the audio
+  window's preview and the camera preview are never limited. The memory cleanup the game runs each
+  time a play-test stops (a freeze of about 0.2 s with a big level) also waits for that idle second.
 
   Autoplay and no-fail are asserted when you switch the mode on and when a playtest starts, not
   every frame, so flipping autoplay mid-run still works.

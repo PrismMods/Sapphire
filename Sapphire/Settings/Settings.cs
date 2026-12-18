@@ -64,7 +64,7 @@ namespace Sapphire
         // Play mode draws the world this many pixels tall (0 = the screen's own); text stays full (RenderScalePatches).
         public int PlayRenderHeight = 0;
         // The editor's frame rate after a second without input (EditorIdle); 0 leaves it alone.
-        public int EditorIdleFps = 30;
+        public int EditorIdleFps = 60;
         public bool ParallelDecorationLoading = true;
         // While a play-test runs the timeline keeps only its chips and pitch (EditorEvents.Tick):
         // Show keeps all of it, HideAll takes the chips and pitch too.

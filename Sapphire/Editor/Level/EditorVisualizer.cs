@@ -108,6 +108,7 @@ namespace Sapphire
         private const int GridMax = 64;
 
         internal static bool IsOpen => _open;
+        internal static bool PreviewPlaying => _preview != null && _preview.isPlaying;
         internal static PanelKit Kit => K;
         internal static void SetOpen(bool v) { if (v) Open(); else Close(); }
         internal static void Open() { _open = true; }
