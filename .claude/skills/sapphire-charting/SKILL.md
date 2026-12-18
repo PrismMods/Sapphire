@@ -192,8 +192,8 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
   floor F flips F's own sweep (the 303.75 → 56.25 readout in the charting video). The shape
   library (Fixed) flips AFTER the token, puts the Twirl on the same floor, and skips the run's
   first Twirl. So a mask places correctly only if every token after the first twirled one is
-  twirled or 180. Under a simulation of those rules (not yet tested in game), the built-in
-  **Twirl ladder** (`330 210t 30 150t`) reads back as 330 210 330 150 …. The 15+15 triplet bend
+  twirled or 180. Under a simulation of those rules (not yet tested in game), the
+  former **Twirl ladder** (`330 210t 30 150t`, removed 2026-12-05) read back as 330 210 330 150 …. The 15+15 triplet bend
   was kept out of the library for the same reason.
 - **Curves, pseudo curves, triplet chord runs** (video guide, 2026-05): `curves-pseudo-triplets.md`
   beside this file. In short: a curve of n tiles per half turn uses sweep `180 − 180/n`, with a

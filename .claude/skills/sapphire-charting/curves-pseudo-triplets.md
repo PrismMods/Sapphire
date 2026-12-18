@@ -104,8 +104,8 @@ so three groups fill four beats (half-note triplets), with no SetSpeed. The grou
   chord is 15+15 (c = 210) or 15+45 (c = 180), and both bend the same way. `b` only changes the
   rhythm inside the chord. In the pad, the 15+15 bend is `15 15t 210 (15t 15t 210)*5`.
 
-The shape library has built-ins for these: the **Curves**, **Pseudo curves**, **Straight runs**
-(forward run) and **Triplet chords** categories, each repeated to one half turn. The 15+15 bend is not among them (see SKILL.md, Shape-library twirl
+The shape library has built-ins for these: the **Curves**, **Pseudo curves** and **Triplet chords**
+categories (the Straight runs category, Twirl ladder and 15° forward run, was dropped 2026-12-05 as not needed), each repeated to one half turn. The 15+15 bend is not among them (see SKILL.md, Shape-library twirl
 masks), so build it with the angle pad.
 - **By hand:** you have to keep the 240 sum and find a twirl pattern that is not obvious. The bend
   rule (`60 − 2a`) is not written anywhere in the video.

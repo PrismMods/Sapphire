@@ -63,7 +63,7 @@ namespace Sapphire
             modEntry.OnToggle = OnToggle;
             modEntry.OnGUI = OnGUI;
             modEntry.OnSaveGUI = OnSaveGUI;
-            // Opting into OnUnload makes the mod hot-reloadable.
+            // Reload (see [EnableReloading]) tears down through this.
             modEntry.OnUnload = OnUnload;
         }
 
