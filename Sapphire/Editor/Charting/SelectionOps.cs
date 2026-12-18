@@ -16,6 +16,114 @@ namespace Sapphire
         internal static void Copy(scnEditor ed) => ed.MultiCopyFloors(false);
         internal static void Cut(scnEditor ed) => ed.MultiCutFloors();
 
+        // ── tiles / events / both ───────────────────────────────────────────
+        /* What a copy, cut, paste or delete takes. The clipboard stays the game's: a tiles-only copy
+           strips the events from it, an events-only copy keeps the tiles (FloorData needs a
+           direction) but is remembered, so Ctrl+V pastes just its events, as Ctrl+Shift+V would. A
+           tiles-only cut or delete keeps the removed tiles' events at their tile numbers, on the
+           tiles that move up into the gap, so a re-drawn path picks them back up. */
+        internal enum Part { Both, Tiles, Events }
+
+        private static int _eventsClip;       // the clipboard's stamp while it is an events-only copy
+        internal static bool Explicit;        // a menu paste runs the game's action: the paste patches stand down
+
+        private static int ClipStamp(scnEditor ed)
+        {
+            var c = ed.clipboard;
+            return c == null || c.Count == 0 ? 0 : c.Count * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(c[0]);
+        }
+
+        internal static void Copy(scnEditor ed, Part p)
+        {
+            if (!Span(ed, out _, out _)) { Say(ed, Loc.T("Nothing selected")); return; }
+            ed.MultiCopyFloors(false);
+            if (p == Part.Tiles) StripClip(ed);
+            _eventsClip = p == Part.Events ? ClipStamp(ed) : 0;
+        }
+
+        internal static void Cut(scnEditor ed, Part p)
+        {
+            if (p == Part.Both) { if (CanEdit(ed, out _, out _)) { _eventsClip = 0; ed.MultiCutFloors(); } return; }
+            if (p == Part.Events ? !Span(ed, out _, out _) : !CanEdit(ed, out _, out _)) return;
+            Copy(ed, p);
+            Delete(ed, p);
+        }
+
+        internal static void Delete(scnEditor ed, Part p)
+        {
+            if (p == Part.Both) { SafeDelete(ed); return; }
+            if (p == Part.Events)
+            {
+                if (!Span(ed, out int a, out int b)) { Say(ed, Loc.T("Nothing selected")); return; }
+                int n;
+                using (new SaveStateScope(ed))
+                {
+                    n = ed.events.RemoveAll(e => e != null && e.floor >= a && e.floor <= b);
+                    Refresh(ed);
+                }
+                Say(ed, string.Format(Loc.T("{0} events removed"), n));
+                return;
+            }
+            if (!CanEdit(ed, out int first, out int last)) return;
+            if (first == 0) { Say(ed, Loc.T("The first tile cannot be deleted")); return; }
+            using (new SaveStateScope(ed))
+            {
+                // Out of the list first, or the game's delete takes them with their tiles.
+                var kept = ed.events.FindAll(e => e != null && e.floor >= first && e.floor <= last);
+                ed.events.RemoveAll(e => e != null && e.floor >= first && e.floor <= last);
+                ed.DeleteMultiSelection(false);
+                int max = ed.floors.Count - 1;
+                foreach (var e in kept) { e.floor = Math.Min(e.floor, max); ed.events.Add(e); }
+                Refresh(ed);
+            }
+        }
+
+        internal static void Paste(scnEditor ed, Part p)
+        {
+            if (ed.clipboard == null || ed.clipboard.Count == 0 || ed.clipboardContent != scnEditor.ClipboardContent.Floors)
+            { Say(ed, Loc.T("Nothing to paste")); return; }
+            if (ed.SelectionIsEmpty()) { Say(ed, Loc.T("Nothing selected")); return; }
+            if (p == Part.Events) { Run(ed, new ADOFAI.Editor.Actions.PasteEventsEditorAction(false)); return; }
+            if (p == Part.Both) { Run(ed, new ADOFAI.Editor.Actions.PasteFloorEditorAction()); return; }
+            var keep = SaveClip(ed, out var content);
+            try { StripClip(ed); Run(ed, new ADOFAI.Editor.Actions.PasteFloorEditorAction()); }
+            finally { RestoreClip(ed, keep, content); }
+        }
+
+        // Ctrl+V while the clipboard is an events-only copy: paste its events, not its tiles.
+        internal static bool PasteEventsCopy(scnEditor ed)
+        {
+            if (Explicit || _eventsClip == 0 || ed == null) return false;
+            if (ClipStamp(ed) != _eventsClip) { _eventsClip = 0; return false; }
+            Run(ed, new ADOFAI.Editor.Actions.PasteEventsEditorAction(false));
+            return true;
+        }
+
+        private static void Run(scnEditor ed, ADOFAI.Editor.Actions.EditorAction a)
+        {
+            Explicit = true;
+            try { a.Execute(ed); }
+            finally { Explicit = false; }
+        }
+
+        private static void StripClip(scnEditor ed)
+        {
+            var c = ed.clipboard;
+            for (int i = 0; i < c.Count; i++)
+                if (c[i] is scnEditor.FloorData fd)
+                {
+                    fd.levelEventData = new List<LevelEvent>();
+                    fd.attachedDecorations = new List<LevelEvent>();
+                    c[i] = fd;
+                }
+        }
+
+        private static void Refresh(scnEditor ed)
+        {
+            try { ed.ApplyEventsToFloors(); } catch { }
+            try { ed.RemakePath(true, true); } catch { }
+        }
+
         // Selections are contiguous spans (click + shift-click).
         private static bool Span(scnEditor ed, out int first, out int last)
         {

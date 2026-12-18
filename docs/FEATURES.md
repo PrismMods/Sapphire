@@ -543,9 +543,19 @@ right sidebar works the same way; it just starts with no tabs on it.
   that opens on ambience. Measured against 115 published levels' own offsets: median error 9 ms,
   68% within 30 ms, and it always answers.
 - **Right-click on a multi-selection** — right-clicking *inside* a selection of two or more
-  tiles opens Sapphire's own menu (copy, cut, delete (safe), add twirls, repeat, duplicate, move)
+  tiles opens Sapphire's own menu (copy, cut, paste, delete, add twirls, pseudos, repeat, duplicate, move)
   and leaves the selection intact; clicking outside it re-selects and gives the single-tile menu
-  as before. *Copy* and *Cut* are the game's own. *Delete (safe)* first saves the tiles, with
+  as before. *Copy*, *Cut*, *Paste* and *Delete* each ask what they take: *Tiles and events*,
+  *Tiles only* or *Events only*.
+  - *Copy → Tiles only* leaves the events out of the clipboard. *Copy → Events only* is remembered,
+    so `Ctrl+V` then pastes just its events onto the selected tiles, as the game's `Ctrl+Shift+V` does.
+  - *Paste → Tiles and events* is the game's `Ctrl+V` (it replaces a multi-selection). *Tiles only*
+    pastes the tiles without their events. *Events only* is the game's `Ctrl+Shift+V`.
+  - *Cut* / *Delete → Events only* removes the events and keeps the tiles. *Tiles only* removes the
+    tiles and keeps their events at the same tile numbers, on the tiles that move up into the gap,
+    so a path you draw again there picks them back up.
+  - *Cut → Tiles and events* is the game's own cut. *Delete → Tiles and events* is the safe delete:
+    it first saves the tiles, with
   their events and attached decorations, to `SafeDeletes.json` in the mod folder (the last 20
   deletes, kept across sessions); right-click a single tile → *Restore deleted tiles…* lists
   them and puts the one you pick back after that tile, then drops its saved copy. *Add twirls* puts a twirl on every

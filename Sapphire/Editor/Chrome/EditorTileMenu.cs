@@ -238,9 +238,10 @@ namespace Sapphire
                 : multi
                 ? new List<KeyValuePair<string, Action>>
                 {
-                    Row(Loc.T("Copy"),          SelectionOps.Copy),
-                    Row(Loc.T("Cut"),           SelectionOps.Cut),
-                    Row(Loc.T("Delete (safe)"), SelectionOps.SafeDelete),
+                    Parts(Loc.T("Copy"),   SelectionOps.Copy),
+                    Parts(Loc.T("Cut"),    SelectionOps.Cut),
+                    Parts(Loc.T("Paste"),  SelectionOps.Paste),
+                    Parts(Loc.T("Delete"), SelectionOps.Delete),
                     Row(Loc.T("Add twirls"),    SelectionOps.AddTwirls),
                     Row(Loc.T("Pseudos…"),      _ => EditorToolbar.OpenPseudoForSelection()),
                     Row(Loc.T("Repeat…"),       _ => EditorToolbar.OpenRepeatDialog()),
@@ -327,6 +328,17 @@ namespace Sapphire
                 if (sx <= 0f || sy <= 0f) return;
                 rt.anchoredPosition += new Vector2(dx / sx, dy / sy);
             }
+        }
+
+        // A verb that asks what it takes: a second menu of tiles and events / tiles only / events only.
+        private static KeyValuePair<string, Action> Parts(string label, Action<scnEditor, SelectionOps.Part> act)
+        {
+            return new KeyValuePair<string, Action>(label + " ▸", () => Open(Input.mousePosition, new List<KeyValuePair<string, Action>>
+            {
+                Row(Loc.T("Tiles and events"), ed => act(ed, SelectionOps.Part.Both)),
+                Row(Loc.T("Tiles only"),       ed => act(ed, SelectionOps.Part.Tiles)),
+                Row(Loc.T("Events only"),      ed => act(ed, SelectionOps.Part.Events)),
+            }));
         }
 
         // (label, action) — the action runs against the current scnEditor.

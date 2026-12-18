@@ -43,13 +43,21 @@ namespace Sapphire
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.PasteFloorEditorAction), "Execute")]
         private static class EventClipPastePatch
         {
-            private static bool Prefix(scnEditor editor) { try { return !EditorToolbar.PasteEventClip(editor, true); } catch { return true; } }
+            private static bool Prefix(scnEditor editor)
+            {
+                if (SelectionOps.Explicit) return true;   // the tile menu's own paste: the game's action as is
+                try { return !SelectionOps.PasteEventsCopy(editor) && !EditorToolbar.PasteEventClip(editor, true); } catch { return true; }
+            }
         }
 
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.PasteEventsEditorAction), "Execute")]
         private static class EventClipAddPatch
         {
-            private static bool Prefix(scnEditor editor) { try { return !EditorToolbar.PasteEventClip(editor, false); } catch { return true; } }
+            private static bool Prefix(scnEditor editor)
+            {
+                if (SelectionOps.Explicit) return true;
+                try { return !EditorToolbar.PasteEventClip(editor, false); } catch { return true; }
+            }
         }
 
         /* Up/Down select rows in the event panel. The game binds them (and Shift+) to cycling the
