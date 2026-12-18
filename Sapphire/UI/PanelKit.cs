@@ -568,6 +568,7 @@ namespace Sapphire.UI
         internal static float DockEdge => DockMargin;
         private const float DividerHit = 10f; // grab strip height on the flush seam (independent of DockGap)
         private static float _lastTop, _lastBottom, _lastCh, _lastCw; // for divider-drag geometry
+        private static float _lastOverlayScale;
         private static int _lastScreenW, _lastScreenH, _clampCd;                // ClampFloating runs only on resize
         // Divider components resolved once — GetComponent per divider per frame was pure overhead.
         private static DockDivider _wDivCompL, _wDivCompR;
@@ -696,8 +697,9 @@ namespace Sapphire.UI
                native RectTransform.rect reads apiece, every frame. */
             bool chromeMoved = !Mathf.Approximately(topMargin, _floatTop) || !Mathf.Approximately(bottomInset, _floatBottom);
             _floatTop = topMargin; _floatBottom = bottomInset;
-            if (chromeMoved || Screen.width != _lastScreenW || Screen.height != _lastScreenH)
+            if (chromeMoved || Screen.width != _lastScreenW || Screen.height != _lastScreenH || _lastOverlayScale != Theme.Overlays.Scale)
             {
+                _lastOverlayScale = Theme.Overlays.Scale;
                 _lastScreenW = Screen.width; _lastScreenH = Screen.height;
                 ClampFloating();
             }

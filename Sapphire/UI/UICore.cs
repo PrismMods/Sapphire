@@ -34,6 +34,8 @@ namespace Sapphire.UI
             _settings = settings;
             _onSettingsChanged = onChanged;
             // Before any panel is built, so widgets pick up the right accent and font.
+            Theme.Overlays.SetScale(settings.OverlayScale);
+            settings.OverlayScale = Theme.Overlays.Scale;
             Theme.ApplyAccent(new Color(settings.UiAccentR, settings.UiAccentG, settings.UiAccentB, 1f));
             var font = FontLoader.Find(fonts, settings.UiFontName) ?? (fonts.Count > 0 ? fonts[0] : null);
             if (font != null && font.TmpFont != null) Theme.ApplyFont(font.TmpFont);
@@ -106,6 +108,24 @@ namespace Sapphire.UI
             bool extra = PrismBridge.KeyHeld(KeyCode.LeftShift) || PrismBridge.KeyHeld(KeyCode.RightShift)
                 || PrismBridge.KeyHeld(KeyCode.LeftControl) || PrismBridge.KeyHeld(KeyCode.RightControl);
             if (PrismBridge.KeyDown(KeyCode.E) && alt && !extra) PrismBridge.ToggleMenu();
+            TickScaleKeys();
+        }
+
+        // Ctrl/Cmd + = / - steps the editor panels' scale by 10%; + 0 puts it back to 100%.
+        // The game's editor reads none of these keys (only level select reads 0, bare).
+        private static void TickScaleKeys()
+        {
+            if (!Input.anyKeyDown || FieldNav.Typing) return;
+            if (!(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand))) return;
+            try { if (scnEditor.instance == null) return; } catch { return; }
+            float s = Theme.Overlays.Scale;
+            if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)) s += .1f;
+            else if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)) s -= .1f;
+            else if (Input.GetKeyDown(KeyCode.Alpha0) || Input.GetKeyDown(KeyCode.Keypad0)) s = 1f;
+            else return;
+            Theme.Overlays.SetScale(Mathf.Round(s * 10f) / 10f);   // clamped to .5-2 there
+            MainClass.Settings.OverlayScale = Theme.Overlays.Scale;
         }
     }
 

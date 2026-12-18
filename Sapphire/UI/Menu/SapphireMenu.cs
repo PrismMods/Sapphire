@@ -139,6 +139,7 @@ namespace Sapphire.UI.Menu
             {
                 Cat("features", "Features", 0, Icons.Features),
                 Cat("keybinds", "Keybinds", 0, Icons.Keys),
+                Cat("appearance", "Appearance", 0, Icons.Appearance),
                 Cat("updates", "Updates", 1, Icons.Updates),
                 Cat("misc", "Misc", 1, Icons.Misc),
             });

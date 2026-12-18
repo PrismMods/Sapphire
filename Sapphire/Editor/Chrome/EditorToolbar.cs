@@ -532,6 +532,9 @@ namespace Sapphire
             }
             catch { return; }
             if (UI.FieldNav.Typing) return;
+            // Ctrl/Cmd+0 resets the panel scale (UICore.TickScaleKeys), not the VFX preview.
+            if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)) return;
             if (_builtWithSapphire && Input.GetKeyDown(KeyCode.Alpha1)) OpenDialog();
             else if (_builtWithSapphire && Input.GetKeyDown(KeyCode.Alpha2)) ToggleFreeAngle();
             else if (_builtWithSapphire && Input.GetKeyDown(KeyCode.Alpha3)) TogglePseudo();

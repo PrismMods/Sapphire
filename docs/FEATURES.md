@@ -595,6 +595,11 @@ right sidebar works the same way; it just starts with no tabs on it.
   holds one lane note in either mode, and lane markers and hit flashes cover both.
 - **Timeline heights** — drag the strip's top edge to scale the event lanes (now up to 400 units
   rather than a fixed ceiling).
+- **Overlay scale** — Open `Alt+E` → **Appearance** to resize Sapphire’s editor panels, toolbar,
+  menus and timeline together. Changes apply live from 50% to 200% in 5% steps. **Reset** returns
+  to 100%. **UI scale** controls the settings window separately and takes effect with **Apply**.
+  In the editor, `Ctrl` + `=` / `-` (`Cmd` on Mac) steps the overlay scale by 10%, and `Ctrl` + `0`
+  resets it to 100%.
 - **Panel animations** — every surface eases in instead of snapping, and each kind moves the way it
   arrives: tooltips, key hints and the help frame just fade (quickest); the file menu, dropdowns,
   the toolbar's pseudo / camera / zip menus and the artist list unfold down from their button

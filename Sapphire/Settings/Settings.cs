@@ -192,6 +192,7 @@ namespace Sapphire
         // The menu's (Alt+E) look. Scale + accent are exposed on its Misc page; the
         // font name is kept for the loader but has no picker — Sapphire ships one font.
         public float UiScale = 1.0f;
+        public float OverlayScale = 1f;
         public string UiFontName = "Paperlogy-4Regular";
         public float UiAccentR = 0.231f;   // sapphire blue (the mod's namesake)
         public float UiAccentG = 0.451f;

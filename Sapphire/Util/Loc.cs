@@ -102,6 +102,7 @@ namespace Sapphire
             ["Open release page"] = "릴리스 페이지 열기",
             ["Behaviour"] = "동작",
             ["Appearance"] = "모양",
+            ["Overlay scale"] = "오버레이 크기",
             ["UI scale"] = "UI 크기",
             ["Accent colour"] = "강조색",
             ["Developer"] = "개발자",

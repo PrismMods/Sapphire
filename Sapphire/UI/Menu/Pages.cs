@@ -20,6 +20,14 @@ namespace Sapphire.UI.Menu
                 case "features": Features(p); break;
                 case "keybinds": Binds(p); break;
                 case "updates": Updates(p); break;
+                case "appearance":
+                    Appearance.Build(p,
+                        card => SapphireMenu.Shell.ScaleRow(card, "UI scale", Bind(() => S.UiScale, v => S.UiScale = Mathf.Clamp(v, .5f, 2f)), .5f, 2f, .05f),
+                        Bind(() => S.OverlayScale, v => { Theme.Overlays.SetScale(v); S.OverlayScale = Theme.Overlays.Scale; }),
+                        Bind(() => new Color(S.UiAccentR, S.UiAccentG, S.UiAccentB), v => { UICore.ApplyAccent(v); SapphireMenu.Dress(); }),
+                        Bind(() => S.UiAnimations, v => S.UiAnimations = v),
+                        Bind(() => S.UiAnimSeconds, v => S.UiAnimSeconds = v), UiAnim.MaxSec);
+                    break;
                 case "misc": Misc(p); break;
             }
         }
@@ -31,17 +39,6 @@ namespace Sapphire.UI.Menu
 
         private static void Toggle(VisualElement p, string label, Func<bool> get, Action<bool> set, string help = null)
             => C.Toggle(p, label, Bind(get, set), o => o.Tooltip = help);
-
-        // As in Celestine, a switch with settings under it stands before its label; a plain one stays at the row's end.
-        private static VisualElement Group(VisualElement p, string label, Func<bool> get, Action<bool> set)
-        {
-            var body = C.ToggleGroup(p, label, Bind(get, set), out var c);
-            var s = c.Root.Q("control") ?? c.Input;
-            c.Root.Insert(0, s);
-            s.style.marginLeft = 0f;
-            s.style.marginRight = 10f;
-            return body;
-        }
 
         private static VisualElement Page(VisualElement p, string title, string description = null)
         {
@@ -350,14 +347,6 @@ namespace Sapphire.UI.Menu
                 "Selecting tiles no longer adds undo steps: Ctrl+Z goes straight back to the last edit, and selecting does not clear redo. Undoing an edit still brings back the selection it was made with.");
             Toggle(c, "Keep panel layout after restart", () => S.PersistPanelLayout, v => { S.PersistPanelLayout = v; PanelLayout.OnOptionChanged(); },
                 "Which panels are open, and where, is kept for the rest of the session. With this on it is restored after the game restarts too; with it off it resets on each launch.");
-
-            c = C.Card(p, "Appearance");
-            SapphireMenu.Shell.ScaleRow(c, "UI scale", Bind(() => S.UiScale, v => S.UiScale = Mathf.Clamp(v, 0.5f, 2f)), 0.5f, 2f, 0.05f);
-            C.Colour(c, "Accent colour", Bind(() => new Color(S.UiAccentR, S.UiAccentG, S.UiAccentB),
-                v => { UICore.ApplyAccent(v); SapphireMenu.Dress(); }));
-            var anim = Group(c, "Panel animations", () => S.UiAnimations, v => S.UiAnimations = v);
-            C.Slider(anim, "Animation duration (s)", Bind(() => S.UiAnimSeconds, v => S.UiAnimSeconds = v),
-                o => { o.Min = 0f; o.Max = UiAnim.MaxSec; o.Format = "0.00"; o.Step = 0.01f; });
 
             c = C.Card(p, "Developer");
             Toggle(c, "Debug mode", () => S.DebugMode, v => S.DebugMode = v,
