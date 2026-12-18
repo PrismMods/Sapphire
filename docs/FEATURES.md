@@ -123,7 +123,7 @@ Other QoL tools:
 - **Track tools → Stairs** — breaks a straight run into steps, the way TAKIO does its `30 210` runs: a
   PositionTrack offset (default 1.5, 0.75) on every Nth tile of the range (default 6), carried onward.
   The range's first tile stays put; applying again rewrites those events instead of stacking.
-- **Flip direction** (pseudo tool mode, a grace note: click the selected tile, or select several for a dialog) — splits the tile's beat into a quick chord, the way
+- **Flip direction** (pseudo tool mode, a grace note: click the selected tile, or select several and press Enter or right-click → *Pseudos…* for a dialog) — splits the tile's beat into a quick chord, the way
   charters drop one into a straight line: Keys hits the pseudo tool's tap angle apart (30° by default; 15 /
   22.5 / … from the pseudo menu, or the dialog's own angle field), the last new tile sweeping the rest, so at
   2 keys `180` becomes `30 150`.
@@ -137,21 +137,22 @@ Other QoL tools:
   count is the number of presses; 8 keys at 0.1° gives `179.9 359.8 … M 315`). An odd run of hairpins
   closes on a midspin, and a last tile keeps the old facing and sweeps what is left, so nothing after the
   tile moves or shifts in time. 2 keys at 30° gives the `30 M 150` midspin grace.
-- **Along path** (pseudo tool mode: click the selected tile, or select a run for a dialog) — puts a
-  pseudo on every tile of a curve so the run still follows the curve. Each tile becomes a pair that
-  turns as much as the tile did: on a tile that turns `r`, ▲ puts the pseudo on the inside of the turn
-  (`a`, `a + r`) and ▼ on the outside (`a`, `a − r`); a straight tile's inside is its spin's own side.
-  Twirls go on the new tile and the tile after it, or on the tile and the new tile when the pseudo
-  opens against the spin. `a` is the Angle box. When the dialog opens for a selection, it fills the
-  Angle box with the first tile's half-beat angle, so that tile's pair sums to 90°: `(90 − r)/2`
-  inside, `(90 + r)/2` outside (8 tiles per half turn gives 33.75 + 56.25, 6 gives 30 + 60, 4 gives
-  22.5 + 67.5). A first tile that turns 90° or more has none, so the next one that does is used.
-  Type over it for any other angle; switching ▲/▼ fills it again until you do. On an uneven curve the
-  other pairs follow their own turn, and the preview says the pairs vary. The preview also says which
-  tiles it will skip and why (the outside needs an angle wider than the turn). The level's last tile works too: it carries on the turn of the
-  tile before it, and its pseudo is added after it. *SetSpeed: keep each tile's timing* adds a Multiplier of pair ÷ old sweep
-  so each pair lasts as long as the tile it replaced, folds it into a SetSpeed already on the tile, and
-  puts the speed back on the tile after the run. One undo step for the whole run.
+- **Along path** (pseudo tool mode: click the selected tile, or select a run and press Enter or right-click → *Pseudos…* for a dialog) — puts a
+  pseudo `a` (the Angle box) after every tile without changing any timing: a tile that sweeps `S`
+  becomes `a`, `S − a`, so four 90s with 30° pseudos play 30 60 30 60 30 60 30 60. The same sweeps
+  can be laid out several ways depending on where the Twirls go, so the dialog offers **Twirls**:
+  *All* (both tiles of every pair), *Pseudos* (only the pseudo), *Tiles* (only the original tile) or
+  *None*, plus **Twirl on the first tile** for the run's first tile. Twirls already on the picked
+  tiles are replaced by the layout's. Tiles after the run turn with it and keep their own sweeps (a
+  Twirl on the tile after the run puts its spin back when needed), so the rest of the level keeps
+  its timing too, though its path may point another way. The preview shows the pair and which
+  tiles it skips and why (the start tile, the level's last tile, midspins, or a pseudo angle not
+  under the tile's sweep). A single click uses the dialog's last layout. While the dialog is open,
+  translucent ghost tiles show the run it would make (and a few tiles after it) for the current
+  angle and layout, and the dialog follows the selection: select another range and it updates.
+  The batch dialog no longer pops up on every multi-selection: select the tiles, then press
+  **Enter** (pseudo tool on) or right-click → **Pseudos…**. After applying, the game's own floors are
+  read back and any pair that doesn't add up to its tile's sweep is written to `SapphireLog.txt`.
 - **VFX window** — a tab on the right rail (drag it off or onto the left rail like any rail panel)
   with ready-made camera, screen and tile effects distilled from charts that build them by hand: zoom kick, kick sway, zoom breathe, elastic tilt
   settle, wind-up release, freeze-frame tile lock, flash zoom-out drop, impact, section drop, filter
@@ -379,8 +380,8 @@ key-count variants, inserted as a repeating pseudo. Docked in a side panel, or n
   one half turn or closes the figure, and most come from 이하늘's charting guide.
   - **Curves** — curved paths of 8, 12, 16 or 32 tiles per half turn (157.5° / 165° / 168.75° /
     174.375°).
-  - **Pseudo curves** — a curve where every tile became a twirled pair `a`, `a + r` (what the pseudo
-    tool's *Along path* makes on any curve). The 22.5°, 30° and 33.75° pseudos at 4, 6 and 8 per
+  - **Pseudo curves** — a curve where every tile became a twirled pair `a`, `a + r` (unlike the pseudo
+    tool's *Along path*, which keeps each tile's timing, these pairs replace the tile's beat). The 22.5°, 30° and 33.75° pseudos at 4, 6 and 8 per
     half turn each last half a beat, so they play as 8th-note chords; 30° at 3 per half turn turns
     sharply, and 30° at 16 per half turn is the wide one.
   - **Pseudo polygons** — untwirled `30` + `x` pairs, each turning 360° − sum, that close a figure:

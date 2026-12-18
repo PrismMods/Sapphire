@@ -242,6 +242,7 @@ namespace Sapphire
                     Row(Loc.T("Cut"),           SelectionOps.Cut),
                     Row(Loc.T("Delete (safe)"), SelectionOps.SafeDelete),
                     Row(Loc.T("Add twirls"),    SelectionOps.AddTwirls),
+                    Row(Loc.T("Pseudos…"),      _ => EditorToolbar.OpenPseudoForSelection()),
                     Row(Loc.T("Repeat…"),       _ => EditorToolbar.OpenRepeatDialog()),
                     Row(Loc.T("Duplicate"),     SelectionOps.Duplicate),
                     Row(Loc.T("Move"),          SelectionOps.ArmMove),

@@ -59,96 +59,186 @@ namespace Sapphire
                 return null;
             });
 
-        /* Pseudo along a path (math in ChordMath.AlongPath): each tile becomes a pair that still turns
-           like it, so a curve stays a curve. Up = the pseudo on the inside of the turn, down = the
-           outside. The level's last tile works too: it carries on the turn
-           before it and gets its pseudo after it. `speed` adds SetSpeeds so each pair lasts as long
-           as the tile it replaced, and puts the speed back on the tile after each run. */
-        internal static void Along(scnEditor ed, List<int> seqs, bool up, double g, bool speed)
+        /* Pseudo along a path (math in ChordMath.AlongRun): each picked tile of sweep S becomes
+           [g, S − g], so every tile keeps its time and its pseudo lands g after it. Consecutive picked
+           tiles form a run; Twirls on a run's tiles are replaced by the layout's (`first` on its first
+           tile), the tiles after it turn with it, and a Twirl on the tile after it puts its spin back,
+           so the rest of the level keeps its timing too. */
+        internal static void Along(scnEditor ed, List<int> seqs, double g, ChordMath.AlongTwirls layout, bool first)
         {
-            if (ed == null || seqs == null) return;
-            bool outside = !up;
-            var m = new Dictionary<int, double>();   // tile → pair length / old sweep
-            if (speed)
-                foreach (int i in seqs)
+            if (ed == null || seqs == null || seqs.Count == 0) return;
+            if (ed.lockPathEditing || ADOBase.lm.isOldLevel) { Say(ed, Loc.T("Needs a modern (mesh-floor) level with path editing on")); return; }
+            var why = new List<string>();
+            var runs = AlongRuns(ed, seqs, g, why);
+            var want = new List<double[]>();   // per run, its tiles' sweeps: read back after the rebuild
+            var twirls = new List<LevelEvent>();
+            int done = 0;
+            if (runs.Count > 0)
+                using (new SaveStateScope(ed))
                 {
-                    double[] p = ChordMath.PairAt(ed.levelData.angleData, i, g, outside);
-                    double S = i >= 1 && i < ed.floors.Count ? ChordMath.Sweep(ed.levelData.angleData, i, ed.floors[i].isCCW) : double.NaN;
-                    if (p != null && !double.IsNaN(S)) m[i] = (p[0] + p[1]) / S;   // the last tile has no beat to keep
+                    for (int r = runs.Count - 1; r >= 0; r--)   // high to low: an insert shifts only what is above it
+                    {
+                        int i0 = runs[r][0], i1 = runs[r][1], n = i1 - i0 + 1;
+                        var sw = new double[n];
+                        for (int k = 0; k < n; k++) sw[k] = ChordMath.Sweep(ed.levelData.angleData, i0 + k, ed.floors[i0 + k].isCCW);
+                        want.Insert(0, sw);
+                        bool ccwOld = ed.floors[i1].isCCW;
+                        var plan = new List<float>(ed.levelData.angleData);
+                        bool ccwOut = ChordMath.AlongRun(plan, i0, i1, sw, ed.floors[i0 - 1].isCCW, g, layout, first, out bool[] tw);
+                        ed.events.RemoveAll(e => e != null && e.eventType == LevelEventType.Twirl && e.floor >= i0 && e.floor <= i1);
+                        if (!InsertAfterEach(ed, i0, i1, plan))
+                        {
+                            string no = Loc.T("the game refused the insert");
+                            if (!why.Contains(no)) why.Add(no);
+                            break;
+                        }
+                        for (int k = 0; k < tw.Length; k++) if (tw[k]) ToggleTwirl(ed, i0 + k, twirls);
+                        if (ccwOut != ccwOld && i1 + n + 1 < ed.floors.Count) ToggleTwirl(ed, i1 + n + 1, twirls);
+                        done += n;
+                    }
+                    ed.RemakePath(true, true);
+                    if (want.Count == runs.Count) CheckTiming(ed, runs, want, g);
+                    try { ed.DeselectFloors(); ed.SelectFloor(ed.floors[runs[0][0]], false); } catch { }
                 }
-            Each(ed, seqs, (i, twirls) =>
+            var say = new List<string>();
+            int skipped = seqs.Distinct().Count() - done;
+            if (skipped > 0) say.Add(string.Format(Loc.T("{0} tile(s) skipped: {1}"), skipped, string.Join("; ", why)));
+            string warn = SpeedTwirlWarning(ed, twirls);
+            if (warn != null) say.Add(warn);
+            if (say.Count > 0) Say(ed, string.Join("\n", say));
+        }
+
+        // The picked tiles that can take a pseudo g after them, as consecutive runs [first, last], low to high.
+        private static List<int[]> AlongRuns(scnEditor ed, List<int> seqs, double g, List<string> why)
+        {
+            var ok = new List<int>();
+            foreach (int i in seqs.Distinct().OrderBy(x => x))
             {
-                var plan = new List<float>(ed.levelData.angleData);
-                bool onTile = ChordMath.TwirlsTile(plan, i, ed.floors[i].isCCW, outside);
-                if (ChordMath.AlongPath(plan, i, ed.floors[i].isCCW, g, outside) == null) return AlongWhy(plan, i, g, outside) ?? Why(ed, i);
-                if (!Commit(ed, i, plan)) return Loc.T("the game refused the insert");
-                if (onTile) TwirlAround(ed, i, i + 1, twirls); else TwirlAround(ed, i + 1, i + 2, twirls);
-                if (m.TryGetValue(i, out double mi))
-                {
-                    Speed(ed, i, mi / (m.TryGetValue(i - 1, out double mp) ? mp : 1.0), mi);
-                    if (!m.ContainsKey(i + 1) && i + 2 < ed.floors.Count) Speed(ed, i + 2, 1.0 / mi, 1.0);
-                }
-                return null;
-            });
+                string no = AlongWhy(ed, i, g);
+                if (no == null) ok.Add(i);
+                else if (why != null && !why.Contains(no)) why.Add(no);
+            }
+            var runs = new List<int[]>();
+            for (int k = 0; k < ok.Count;)
+            {
+                int j = k;
+                while (j + 1 < ok.Count && ok[j + 1] == ok[j] + 1) j++;
+                runs.Add(new[] { ok[k], ok[j] });
+                k = j + 1;
+            }
+            return runs;
         }
 
-        // Why tile i's pair doesn't fit (null: it has no turn at all, so Why says why).
-        private static string AlongWhy(List<float> a, int i, double g, bool outside)
-        {
-            double t = Math.Abs(ChordMath.Turn(a, i));
-            if (double.IsNaN(t)) return null;
-            if (outside && g <= t + 1e-3)
-                return string.Format(Loc.T("outside needs a pseudo angle over the tile's turn ({0}°)"), Deg(t));
-            return Loc.T("the pseudo angle doesn't fit the tile's bend");
-        }
-
-        // The batch dialog's preview: the pair, when every selected tile turns alike, and the skips.
-        internal static string AlongPreview(scnEditor ed, List<int> seqs, double g, bool up)
+        /* After the rebuild, every pair must read g + (S − g) in the game's own floors; a miss means
+           the spin model and the game disagree, so it is logged with the floor numbers. */
+        private static void CheckTiming(scnEditor ed, List<int[]> runs, List<double[]> want, double g)
         {
             var a = ed.levelData.angleData;
-            double[] first = null;
+            int shift = 0, bad = 0;
+            for (int r = 0; r < runs.Count; r++)
+            {
+                int i0 = runs[r][0] + shift, n = runs[r][1] - runs[r][0] + 1;
+                for (int k = 0; k < n; k++)
+                {
+                    int t = i0 + 2 * k;
+                    if (t + 1 >= ed.floors.Count) break;
+                    double s0 = ChordMath.Sweep(a, t, ed.floors[t].isCCW), s1 = ChordMath.Sweep(a, t + 1, ed.floors[t + 1].isCCW);
+                    if (Math.Abs(s0 - g) > 0.01 || Math.Abs(s0 + s1 - want[r][k]) > 0.01)
+                    {
+                        bad++;
+                        SapphireLog.Log("Along: floor " + t + " reads " + Deg(s0) + " + " + Deg(s1) + ", want " + Deg(g) + " + " + Deg(want[r][k] - g));
+                    }
+                }
+                shift += n;
+            }
+            if (bad == 0) SapphireLog.Debug("Along: timing checked on " + shift + " tile(s)");
+        }
+
+        /* The ghost walk of what Along would make: from the first run's first tile through the last
+           run and Tail tiles after it, as (sweep, Twirl-before) steps for GhostPreview, whose anchor
+           is that first tile. Tiles between and after runs keep their sweep and spin. Null when
+           nothing applies or the walk would pass a midspin first. */
+        internal const int Tail = 6;
+        internal static List<GhostStep> AlongGhost(scnEditor ed, List<int> seqs, double g, ChordMath.AlongTwirls layout, bool first, out int anchor)
+        {
+            anchor = -1;
+            var runs = AlongRuns(ed, seqs, g, null);
+            if (runs.Count == 0) return null;
+            var a = ed.levelData.angleData;
+            int i0 = runs[0][0], end = Math.Min(runs[runs.Count - 1][1] + Tail, Math.Min(a.Count, ed.floors.Count) - 1);
+            var picked = new HashSet<int>();
+            foreach (var r in runs) for (int i = r[0]; i <= r[1]; i++) picked.Add(i);
+            bool onTile = layout == ChordMath.AlongTwirls.All || layout == ChordMath.AlongTwirls.Tiles;
+            bool onPseudo = layout == ChordMath.AlongTwirls.All || layout == ChordMath.AlongTwirls.Pseudos;
+            bool spin = ed.floors[i0 - 1].isCCW, shown = ed.floors[i0].isCCW;   // GhostPreview starts on the anchor's own spin
+            var steps = new List<GhostStep>();
+            for (int j = i0; j <= end && steps.Count < 200; j++)
+            {
+                double S = ChordMath.Sweep(a, j, ed.floors[j].isCCW);
+                if (double.IsNaN(S)) break;
+                if (picked.Contains(j))
+                {
+                    spin ^= !picked.Contains(j - 1) ? first : onTile;
+                    steps.Add(new GhostStep(g, spin != shown)); shown = spin;
+                    spin ^= onPseudo;
+                    steps.Add(new GhostStep(S - g, spin != shown)); shown = spin;
+                }
+                else
+                {
+                    spin = ed.floors[j].isCCW;   // the tiles around keep their own spin
+                    steps.Add(new GhostStep(S, spin != shown)); shown = spin;
+                }
+            }
+            if (steps.Count == 0) return null;
+            anchor = i0;
+            return steps;
+        }
+
+        // One new tile after each of i0..i1 (high to low), then the whole angle list from `plan`.
+        private static bool InsertAfterEach(scnEditor ed, int i0, int i1, List<float> plan)
+        {
+            for (int k = i1; k >= i0; k--)
+            {
+                try { ed.DeselectFloors(); } catch { }
+                ed.SelectFloor(ed.floors[k], false);
+                if (!EditorToolbar.AppendAbs(ed, ed.levelData.angleData[k])) { SapphireLog.Log("Along: insert after " + k + " refused"); return false; }
+            }
+            var angles = ed.levelData.angleData;
+            if (angles.Count != plan.Count) { SapphireLog.Log("Along: " + angles.Count + " angles after insert, planned " + plan.Count); return false; }
+            for (int k = 0; k < plan.Count; k++) angles[k] = plan[k];
+            return true;
+        }
+
+        // Why tile i can't take a pseudo g after it (null: it can).
+        private static string AlongWhy(scnEditor ed, int i, double g)
+        {
+            var a = ed.levelData.angleData;
+            if (i < 1 || i >= a.Count || i >= ed.floors.Count || a[i] == ChordMath.Midspin || a[i - 1] == ChordMath.Midspin) return Why(ed, i);
+            double S = ChordMath.Sweep(a, i, ed.floors[i].isCCW);
+            if (!(g > 1e-3 && g < S - 1e-3)) return string.Format(Loc.T("the pseudo angle must be under the tile's sweep ({0}°)"), Deg(S));
+            return null;
+        }
+
+        // The batch dialog's preview: the pair, when every selected tile sweeps alike, and the skips.
+        internal static string AlongPreview(scnEditor ed, List<int> seqs, double g)
+        {
+            var a = ed.levelData.angleData;
+            double first = double.NaN;
             bool same = true;
             int bad = 0;
             var why = new List<string>();
             foreach (int i in seqs)
             {
-                double[] p = ChordMath.PairAt(a, i, g, !up);
-                if (p == null)
-                {
-                    bad++;
-                    string w = AlongWhy(a, i, g, !up) ?? Why(ed, i);
-                    if (!why.Contains(w)) why.Add(w);
-                }
-                else if (first == null) first = p;
-                else if (Math.Abs(p[0] - first[0]) > 1e-3 || Math.Abs(p[1] - first[1]) > 1e-3) same = false;
+                string w = AlongWhy(ed, i, g);
+                if (w != null) { bad++; if (!why.Contains(w)) why.Add(w); continue; }
+                double S = ChordMath.Sweep(a, i, ed.floors[i].isCCW);
+                if (double.IsNaN(first)) first = S;
+                else if (Math.Abs(S - first) > 1e-3) same = false;
             }
-            string s = first == null ? Loc.T("No selected tile can take this pair")
-                : !same ? Loc.T("Pairs vary: the tiles bend differently")
-                : string.Format(Loc.T("Each tile → {0}° + {1}° ({2} beat)"), Deg(first[0]), Deg(first[1]), Deg((first[0] + first[1]) / 180.0));
+            string s = double.IsNaN(first) ? Loc.T("No selected tile can take this pair")
+                : same ? string.Format(Loc.T("Each tile → {0}° + {1}°"), Deg(g), Deg(first - g))
+                : string.Format(Loc.T("Each tile → {0}° + the rest of its sweep"), Deg(g));
             return bad == 0 ? s : s + "\n" + string.Format(Loc.T("{0} tile(s) will be skipped: {1}"), bad, string.Join("; ", why));
-        }
-
-        /* Scales the speed from `floor` on, one SetSpeed per tile: a Multiplier there takes `rel` on
-           top, a BPM one `abs` (it resets the speed, so only this tile's own factor counts), and a
-           tile without one gets a Multiplier of `rel`. */
-        private static void Speed(scnEditor ed, int floor, double rel, double abs)
-        {
-            var ev = ed.events.Find(e => e != null && e.floor == floor && e.eventType == LevelEventType.SetSpeed);
-            bool bpm = false;
-            if (ev != null) try { bpm = (SpeedType)ev["speedType"] == SpeedType.Bpm; } catch { }
-            double f = bpm ? abs : rel;
-            if (Math.Abs(f - 1.0) < 1e-6) return;
-            string key = bpm ? "beatsPerMinute" : "bpmMultiplier";
-            double cur = 1.0;
-            if (ev == null)
-            {
-                ev = new LevelEvent(floor, LevelEventType.SetSpeed);
-                ev["speedType"] = SpeedType.Multiplier;
-                ed.events.Add(ev);
-            }
-            else try { cur = Convert.ToDouble(ev[key]); } catch { }
-            if (!EditorQuickChart.SetNum(ev, key, cur * f)) SapphireLog.Log("Along: SetSpeed has no " + key);
-            EditorQuickChart.Enable(ev, key);
         }
 
         /* Why tile i can't be split (the math leaves the list untouched when it refuses). Tile 0 is

@@ -108,14 +108,14 @@ namespace Sapphire
         internal static double PseudoTapAngle => _pseudoTapAngle;   // also the flip / keep spacing
         /* What a click on the selected tile does. Flip (grace: the rest of the chart turns round) and
            Keep (stack: nothing after moves) split the tile's own beat; Insert and Midspin add hits
-           after it; Along path pairs every tile with a pseudo that keeps the curve (ChordInsert.Along). */
+           after it; Along path splits every tile into itself and a pseudo, keeping its timing (ChordInsert.Along). */
         private const int PkFlip = 0, PkKeep = 1, PkInsert = 2, PkMidspin = 3, PkAlong = 4;
         private static readonly string[] PseudoKindNames = { "Flip direction", "Keep direction", "Insert", "Midspin", "Along path" };
         private static int _pseudoKind = PkInsert;
         private static bool PseudoMidspin => _pseudoKind == PkMidspin;
         private static readonly RoundedRectGraphic[] _pseudoKindBgs = new RoundedRectGraphic[5];
-        private static bool _alongSpeed;                // Along path dialog: SetSpeed to keep timing
-        private static double _alongPicked = double.NaN; // the Angle the Along path dialog last filled in
+        private static ChordMath.AlongTwirls _alongTwirls = ChordMath.AlongTwirls.All;   // Along path: Twirls in each pair
+        private static bool _alongFirst;                 // Along path: a Twirl on the run's first tile too
         /* Which side of the run the pseudo opens to, on screen (a vertical run's left counts as up).
            The tile's own spin decides its natural side; the other side gets Twirls (ChordInsert). */
         private static bool _pseudoUp = true;
@@ -351,15 +351,17 @@ namespace Sapphire
             int selCount = 0;
             try { selCount = ed.selectedFloors != null ? ed.selectedFloors.Count : 0; } catch { }
 
+            TickAlongGhost(ed);
+            bool batchOpen = _dialogGo != null && _dialogGo.name == "PseudoBatchDialog";
             if (selCount > 1)
             {
-                // Multiple tiles → batch-pseudo dialog (interval + style). Open once per distinct
-                // multi-selection so it doesn't reopen every frame or fight click-to-navigate.
+                /* Multiple tiles → the batch dialog, on Enter or the tile menu's Pseudos… (it used to
+                   pop up on every new multi-selection). While it is open it follows the selection. */
                 long sig = MultiSelSignature(ed);
-                if (sig != _lastMultiSig && _dialogGo == null)
+                if (batchOpen && sig != _lastMultiSig) { _lastMultiSig = sig; _pseudoBatchTileCount = selCount; RebuildPseudoBatchDialog(); }
+                else if (_dialogGo == null && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && !Typing(ed))
                 {
                     _lastMultiSig = sig;
-                    PickAlongAngle(true);
                     OpenPseudoBatchDialog(selCount);
                 }
                 _selPrevFrame = -1;
@@ -367,6 +369,7 @@ namespace Sapphire
             }
             else
             {
+                if (batchOpen) CloseDialog();   // the range it was for is gone
                 _lastMultiSig = 0;
 
                 // Convert only the ALREADY-selected tile — a click that moves the selection to a
@@ -396,6 +399,53 @@ namespace Sapphire
                 }
                 _selPrevFrame = curSel;
             }
+        }
+
+        // Tile menu's Pseudos…: the pseudo tool with its batch dialog on the current selection.
+        internal static void OpenPseudoForSelection()
+        {
+            var ed = scnEditor.instance;
+            int n = 0;
+            try { n = ed.selectedFloors.Count; } catch { }
+            if (n < 2) return;
+            if (!_pseudoTool) TogglePseudo();
+            CloseDialog();
+            _lastMultiSig = MultiSelSignature(ed);
+            OpenPseudoBatchDialog(n);
+        }
+
+        private static bool Typing(scnEditor ed)
+        {
+            try
+            {
+                if (ed.userIsEditingAnInputField) return true;
+                var go = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+                return go != null && (go.GetComponent<TMP_InputField>() != null || go.GetComponent<InputField>() != null);
+            }
+            catch { return false; }
+        }
+
+        /* Along path's ghost: while its dialog is up, translucent tiles show the run it would make
+           with the current angle, layout and selection, plus a few tiles after it. */
+        private const string AlongGhostOwner = "along";
+        private static long _alongGhostSig = long.MinValue;
+        private static void TickAlongGhost(scnEditor ed)
+        {
+            bool want = _pseudoKind == PkAlong && _dialogGo != null && _dialogGo.name == "PseudoBatchDialog";
+            if (!want) { if (_alongGhostSig != long.MinValue) { GhostPreview.Release(AlongGhostOwner); _alongGhostSig = long.MinValue; } return; }
+            long sig = MultiSelSignature(ed);
+            sig = sig * 31 + _pseudoTapAngle.GetHashCode();
+            sig = sig * 31 + (int)_alongTwirls * 2 + (_alongFirst ? 1 : 0);
+            try { sig = sig * 31 + ed.levelData.angleData.Count; } catch { }
+            if (sig == _alongGhostSig && GhostPreview.OwnedBy(AlongGhostOwner)) return;
+            _alongGhostSig = sig;
+            var seqs = new System.Collections.Generic.List<int>();
+            try { foreach (var f in ed.selectedFloors) if (f != null) seqs.Add(f.seqID); } catch { }
+            System.Collections.Generic.List<GhostStep> steps = null;
+            int anchor = -1;
+            try { steps = ChordInsert.AlongGhost(ed, seqs, _pseudoTapAngle, _alongTwirls, _alongFirst, out anchor); } catch { }
+            if (steps == null || anchor < 0) { GhostPreview.Release(AlongGhostOwner); return; }
+            GhostPreview.Show(AlongGhostOwner, ed, anchor, steps);
         }
 
         internal static void Dispose()
@@ -926,6 +976,7 @@ namespace Sapphire
         {
             if (!_pseudoTool) return;
             _pseudoTool = false;
+            GhostPreview.Release(AlongGhostOwner); _alongGhostSig = long.MinValue;
             SyncPseudoHighlight();
             HidePseudoMenu();
         }
@@ -1614,7 +1665,7 @@ namespace Sapphire
             {
                 bool up = i == 0;
                 _pseudoSideBgs[i] = MakeMiniBtn("Side" + i, x, y, 0f, bh, (up ? "\u25B2 " : "\u25BC ") + Loc.T(PseudoSideNames[i]),
-                    () => { _pseudoUp = up; SyncPseudoMenuHighlight(); PickAlongAngle(false); RefreshAlongDialog(); });
+                    () => { _pseudoUp = up; SyncPseudoMenuHighlight(); RefreshAlongDialog(); });
                 x += FitToText(_pseudoSideBgs[i].gameObject, 18f) + gap;
             }
 
@@ -1667,29 +1718,7 @@ namespace Sapphire
             RefreshAlongDialog();
         }
 
-        /* Along path on 2+ tiles starts the Angle box at the first tile's half-beat angle
-           (ChordMath.HalfBeatAngle); ▲/▼ picks again unless the user typed their own angle since
-           (`fresh` = a new selection). */
-        private static void PickAlongAngle(bool fresh)
-        {
-            if (_pseudoKind != PkAlong || (!fresh && !(Math.Abs(_pseudoTapAngle - _alongPicked) < 1e-6))) return;
-            double g = double.NaN;
-            try
-            {
-                var ed = scnEditor.instance;
-                var seqs = new System.Collections.Generic.List<int>();
-                foreach (var f in ed.selectedFloors) if (f != null) seqs.Add(f.seqID);
-                g = ChordMath.HalfBeatAngle(ed.levelData.angleData, seqs, !_pseudoUp);
-            }
-            catch { }
-            if (double.IsNaN(g)) return;
-            _pseudoAngleText = g.ToString("0.#####", CultureInfo.InvariantCulture);
-            _pseudoCustomAngles = false;
-            _pseudoTapAngle = _alongPicked = g;
-            if (_fPseudoTap != null) _fPseudoTap.SetTextWithoutNotify(_pseudoAngleText);
-        }
-
-        // The Along path dialog shows the side and angle, so the menu's switches redraw it.
+        // The Along path dialog shows the angle, so the toolbar's Angle box redraws it.
         private static void RefreshAlongDialog()
         {
             if (_pseudoKind == PkAlong && _dialogGo != null && _dialogGo.name == "PseudoBatchDialog") RebuildPseudoBatchDialog();
@@ -1703,7 +1732,7 @@ namespace Sapphire
             {
                 case PkFlip: ChordInsert.Grace(ed, one, _pseudoUp); break;
                 case PkKeep: ChordInsert.Stack(ed, one, _pseudoUp); break;
-                case PkAlong: ChordInsert.Along(ed, one, _pseudoUp, _pseudoTapAngle, false); break;
+                case PkAlong: ChordInsert.Along(ed, one, _pseudoTapAngle, _alongTwirls, _alongFirst); break;
                 default: ConvertToPseudo(ed, tile, _pseudoN, PseudoMidspin); break;
             }
         }
@@ -2786,8 +2815,9 @@ namespace Sapphire
         {
             if (_dialogGo != null) return;
 
-            const float w = 320f, padX = 22f;
-            var card = MakeFloatingCard("PseudoBatchDialog", w, _batchDialogPos);
+            float w = _pseudoKind == PkAlong ? 440f : 320f;
+            const float padX = 22f;
+            var card = MakeFloatingCard("PseudoBatchDialog", w, _rebuildingBatch ? _batchDialogPos : BesideLastTile(w));
 
             _pseudoBatchTileCount = tileCount;
             float y = -20f;
@@ -2798,20 +2828,37 @@ namespace Sapphire
                 var head = MakeLabel(card, string.Format(Loc.T("Pseudo along path on {0} tiles"), tileCount), padX, y, 16f, Theme.Text, TextAnchor.UpperLeft);
                 head.fontStyle = FontStyles.Bold;
                 y -= 34f;
-                MakeLabel(card, Loc.T("Pseudo angle") + " " + _pseudoTapAngle.ToString("0.###", CultureInfo.InvariantCulture) + "° · "
-                    + (_pseudoUp ? "\u25B2 " + Loc.T("Inside") : "\u25BC " + Loc.T("Outside")), padX, y, 13f, Theme.Text, TextAnchor.UpperLeft)
-                    .rectTransform.sizeDelta = new Vector2(w - padX * 2f, 18f);
+                MakeLabel(card, Loc.T("Pseudo angle") + " " + _pseudoTapAngle.ToString("0.###", CultureInfo.InvariantCulture) + "°",
+                    padX, y, 13f, Theme.Text, TextAnchor.UpperLeft).rectTransform.sizeDelta = new Vector2(w - padX * 2f, 18f);
                 y -= 24f;
                 string preview = "";
-                try { preview = ChordInsert.AlongPreview(scnEditor.instance, sel, _pseudoTapAngle, _pseudoUp); } catch { }
-                MakeLabel(card, preview, padX, y, 11f, Theme.TextMuted, TextAnchor.UpperLeft)
-                    .rectTransform.sizeDelta = new Vector2(w - padX * 2f, 32f);
-                y -= 38f;
-                MakeCheckbox(card, Loc.T("SetSpeed: keep each tile's timing"), padX, y, w, () => _alongSpeed, v => _alongSpeed = v);
-                y -= 34f;
+                try { preview = ChordInsert.AlongPreview(scnEditor.instance, sel, _pseudoTapAngle); } catch { }
+                var pl = MakeLabel(card, preview, padX, y, 11f, Theme.TextMuted, TextAnchor.UpperLeft);
+                pl.enableWordWrapping = true;
+                float ph = Mathf.Max(16f, pl.GetPreferredValues(preview, w - padX * 2f, 0f).y);
+                pl.rectTransform.sizeDelta = new Vector2(w - padX * 2f, ph);
+                y -= ph + 18f;
+                /* Every layout keeps the timing; they differ in where the path goes (the ghost tiles
+                   show it). Picked one is lit. Equal widths spanning the text column, so the row
+                   lines up with the labels on both edges. */
+                MakeLabel(card, Loc.T("Twirls"), padX, y, 13f, Theme.Text, TextAnchor.UpperLeft);
+                y -= 26f;
+                const float gap = 8f;
+                int nl = AlongTwirlNames.Length;
+                float bw = (w - padX * 2f - gap * (nl - 1)) / nl;
+                for (int t = 0; t < nl; t++)
+                {
+                    var lay = (ChordMath.AlongTwirls)t;
+                    MakeButton(card, Loc.T(AlongTwirlNames[t]), lay == _alongTwirls ? BtnKind.Positive : BtnKind.Neutral,
+                        new Vector2(-(padX + (nl - 1 - t) * (bw + gap)), y), () => { _alongTwirls = lay; RebuildPseudoBatchDialog(); });
+                    ((RectTransform)card.GetChild(card.childCount - 1)).sizeDelta = new Vector2(bw, 32f);
+                }
+                y -= 32f + 16f;
+                MakeCheckbox(card, Loc.T("Twirl on the first tile"), padX, y, w, () => _alongFirst, v => _alongFirst = v);
+                y -= 22f + 22f;
                 float ax = -padX;
                 ax -= MakeButton(card, Loc.T("Apply"), BtnKind.Positive, new Vector2(ax, y),
-                    () => OnSelection((ed, seqs) => ChordInsert.Along(ed, seqs, _pseudoUp, _pseudoTapAngle, _alongSpeed))) + 10f;
+                    () => OnSelection((ed, seqs) => ChordInsert.Along(ed, seqs, _pseudoTapAngle, _alongTwirls, _alongFirst))) + 10f;
                 MakeButton(card, Loc.T("Cancel"), BtnKind.Neutral, new Vector2(ax, y), CloseDialog);
                 y -= 34f + 18f;
                 card.sizeDelta = new Vector2(w, -y);
@@ -2982,10 +3029,38 @@ namespace Sapphire
         {
             try { if (_fPseudoBatchInterval != null) _pseudoBatchIntervalStr = _fPseudoBatchInterval.text; } catch { }
             CloseDialog();
-            OpenPseudoBatchDialog(_pseudoBatchTileCount);
+            _rebuildingBatch = true;
+            try { OpenPseudoBatchDialog(_pseudoBatchTileCount); } finally { _rebuildingBatch = false; }
+        }
+
+        /* A fresh open sits just right of the last selected tile (tiles live mid-screen, so a
+           centred dialog covered them), centred vertically; a rebuild keeps where it already is.
+           Viewport, not screen, coordinates: the render-scale option points the camera at a
+           smaller texture. */
+        private static bool _rebuildingBatch;
+        private static Vector2 BesideLastTile(float w)
+        {
+            try
+            {
+                var ed = scnEditor.instance;
+                scrFloor last = null;
+                foreach (var f in ed.selectedFloors) if (f != null && (last == null || f.seqID > last.seqID)) last = f;
+                Camera cam = null;
+                try { cam = ed.camera; } catch { }
+                if (cam == null) cam = Camera.main;
+                if (last == null || cam == null || _canvasRect == null) return _batchDialogPos;
+                Vector3 v = cam.WorldToViewportPoint(last.transform.position);
+                var r = _canvasRect.rect;
+                float tileX = (v.x - 0.5f) * r.width;
+                float half = r.width / 2f;
+                return new Vector2(Mathf.Clamp(tileX + 70f + w / 2f, -half + w / 2f + 12f, half - w / 2f - 12f), 0f);
+            }
+            catch { return _batchDialogPos; }
         }
 
         private static readonly string[] BatchStyleNames = { "Upwards", "Sideways", "Inline" };
+        // In ChordMath.AlongTwirls order: where each pair's Twirls go.
+        private static readonly string[] AlongTwirlNames = { "All", "Pseudos", "Tiles", "None" };
 
         private static void ApplyPseudoBatch(int tileCount)
         {

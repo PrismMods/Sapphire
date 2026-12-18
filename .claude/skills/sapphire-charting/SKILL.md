@@ -179,6 +179,14 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
   `EditorToolbar.ApplyMidspinPseudo` (keep the clicked tile + interleaved tap+`999`, facings
   step down), used by BOTH single-click and batch-Inline — NOT the `PseudoBuild` core (whose
   `999` branch is dead). `PseudoBuild` drives the shape library + angle pad (no midspins).
+- **Pseudo tool, Along path (Dec 2026).** Timing-keeping: tile of sweep S → `[g, S − g]`
+  (`ChordMath.AlongRun`, per consecutive run, high to low). Twirls in the run are replaced by a
+  layout (All / Pseudos / Tiles / None, plus the first tile's own switch); facings are rebuilt from
+  sweeps + spins, every later facing is rotated by the run's exit change (rigid, so later sweeps
+  hold), and a Twirl toggles on the tile after the run when the spin leaving it changed. No layout
+  keeps the old heading in general, so the rest of the path may point another way. Offline check:
+  `tools/chord-check`. The old pair `[a, a + r]` (keeps the curve, changes the beat) lives on in
+  the shape library's pseudo curves.
 - **Shape-library twirl masks (`PseudoBuild` Fixed mode).** The angle pad flips spin BEFORE a
   twirled token and puts the Twirl on that token's floor. That matches the game, where a Twirl on
   floor F flips F's own sweep (the 303.75 → 56.25 readout in the charting video). The shape

@@ -61,43 +61,42 @@ static class T {
     for (int k = i + 1; k < start.Length; k++)
       Check(Near(after[k + add], before[k]), name + ": later floor " + k + " keeps sweep " + before[k] + " got " + after[k + add]);
   }
-  /* Pseudo along a path the way ChordInsert.Along runs it: high to low, the insert shifts later
-     Twirls up one, then Twirls toggle on (new tile, tile after), or on (tile, new tile) when the
-     pseudo only fits tile i's sweep with tile i's spin flipped. Every old tile must keep its facing
-     and sweep; each pair must open to the inside of the bend ([g, g + |r|]) or, `outside`, the
-     other way ([g, g − |r|]). The level's last tile (index start.Length) carries on the turn of the
-     tile before it and gets one new tile after it. */
-  static void Along(string name, float[] start, int[] sel, double g, bool outside, bool startCcw, int[] twirls, double[][] want) {
+  /* Pseudo along a path the way ChordInsert.Along runs it: consecutive picked tiles form runs,
+     high to low; Twirls on a run's tiles come off, later ones shift up by the run's length, the
+     layout's go on, and one toggles on the tile after the run when the spin leaving it changed.
+     Every picked tile must become [g, S - g] and every other tile keep its sweep. */
+  static List<float> Along(string name, float[] start, int[] sel, double g, ChordMath.AlongTwirls layout, bool first, bool startCcw, int[] twirls, HashSet<int> twOut = null) {
     var a = new List<float>(start); var tw = new HashSet<int>(twirls);
     var before = Sweeps(a, tw, startCcw);
-    var order = new List<int>(sel); order.Sort(); order.Reverse();
-    foreach (int i in order) {
-      bool ccw = CcwAt(tw, startCcw, i);
-      double[] p = ChordMath.AlongPath(a, i, ccw, g, outside);
-      Check(p != null, name + ": tile " + i + " refused"); if (p == null) return;
-      double own = ((ccw ? a[i] - a[i - 1] - 180 : a[i - 1] + 180 - a[i]) % 360 + 360) % 360;
-      bool twTile = !Near(own, p[0]);
-      var moved = new HashSet<int>(); foreach (int t in tw) moved.Add(t > i ? t + 1 : t); tw = moved;
-      foreach (int t in twTile ? new[] { i, i + 1 } : new[] { i + 1, i + 2 })
-        if (t <= a.Count && !tw.Remove(t)) tw.Add(t);
+    var s = new List<int>(sel); s.Sort();
+    var runs = new List<int[]>();
+    for (int k = 0; k < s.Count; ) { int j = k; while (j + 1 < s.Count && s[j + 1] == s[j] + 1) j++; runs.Add(new[] { s[k], s[j] }); k = j + 1; }
+    runs.Reverse();
+    foreach (var r in runs) {
+      int i0 = r[0], i1 = r[1], n = i1 - i0 + 1;
+      var cur = Sweeps(a, tw, startCcw);
+      var sw = new double[n]; for (int k = 0; k < n; k++) sw[k] = cur[i0 + k];
+      bool ccwIn = CcwAt(tw, startCcw, i0 - 1), ccwOld = CcwAt(tw, startCcw, i1);
+      var moved = new HashSet<int>(); foreach (int t in tw) { if (t > i1) moved.Add(t + n); else if (t < i0) moved.Add(t); } tw = moved;
+      bool[] f;
+      bool ccwOut = ChordMath.AlongRun(a, i0, i1, sw, ccwIn, g, layout, first, out f);
+      for (int k = 0; k < f.Length; k++) if (f[k]) tw.Add(i0 + k);
+      int after = i1 + n + 1;
+      if (ccwOut != ccwOld && after <= a.Count && !tw.Remove(after)) tw.Add(after);
     }
-    var after = Sweeps(a, tw, startCcw);
+    var res = Sweeps(a, tw, startCcw);
     Check(a.Count == start.Length + sel.Length, name + ": " + a.Count + " angles, want " + (start.Length + sel.Length));
-    var map = new int[start.Length + 1]; int shift = 0;   // old floor -> new floor
-    for (int j = 0; j <= start.Length; j++) { map[j] = j + shift; if (Array.IndexOf(sel, j) >= 0) shift++; }
-    for (int j = 1; j <= start.Length; j++) {
-      int k = map[j]; bool picked = Array.IndexOf(sel, j) >= 0, end = j == start.Length;
-      if (!end) Check(Near(a[picked ? k + 1 : k], start[j]), name + ": tile " + j + " lost its facing");
-      if (!picked) { if (!end) Check(Near(after[k], before[j]), name + ": tile " + j + " sweeps " + after[k] + ", was " + before[j]); continue; }
-      double r = Math.Abs(180 - before[end ? j - 1 : j]), b = outside ? -r : r;
-      double gg = g > 0 ? g : (90 - b) / 2;
-      Check(Near(after[k], gg) && (end || Near(after[k + 1], gg + b)),
-        name + ": tile " + j + " pair " + after[k] + " + " + (end ? "end" : after[k + 1].ToString()) + ", want " + gg + " + " + (gg + b));
+    int shift = 0;
+    for (int j = 1; j < start.Length; j++) {
+      int k = j + shift; bool picked = Array.IndexOf(sel, j) >= 0;
+      if (!picked) { Check(Near(res[k], before[j]), name + ": tile " + j + " sweeps " + res[k] + ", was " + before[j]); continue; }
+      Check(Near(res[k], g) && Near(res[k + 1], before[j] - g),
+        name + ": tile " + j + " pair " + res[k] + " + " + res[k + 1] + ", want " + g + " + " + (before[j] - g));
+      shift++;
     }
-    if (want != null) for (int w = 0; w < want.Length; w++)
-      Check(Near(after[(int)want[w][0]], want[w][1]), name + ": floor " + want[w][0] + " sweeps " + after[(int)want[w][0]] + ", want " + want[w][1]);
+    if (twOut != null) foreach (int t in tw) twOut.Add(t);
+    return a;
   }
-  static double Fill(float[] start, int[] sel, bool outside) => ChordMath.HalfBeatAngle(new List<float>(start), new List<int>(sel), outside);
   static void Main() {
     var line = new float[] { 0, 0, 0, 0, 0, 0 };
     Case("straight CW", line, 2, 30, false, false, new int[0]);
@@ -178,44 +177,25 @@ static class T {
     Check(midSame, "midspin mirrored + twirl back: every sweep holds");
     var fold = new List<float>(new float[] { 0, 0, 150, 180, 180 });
     Check(ChordMath.Retune(fold, All(fold), 15) == 1 && Same(fold, 0, 0, 165, 180, 180), "retunes a 2-tile fold: " + string.Join(" ", fold));
-    // Pseudo along a path. The video's run: 8 tiles per half turn (157.5) with 33.75 pseudos.
+    // Pseudo along a path keeps every tile's timing: four 90s with 30-degree pseudos play 30 60 x4.
+    var sq = new float[] { 0, 90, 180, 270, 0, 90, 180 };   // CW, every floor sweeps 90
+    var sqSel = new[] { 1, 2, 3, 4 };
+    foreach (ChordMath.AlongTwirls lay in Enum.GetValues(typeof(ChordMath.AlongTwirls)))
+      foreach (bool first in new[] { false, true })
+        foreach (bool ccw in new[] { false, true })
+          Along("90s, 30 pseudos, " + lay + (first ? ", first twirled" : "") + (ccw ? ", CCW" : ""), sq, sqSel, 30, lay, first, ccw, new int[0]);
+    var twAll = new HashSet<int>();
+    Along("all-tile layout, first off", sq, sqSel, 30, ChordMath.AlongTwirls.All, false, false, new int[0], twAll);
+    for (int k = 2; k <= 8; k++) Check(twAll.Contains(k), "all-tile layout twirls floor " + k);
+    Check(!twAll.Contains(1), "first tile left alone when first is off");
     var curve = new float[10]; for (int k = 0; k < 10; k++) curve[k] = (float)((k * 22.5) % 360);
-    var all = new[] { 1, 2, 3, 4, 5, 6, 7, 8 };
-    Along("video 157.5 + 33.75", curve, all, 33.75, false, false, new int[0],
-      new[] { new double[] { 1, 33.75 }, new double[] { 2, 56.25 }, new double[] { 3, 33.75 }, new double[] { 16, 56.25 } });
-    Along("Angle pre-filled to half a beat on the same curve", curve, all, Fill(curve, all, false), false, false, new int[0], null);
-    Along("outside", curve, all, 45, true, false, new int[0], null);
-    Along("outside, Angle pre-filled", curve, all, Fill(curve, all, true), true, false, new int[0], null);
-    Along("CCW curve, Twirl already on tile 3", curve, all, 30, false, true, new[] { 3 }, null);
-    Along("gaps in the selection", curve, new[] { 2, 3, 6 }, 30, false, false, new int[0], null);
-    Along("outside, gaps", curve, new[] { 2, 8 }, 30, true, true, new int[0], null);
-    // The level's last tile: no sweep of its own, so it carries on the curve and gets one new tile.
-    Along("end tile alone", curve, new[] { 10 }, 30, false, false, new int[0], null);
-    Along("run to the end tile, Angle pre-filled", curve, new[] { 7, 8, 9, 10 }, Fill(curve, new[] { 7, 8, 9, 10 }, false), false, false, new int[0], null);
-    Along("end tile, outside", curve, new[] { 9, 10 }, 45, true, true, new int[0], null);
-    // The snake in the user's screenshot: straight runs joined by 90° corners. Without a Twirl the
-    // left-hand corners sweep 270 (they turn against the spin); a 90° pseudo still fits inside.
+    Along("157.5 curve, 33.75", curve, new[] { 1, 2, 3, 4, 5, 6, 7, 8 }, 33.75, ChordMath.AlongTwirls.All, false, false, new int[0]);
+    Along("gaps in the selection", curve, new[] { 2, 3, 6 }, 30, ChordMath.AlongTwirls.Pseudos, true, false, new int[0]);
+    Along("Twirls already in and after the run", curve, new[] { 3, 4, 5 }, 30, ChordMath.AlongTwirls.Tiles, false, true, new[] { 4, 6 });
     var snake = new float[] { 0, 0, 0, 0, 90, 180, 180, 180, 90, 0, 0, 0 };
-    var snakeAll = new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
-    Along("snake corners, 90° pseudos", snake, new[] { 4, 5, 8, 9 }, 90, false, false, new int[0], null);
-    Along("snake, 90° pseudos", snake, snakeAll, 90, false, false, new int[0], null);
-    Along("snake with the corner Twirl, 90° pseudos", snake, snakeAll, 90, false, false, new[] { 8 }, null);
-    Along("snake, Angle pre-filled", snake, snakeAll, Fill(snake, snakeAll, false), false, false, new int[0], null);
-    Check(ChordMath.Pair(90, 0, false) == null && ChordMath.Pair(270, 0, false) == null,
-      "a 90° corner has no half-beat pseudo: it is already half a beat, so the pseudo would be 0°");
-    Check(Near(Fill(curve, all, false), 33.75) && Near(Fill(curve, all, true), 56.25),
-      "pre-fill on the 8-tile half circle: 33.75 inside, 56.25 outside");
-    Check(Near(Fill(snake, new[] { 6, 4, 5 }, false), 45), "pre-fill skips corners to the first tile that has a half-beat angle: " + Fill(snake, new[] { 6, 4, 5 }, false));
-    Check(double.IsNaN(Fill(snake, new[] { 4, 5 }, false)), "no pre-fill when every tile is a 90° corner");
-    Check(ChordMath.Pair(90, 90, true) == null, "a 90° pseudo can't open outside a 90° corner (partner 0°)");
-    var tight = new float[] { 0, 0, 30, 75, 135, 210, 270 };   // bends 0, 30, 45, 60, 75, 60
-    Along("tightening curve, first tile's half-beat angle", tight, new[] { 1, 2, 3, 4, 5, 6 }, Fill(tight, new[] { 1, 2, 3, 4, 5, 6 }, false), false, false, new int[0], null);
-    Check(Near(ChordMath.Pair(157.5, 0, false)[0], 33.75) && Near(ChordMath.Pair(150, 0, false)[0], 30) && Near(ChordMath.Pair(135, 0, false)[0], 22.5),
-      "half beat is 33.75 / 30 / 22.5 for 8 / 6 / 4 tiles per half turn");
-    Check(ChordMath.Pair(157.5, 1, true) == null, "mirrored 1° pseudo on a 22.5 bend can't fit (1 − 22.5 < 0)");
-    Check(ChordMath.Pair(80, 0, false) == null, "half beat needs a sweep over 90");
-    var spun = new List<float>(new float[] { 0, 0, 999, 90, 90 });
-    Check(ChordMath.AlongPath(spun, 3, false, 30, false) == null && spun.Count == 5, "refuses the tile after a midspin");
+    Along("snake (270 corners), 90 pseudos", snake, new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }, 90, ChordMath.AlongTwirls.None, false, false, new int[0]);
+    var spun = new float[] { 0, 0, 90, 999, 90, 180, 270 };
+    Along("run ending before a midspin", spun, new[] { 1, 2 }, 30, ChordMath.AlongTwirls.All, false, false, new int[0]);
     Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
   }
 }
