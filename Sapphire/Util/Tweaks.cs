@@ -617,7 +617,7 @@ namespace Sapphire
                     var ld = scnGame.instance != null ? scnGame.instance.levelData : null;
                     double bpm = (ld != null && ld.bpm > 1f ? ld.bpm : 100.0) * fl.speed;
                     double hit = bpm * System.Math.PI / fl.angleLength;
-                    if (bpm > 0.0 && hit > 0.0 && hit < 1e6) eff = $" at {bpm:0.#} BPM ({hit:0.#} eff BPM)";
+                    if (bpm > 0.0 && hit > 0.0 && hit < 1e6) eff = " " + string.Format(Loc.T("at {0} BPM ({1} eff BPM)"), bpm.ToString("0.#"), hit.ToString("0.#"));
                 }
             }
             catch { }
@@ -648,7 +648,8 @@ namespace Sapphire
             }
             if (_angleText != null && _angleCanvas != null)
             {
-                float y = -AngleDropPx / Mathf.Max(0.01f, _angleCanvas.scaleFactor);
+                // 6 lower than the box top: the smaller text sits nearer the event chips under it.
+                float y = -AngleDropPx / Mathf.Max(0.01f, _angleCanvas.scaleFactor) - 6f;
                 var rt = _angleText.rectTransform;
                 if (!Mathf.Approximately(rt.anchoredPosition.y, y)) rt.anchoredPosition = new Vector2(0f, y);
             }
@@ -661,9 +662,10 @@ namespace Sapphire
             {
                 _lastAngleDeg = deg; _lastAngleCount = count; _lastAngleSum = sum; _lastEff = eff;
                 _lastNoteDeg = noteDeg; _lastNoteSum = noteSum;
+                string head = string.Format(Loc.T("Angle {0}°"), deg.ToString("0.##")) + Note(noteDeg) + eff;
                 _angleText.text = count > 1
-                    ? $"Angle {deg:0.##}°{Note(noteDeg)}{eff}  ·  Σ {sum:0.##}°{Note(noteSum)}  ({count} tiles)"
-                    : $"Angle {deg:0.##}°{Note(noteDeg)}{eff}";
+                    ? head + $"  ·  Σ {sum:0.##}°{Note(noteSum)}  " + string.Format(Loc.T("({0} tiles)"), count)
+                    : head;
             }
         }
 
@@ -819,7 +821,7 @@ namespace Sapphire
             rect.sizeDelta = new Vector2(700f, 40f);
             _angleText = txtGo.AddComponent<TextMeshProUGUI>();
             _angleText.font = UI.Theme.TmpFont;
-            _angleText.fontSize = 26;
+            _angleText.fontSize = 18;   // a readout, not a title: the level is what the screen is for
             _angleText.color = Color.white;
             _angleText.alignment = TextAlignmentOptions.Center;
             _angleText.enableWordWrapping = false;
