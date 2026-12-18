@@ -1377,6 +1377,8 @@ namespace Sapphire
                 _preview = go.AddComponent<AudioSource>();
                 _preview.playOnAwake = false;
                 _preview.loop = false;
+                // The editor pauses the AudioListener while it isn't playing: a plain source never starts.
+                _preview.ignoreListenerPause = true;
             }
             if (_preview == null) { Note(Loc.T("Audio preview unavailable.")); return; }
             _preview.clip = clip;
@@ -1522,6 +1524,7 @@ namespace Sapphire
             {
                 var a = go.AddComponent<AudioSource>();
                 a.playOnAwake = false; a.loop = false; a.volume = _volClick;
+                a.ignoreListenerPause = true;
                 _clickSrc[i] = a;
             }
         }
