@@ -9,7 +9,8 @@ using UnityEngine.SceneManagement;
 namespace Sapphire.UI
 {
     /* A loading bar over the game's loads: scene loads (entering and leaving a level) and opening a
-       level in the editor, so the game doesn't look frozen. The load holds the main thread, so
+       level in the editor, so the game doesn't look frozen. It covers the game's view, so the new
+       scene shows as the bar finishes rather than under it. The load holds the main thread, so
        nothing Unity draws can move. On macOS the bar is a Core Animation layer over the game's view,
        as Celestine's loading screen does it: once committed and flushed, the window server plays its
        animation at the display's rate while the game is stuck. Built through the Objective-C runtime,
@@ -23,12 +24,12 @@ namespace Sapphire.UI
     internal static class LoadBar
     {
         private const float TrackW = 260f, BarH = 4f, LogoSize = 72f, LogoGap = 14f;
-        private const float SettleDt = 0.1f, MaxUp = 90f, FadeOut = 0.25f, Finish = 0.2f, Guess = 3f;
-        private const int SettleFrames = 12;
+        private const float SettleDt = 0.1f, MaxUp = 90f, FadeOut = 0.25f, Finish = 0.15f, Guess = 3f;
+        private const int SettleFrames = 3;
 
         private static bool _failed, _hooked, _up, _waitScene;
         private static int _smooth;
-        private static float _shownAt, _busyUntil, _fadeAt = -1f, _parkAt = -1f;
+        private static float _shownAt, _busyUntil, _fadeAt = -1f, _parkAt = -1f, _lastTick;
         private static string _key, _kind;
         private static long _bytes;
         private static IntPtr _root, _logo, _track, _fill, _text;
@@ -64,11 +65,15 @@ namespace Sapphire.UI
         internal static void Tick()
         {
             float now = Time.realtimeSinceStartup;
+            // The real gap since the last frame: unscaledDeltaTime can come back small for the frame
+            // right after a scene load, which ended the bar before the load had been counted.
+            float gap = now - _lastTick;
+            _lastTick = now;
             if (_fadeAt >= 0f && now >= _fadeAt) { _fadeAt = -1f; Fade(); }
             if (_parkAt >= 0f && now >= _parkAt) { _parkAt = -1f; Park(); }
             if (!_up || _waitScene && now - _shownAt < MaxUp) return;
             if (DecorationPreload.Busy && now - _shownAt < MaxUp) { _smooth = 0; _busyUntil = now; return; }   // decoding images ahead of the load
-            if (Time.unscaledDeltaTime < SettleDt) _smooth++;
+            if (gap < SettleDt) _smooth++;
             else { _smooth = 0; _busyUntil = now; }
             if (_smooth >= SettleFrames || now - _shownAt > MaxUp) Done(now);
         }
@@ -219,6 +224,8 @@ namespace Sapphire.UI
             Set(_fill, "bounds.size.width", TrackW * 0.95);
             Send(_root, Sel("setHidden:"), false);
             Send(_root, Sel("setOpacity:"), 1f);
+            // Opaque, so the new scene shows only once the bar has filled and fades, not under it.
+            Send(_root, Sel("setBackgroundColor:"), CGColor(0, 0, 0, 1));
 
             // 85% over the expected time, then a crawl to 95% over twice that: a late load slows
             // the bar rather than stopping it.
