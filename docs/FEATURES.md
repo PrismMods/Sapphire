@@ -185,9 +185,9 @@ strip; the plain wheel pans when zoomed in), transport controls, and a mode clus
   strip and its name stays lit); click it again to bring every lane back. Each mode (EVENTS / DECO /
   FILTER) remembers its own solo lane until the game closes.
 
-- **Transport / mode cluster** — play/scrub; the timeline's mode dropdown (**EVENTS / CAM / DECO /
-  FILTER**) is the first chip of the mode cluster, so it stays reachable with the strip folded away
-  or in quick chart. Entering FILTER mode pins the filter manager to the left sidebar and its
+- **Transport / mode cluster** — play/scrub; the timeline's mode tabs (**EVENTS / CAM / DECO /
+  FILTER**) stay reachable with the strip folded away or in quick chart. Clicking one while the strip
+  is folded opens it. Entering FILTER mode pins the filter manager to the left sidebar and its
   settings to the right on the selected tile, and hides the event palette, decorations and event
   settings until you leave it.
   While Sapphire is on, the game's own round play and rewind buttons are hidden (Space still plays).

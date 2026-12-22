@@ -216,6 +216,10 @@ namespace Sapphire
         private static bool _draggingHead;   // scrubbing the playhead with the mouse
         private static bool _cursorForced;   // we re-showed the game-hidden cursor
         private static bool _tlUserHidden;    // fold-arrow-toggled timeline visibility
+        /* Opening waits a frame: a quick tap presses and releases inside one, and the lanes that
+           appeared under the pointer took that same press as a click on them. */
+        private static int _unfoldFrame = -1;
+        private static void Unfold() { if (_tlUserHidden) _unfoldFrame = Time.frameCount; }
         private static GameObject _foldCanvasGo;   // own canvas: must outlive the hidden strip
         private static RectTransform _foldRect;
         private static GameObject _foldDots;   // the grip pill, folded or open
@@ -439,7 +443,7 @@ namespace Sapphire
 
             // Doubles as the lane-height grip: click folds, vertical drag resizes. One component
             // owns both, so a drag can never also fire the fold toggle on release.
-            go.AddComponent<StripHeightGrip>().OnTap = () => { _tlUserHidden = !_tlUserHidden; };
+            go.AddComponent<StripHeightGrip>().OnTap = () => { if (_tlUserHidden) Unfold(); else _tlUserHidden = true; };
             var hov = go.AddComponent<UI.HoverHandler>();
             // Rests in the divider pills' grey; a step brighter on hover, as it also folds on a click.
             hov.OnEnter = () => PaintGrip(dotCols, UI.Theme.TextMuted);
@@ -565,6 +569,7 @@ namespace Sapphire
                     // Quick-chart mode hides the strip for a clean charting screen; the mode
                     // chips stay, and the game's play controls come back (below).
                     // Leaving quick chart, the strip waits for the angle pads to drop away first.
+                    if (_unfoldFrame >= 0 && Time.frameCount > _unfoldFrame) { _unfoldFrame = -1; _tlUserHidden = false; }
                     bool qc = s.FeatQuickChart || EditorQuickChart.PadsLeaving;
                     wantTl = (inEditor || playing) && s.EditorTimeline && !_tlUserHidden && !qc;
                     wantFold = (inEditor || playing) && s.EditorTimeline && !qc;
@@ -3353,7 +3358,8 @@ namespace Sapphire
                 btn.targetGraphic = tb;
                 // Idle tabs have no fill for a tint to act on: hover is painted by hand instead.
                 btn.transition = Selectable.Transition.None;
-                btn.onClick.AddListener(() => SetMode(mode));
+                // Folded, a tab opens the timeline: switching a mode nobody can see looked dead.
+                btn.onClick.AddListener(() => { SetMode(mode); Unfold(); });
                 btn.onClick.AddListener(Deselect);
                 var hh = tGo.AddComponent<UI.HoverHandler>();
                 hh.OnEnter = () =>
