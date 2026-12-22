@@ -480,7 +480,7 @@ namespace Sapphire
         }
 
         private static readonly PanelKit K = new PanelKit("SapphireMultitrack", 945, PanelKit.PaletteW, focusable: true);
-        private static string _sig;
+        private static long _sig = long.MinValue;
         private static int _closedSwap = -1;   // the swap whose palette was closed with ✕
         private static bool _advanced;
         private static bool _stale;   // inserted hits out of date; checked on rescan, not per frame
@@ -493,16 +493,19 @@ namespace Sapphire
             var m = Editing ? _model : MultitrackSwap.ActiveId != _closedSwap ? MultitrackSwap.Work : null;
             if (m == null) { K.Show(false); return; }
             // Everything the palette shows, so an undo or redo rebuilds it with the restored values.
-            string sig = string.Join("|", new[] { m.Id.ToString(), m.Bpm.ToString("R"), m.StartBeat.ToString("R"),
-                m.Size.ToString("R"), m.OriginX.ToString("R"), m.OriginY.ToString("R"), m.Camera.ToString(),
-                MultitrackSwap.ActiveId.ToString(), m.TrackColor, m.PlanetColor, m.HideOutside.ToString(), m.FadePassed.ToString(), m.Mimic.ToString(),
-                m.EndTile.ToString(), m.HitTag, m.Hitsound, m.HitVolume.ToString(), m.Lead.ToString("R"),
-                m.RevealBeats.ToString("R"), m.FadeBeats.ToString("R"), m.Opacity.ToString(), m.Style, _advanced.ToString(),
-                m.TileReveal.ToString(), m.OutDelay.ToString("R"), m.OutBeats.ToString("R"), m.InEase, m.OutEase, m.PassEase,
-                m.InScale.ToString("R"), m.InX.ToString("R"), m.InY.ToString("R"), m.InSpin.ToString("R"),
-                m.PassScale.ToString("R"), m.PassX.ToString("R"), m.PassY.ToString("R"), m.PassSpin.ToString("R"),
-                _stale.ToString() });
-            if (K.SyncWidth()) _sig = null;
+            long sig = 17;
+            void Add(int h) => sig = sig * 31 + h;
+            void Text(string t) => Add(t == null ? 0 : t.GetHashCode());
+            void Num(double d) => Add(d.GetHashCode());
+            void Flag(bool b) => Add(b ? 1 : 0);
+            Add(m.Id); Num(m.Bpm); Num(m.StartBeat); Num(m.Size); Num(m.OriginX); Num(m.OriginY);
+            Flag(m.Camera); Add(MultitrackSwap.ActiveId); Text(m.TrackColor); Text(m.PlanetColor);
+            Flag(m.HideOutside); Flag(m.FadePassed); Flag(m.Mimic); Flag(m.EndTile); Text(m.HitTag); Text(m.Hitsound);
+            Num(m.HitVolume); Num(m.Lead); Num(m.RevealBeats); Num(m.FadeBeats); Num(m.Opacity); Text(m.Style); Flag(_advanced);
+            Flag(m.TileReveal); Num(m.OutDelay); Num(m.OutBeats); Text(m.InEase); Text(m.OutEase); Text(m.PassEase);
+            Num(m.InScale); Num(m.InX); Num(m.InY); Num(m.InSpin); Num(m.PassScale); Num(m.PassX); Num(m.PassY); Num(m.PassSpin);
+            Flag(_stale);
+            if (K.SyncWidth()) _sig = long.MinValue;
             if (!K.Built || sig != _sig) { _sig = sig; BuildPalette(m); }
             K.Show(true);
             K.TickScroll();
@@ -575,7 +578,7 @@ namespace Sapphire
                 () => { var p = new ADOFAI.LevelEvent(0, ADOFAI.LevelEventType.PlaySound); p["hitsoundVolume"] = m.HitVolume; EventRows.PlayHitsound(curHs, p); });
             if (curHs != HitSound.None)
                 y = K.IntRow(y, Loc.T("Hitsound volume"), m.HitVolume, v => Change(x => x.HitVolume = Math.Max(0, Math.Min(v, 100))));
-            y = K.ToggleRow(y, Loc.T("Advanced"), _advanced, v => { _advanced = v; _sig = null; });
+            y = K.ToggleRow(y, Loc.T("Advanced"), _advanced, v => { _advanced = v; _sig = long.MinValue; });
             if (_advanced)
             {
                 var styles = Enum.GetNames(typeof(TrackStyle));
@@ -686,7 +689,7 @@ namespace Sapphire
                     if (fl[k].entryTime >= at - 1e-4) { try { ed.SelectFloor(fl[k], false); } catch { } break; }
             }
             _synced = LevelSig(ed);
-            _scanCd = 0; _sig = null;
+            _scanCd = 0; _sig = long.MinValue;
             return r;
         }
 
@@ -726,7 +729,7 @@ namespace Sapphire
             Exit();
             if (_ring != null) UnityEngine.Object.Destroy(_ring);
             _ring = null;
-            K.Dispose(); _sig = null;
+            K.Dispose(); _sig = long.MinValue;
         }
     }
 }

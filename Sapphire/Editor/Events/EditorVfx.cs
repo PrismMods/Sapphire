@@ -99,7 +99,8 @@ namespace Sapphire
             if (!_open || !TabAvailable()) { if (StockPreview.Playing) StockPreview.Stop(); K.Show(false); return; }
             var ed = scnEditor.instance;
             if (_loaded != null && EditorToolbar.InspectorVersion != _loadedVersion) _loaded = null;
-            _bright = FindBright(ed) != null;
+            // Walks every event of a level without one, so not every frame.
+            if (Time.frameCount % 15 == 0 || _sig == long.MinValue) _bright = FindBright(ed) != null;
             long sig = 17;
             sig = sig * 31 + Mathf.RoundToInt(K.W);
             sig = sig * 31 + (_loaded != null ? _loaded.GetHashCode() : 0);

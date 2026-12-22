@@ -1039,7 +1039,7 @@ namespace Sapphire
                     else if (_zoom > 1f)
                     {
                         _viewStart = Mathf.Clamp(_viewStart - wheel * 0.1f / _zoom, 0f, 1f - 1f / _zoom);
-                        _viewDirty = true;
+                        _tipEvent = null;   // no repaint for a pan (below), and the tooltip follows what is under the pointer now
                     }
                 }
             }
