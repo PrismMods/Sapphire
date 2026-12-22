@@ -180,7 +180,7 @@ namespace Sapphire
             catch { }
         }
 
-        private static string CatName(int cat)
+        internal static string CatName(int cat)
         {
             switch (cat)
             {

@@ -355,17 +355,10 @@ namespace Sapphire
         {
             switch (c)
             {
-                case LevelEventCategory.Gameplay:     return "Gameplay";
-                case LevelEventCategory.TrackFx:      return "Track FX";
-                case LevelEventCategory.DecorationFx: return "Deco FX";
-                case LevelEventCategory.VisualFx:     return "Visual FX";
-                case LevelEventCategory.FxModifiers:  return "Modifiers";
-                case LevelEventCategory.Conveniences: return "Convenience";
-                case LevelEventCategory.Jank:         return "DLC";
                 case (LevelEventCategory)CamLanePos:  return Loc.T("Position");
                 case (LevelEventCategory)CamLaneRot:  return Loc.T("Rotation");
                 case (LevelEventCategory)CamLaneZoom: return Loc.T("Zoom");
-                default:                              return "Other";
+                default:                              return EditorEventSelector.CatName((int)c);
             }
         }
 
@@ -379,8 +372,7 @@ namespace Sapphire
             return (LevelEventCategory)(-1); // → "Other"
         }
 
-        private static string EventName(LevelEvent e) =>
-            e.info != null && !string.IsNullOrEmpty(e.info.name) ? e.info.name : e.eventType.ToString();
+        private static string EventName(LevelEvent e) => EditorEventSelector.TypeName((int)e.eventType);
 
         // Top edge of the bottom-docked strip in canvas units (0 when hidden) — the event
         // dock stacks itself just above it.
