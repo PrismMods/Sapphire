@@ -206,9 +206,13 @@ namespace Sapphire
 
         // ── per frame ──────────────────────────────────────────────────
 
+        private static bool _applyFailed;
+
         internal static void Tick()
         {
-            LevelApply.Tick();
+            if (!_applyFailed)
+                try { LevelApply.Tick(); }
+                catch (Exception ex) { _applyFailed = true; SapphireLog.Log("[apply] off: " + ex.Message); }
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             try { TickVisibility(ed); } catch (Exception ex) { SapphireLog.Log("Multitrack: visibility: " + ex.Message); }

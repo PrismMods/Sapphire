@@ -210,42 +210,95 @@ namespace Sapphire
                 catch (Exception ex) { SapphireLog.Log("[lang] overlay re-localize failed: " + ex); }
             }
 
-            /* Per-module tick timing: accumulated and debug-logged every ~15s so lag
-               reports point at a module instead of "the mod". Overhead is one Stopwatch
-               restart per module per frame. */
-            private static readonly string[] PerfNames =
+            /* The editor modules, ticked in this order. Each has its own guard: one that throws (a game
+               build it doesn't know, a bug) must not take down the ones after it. */
+            private static readonly (string Name, Action Tick)[] Modules =
             {
-                // Slot 2 is retired with the editor-UI layout module; Acc(2) is never called, so it
-                // stays at 0 and the report (which skips sub-threshold slots) never prints it.
-                "Tweaks", "EditorEvents", "(retired)", "EditorChrome",
-                "EditorInspector", "EditorPopups", "EditorToolbar", "EditorTileMenu",
-                "EditorCopyPanel", "EditorCameraPath", "EditorPitch", "EditorLevelMenu",
-                "EditorGameSettings", "EditorVfxPreview", "EditorHelp", "EditorPresets",
-                "EditorEasePicker", "EditorBezier", "EditorGraph", "EditorFilterPicker",
-                "EditorMagicShape", "EditorTrackTools", "EditorDecoTools", "EditorMasterSwitch",
-                "EditorEventPanel", "EditorEventSelector", "EditorQuickChart", "EditorShapeLibrary",
+                ("Tweaks.TickTileAngle", Tweaks.TickTileAngle),
+                ("Tweaks.TickEditorMode", Tweaks.TickEditorMode),
+                ("Tweaks.TickPlayMode", Tweaks.TickPlayMode),
+                ("Tweaks.TickWasdPan", Tweaks.TickWasdPan),
+                ("Tweaks.TickControlsTip", Tweaks.TickControlsTip),
+                ("Tweaks.TickUndoRelay", Tweaks.TickUndoRelay),
+                ("Tweaks.TickPlaytestLock", Tweaks.TickPlaytestLock),
+                ("EditorEvents", EditorEvents.Tick),
+                ("EditorChrome", EditorChrome.Tick),
+                ("EditorInspector", EditorInspector.Tick),
+                ("EditorPopups", EditorPopups.Tick),
+                ("EditorToolbar", EditorToolbar.Tick),
+                ("EditorTileMenu", EditorTileMenu.Tick),
+                ("EditorCopyPanel", EditorCopyPanel.Tick),
+                ("EditorCameraPath", EditorCameraPath.Tick),
+                ("EditorPitch", EditorPitch.Tick),
+                ("EditorLevelMenu", EditorLevelMenu.Tick),
+                ("EditorDecoMenu", EditorDecoMenu.Tick),
+                ("EditorVisualizer", EditorVisualizer.Tick),
+                ("EditorChartAnalysis", EditorChartAnalysis.Tick),
+                ("EditorTempoMap", EditorTempoMap.Tick),
+                ("EditorChartHelper", EditorChartHelper.Tick),
+                ("EditorDecoInspector", EditorDecoInspector.Tick),
+                ("EditorArtistPicker", EditorArtistPicker.Tick),
+                ("EditorGameSettings", EditorGameSettings.Tick),
+                ("EditorVfxPreview", EditorVfxPreview.Tick),
+                ("EditorHelp", EditorHelp.Tick),
+                ("EditorPresets", EditorPresets.Tick),
+                ("EditorVfx", EditorVfx.Tick),
+                ("EditorEasePicker", EditorEasePicker.Tick),
+                ("EditorBezier", EditorBezier.Tick),
+                ("EditorGraph", EditorGraph.Tick),
+                ("EditorFilterPicker", EditorFilterPicker.Tick),
+                ("EditorMagicShape", EditorMagicShape.Tick),
+                ("EditorTrackTools", EditorTrackTools.Tick),
+                ("EditorDecoTools", EditorDecoTools.Tick),
+                ("EditorEventPanel", EditorEventPanel.Tick),
+                ("EditorEventTray", EditorEventTray.Tick),
+                ("EditorVariables", EditorVariables.Tick),
+                ("EditorScript", EditorScript.Tick),
+                ("EditorBulkEdit", EditorBulkEdit.Tick),
+                ("EditorEventSelector", EditorEventSelector.Tick),
+                ("ColorWheel", UI.ColorWheel.Tick),
+                ("EditorDropdown", UI.EditorDropdown.Tick),
+                ("EditorQuickChart", EditorQuickChart.Tick),
+                ("EditorQuickEdit", EditorQuickEdit.Tick),
+                ("EditorHzTool", EditorHzTool.Tick),
+                ("PanelLayout", PanelLayout.Tick),
+                ("EditorShapeLibrary", EditorShapeLibrary.Tick),
+                ("EditorPatterns", EditorPatterns.Tick),
+                ("EditorTrackKit", EditorTrackKit.Tick),
+                ("MultitrackSwap", MultitrackSwap.Tick),
+                ("EditorMultitrack", EditorMultitrack.Tick),
+                ("EditorMasterSwitch", EditorMasterSwitch.Tick),
+                ("EditorKeyHints", EditorKeyHints.Tick),
             };
+            private static readonly bool[] _failed = new bool[Modules.Length];
+
             // Reused by the UI census so it doesn't allocate an array per canvas.
             private static readonly List<UnityEngine.UI.Graphic> _censusBuf = new List<UnityEngine.UI.Graphic>();
-            private static readonly double[] _perfMs = new double[28];
-            private static readonly double[] _perfMax = new double[28];
+            /* Time per module, debug-logged every ~15 s so lag reports point at a module instead of
+               "the mod". One timestamp per module per frame. */
+            private static readonly double[] _perfMs = new double[Modules.Length];
+            private static readonly double[] _perfMax = new double[Modules.Length];
         private static bool _leftTabsReg;
-        private static bool _expFailLogged;
         private static int _perfFrames;
 
-            /* Lap timer: banks the elapsed slice into module i (no allocations). Reads the raw
-               timestamp once per lap instead of Elapsed + Restart (two platform timer reads,
-               54 per frame across 27 modules) and converts to ms only in the report block. */
-            private static long _lap;
             private static readonly double TicksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
-            private static void Acc(int i)
+            private static void TickModules()
             {
-                long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                double ms = (now - _lap) * TicksToMs;
-                _lap = now;
-                _perfMs[i] += ms;
-                if (ms > _perfMax[i]) _perfMax[i] = ms;
+                long lap = System.Diagnostics.Stopwatch.GetTimestamp();
+                for (int i = 0; i < Modules.Length; i++)
+                {
+                    try { Modules[i].Tick(); }
+                    catch (Exception ex)
+                    {
+                        if (!_failed[i]) { _failed[i] = true; SapphireLog.Log("[tick] " + Modules[i].Name + " failed: " + ex); }
+                    }
+                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    double ms = (now - lap) * TicksToMs;
+                    lap = now;
+                    _perfMs[i] += ms;
+                    if (ms > _perfMax[i]) _perfMax[i] = ms;
+                }
             }
 
             private void LateUpdate() { UI.FieldNav.LateTick(); }
@@ -283,62 +336,10 @@ namespace Sapphire
 
                 CheckLanguageFlip(); // drop stale-language overlays before this frame's ticks rebuild them
 
-                // Outside the perf laps below (the arrays are sized to the editor modules) and
-                // deliberately ungated by EditorSuiteOn — an update notice is session-wide, not
-                // an editor feature.
+                // Ungated by EditorSuiteOn: an update notice is session-wide, not an editor feature.
                 UI.UpdateToast.Tick();
 
-                _lap = System.Diagnostics.Stopwatch.GetTimestamp();
-                Tweaks.TickTileAngle(); Tweaks.TickEditorMode(); Tweaks.TickPlayMode();
-                Tweaks.TickWasdPan(); Tweaks.TickControlsTip(); Tweaks.TickUndoRelay(); Tweaks.TickPlaytestLock(); Acc(0);
-                EditorEvents.Tick(); Acc(1);
-                EditorChrome.Tick(); Acc(3);
-                EditorInspector.Tick(); Acc(4);
-                EditorPopups.Tick(); Acc(5);
-                EditorToolbar.Tick(); Acc(6);
-                EditorTileMenu.Tick(); Acc(7);
-                EditorCopyPanel.Tick(); Acc(8);
-                EditorCameraPath.Tick(); Acc(9);
-                EditorPitch.Tick(); Acc(10);
-                EditorLevelMenu.Tick(); Acc(11);
-                EditorDecoMenu.Tick();
-                EditorVisualizer.Tick();
-                EditorChartAnalysis.Tick();
-                EditorTempoMap.Tick();
-                EditorChartHelper.Tick();
-                EditorDecoInspector.Tick();
-                EditorArtistPicker.Tick();
-                EditorGameSettings.Tick(); Acc(12);
-                EditorVfxPreview.Tick(); Acc(13);
-                EditorHelp.Tick(); Acc(14);
-                EditorPresets.Tick(); Acc(15);
-                EditorVfx.Tick();
-                EditorEasePicker.Tick(); Acc(16);
-                EditorBezier.Tick(); Acc(17);
-                EditorGraph.Tick(); Acc(18);
-                EditorFilterPicker.Tick(); Acc(19);
-                EditorMagicShape.Tick(); Acc(20);
-                EditorTrackTools.Tick(); Acc(21);
-                EditorDecoTools.Tick(); Acc(22);
-                EditorEventPanel.Tick(); Acc(24);
-                EditorEventTray.Tick();
-                EditorVariables.Tick();
-                EditorScript.Tick();
-                EditorBulkEdit.Tick();
-                EditorEventSelector.Tick(); Acc(25);
-                UI.ColorWheel.Tick();
-                UI.EditorDropdown.Tick(); // auto-close its full-screen blocker when the trigger's gone
-                EditorQuickChart.Tick(); Acc(26);
-                EditorQuickEdit.Tick();
-                EditorHzTool.Tick();
-                PanelLayout.Tick();
-                EditorShapeLibrary.Tick(); Acc(27);
-                // Experimental modules get their own catch: an exception here must not take
-                // down every module ticked after them (there is no per-module guard otherwise).
-                try { EditorPatterns.Tick(); EditorTrackKit.Tick(); MultitrackSwap.Tick(); EditorMultitrack.Tick(); }
-                catch (Exception ex) { if (!_expFailLogged) { _expFailLogged = true; SapphireLog.Log("Experimental tick failed: " + ex); } }
-                EditorMasterSwitch.Tick(); Acc(23);
-                EditorKeyHints.Tick();
+                TickModules();
                 UI.PanelKit.TickFocus(); // DE-style bring-to-front for floating windows
                 // Run unconditionally: when the master switch turns off, the modules hide their
                 // panels this frame and TickDocks then finds nothing visible and tears its own
@@ -424,7 +425,7 @@ namespace Sapphire
                         double avg = _perfMs[i] / _perfFrames;
                         if (avg < 0.15 && _perfMax[i] < 8.0) continue; // only report offenders
                         if (sb.Length > 0) sb.Append("  ");
-                        sb.Append(PerfNames[i]).Append(" avg=").Append(avg.ToString("0.00"))
+                        sb.Append(Modules[i].Name).Append(" avg=").Append(avg.ToString("0.00"))
                           .Append("ms max=").Append(_perfMax[i].ToString("0.0")).Append("ms");
                     }
                     /* UI census: the Tick timers above miss Unity's own per-frame UI cost
@@ -486,58 +487,65 @@ namespace Sapphire
         // the language-flip handler (drop the overlays so they rebuild with the new language).
         // Deliberately excludes non-overlay state that can't be recreated cheaply (Tweaks'
         // editor-mode / control-tip / tile-angle patches).
+        private static readonly Action[] Disposers =
+        {
+            EditorEvents.Dispose,
+            EditorChrome.Dispose,
+            EditorInspector.Dispose,
+            EditorPopups.Dispose,
+            EditorToolbar.Dispose,
+            EditorTileMenu.Dispose,
+            EditorCopyPanel.Dispose,
+            EditorCameraPath.Dispose,
+            EditorPitch.Dispose,
+            EditorLevelMenu.Dispose,
+            EditorDecoMenu.Dispose,
+            EditorVisualizer.Dispose,
+            EditorChartAnalysis.Dispose,
+            EditorTempoMap.Dispose,
+            EditorChartHelper.Dispose,
+            UI.ColorWheel.Dispose,
+            EditorDecoInspector.Dispose,
+            EditorArtistPicker.Dispose,
+            EditorBulkEdit.Dispose,
+            UI.ConfirmBox.Close,
+            EditorGameSettings.Dispose,
+            EditorVfxPreview.Dispose,
+            EditorHelp.Dispose,
+            EditorPresets.Dispose,
+            EditorVfx.Dispose,
+            EditorEasePicker.Dispose,
+            EditorBezier.Dispose,
+            EditorGraph.Dispose,
+            EditorFilterPicker.Dispose,
+            EditorMagicShape.Dispose,
+            EditorTrackTools.Dispose,
+            EditorDecoTools.Dispose,
+            EditorEventPanel.Dispose,
+            EditorEventTray.Dispose,
+            EditorVariables.Dispose,
+            EditorScript.Dispose,
+            EditorQuickEdit.Dispose,
+            EditorEventSelector.Dispose,
+            EditorQuickChart.Dispose,
+            EditorHzTool.Dispose,
+            EditorPatterns.Dispose,
+            EditorTrackKit.Dispose,
+            MultitrackSwap.Dispose,
+            EditorMultitrack.Dispose,
+            GhostPreview.Dispose,
+            EditorMasterSwitch.Dispose,
+            EditorKeyHints.Dispose,
+            EditorShapeLibrary.Dispose,
+            UI.PanelKit.DisposeDockChrome,
+            UI.EditorDropdown.Dispose,
+        };
+
         private static void DisposeEditorModules()
         {
-            EditorEvents.Dispose();
-            EditorChrome.Dispose();
-            EditorInspector.Dispose();
-            EditorPopups.Dispose();
-            EditorToolbar.Dispose();
-            EditorTileMenu.Dispose();
-            EditorCopyPanel.Dispose();
-            EditorCameraPath.Dispose();
-            EditorPitch.Dispose();
-            EditorLevelMenu.Dispose();
-            EditorDecoMenu.Dispose();
-            EditorVisualizer.Dispose();
-            EditorChartAnalysis.Dispose();
-            EditorTempoMap.Dispose();
-            EditorChartHelper.Dispose();
-            UI.ColorWheel.Dispose();
-            EditorDecoInspector.Dispose();
-            EditorArtistPicker.Dispose();
-            EditorBulkEdit.Dispose();
-            UI.ConfirmBox.Close();
-            EditorGameSettings.Dispose();
-            EditorVfxPreview.Dispose();
-            EditorHelp.Dispose();
-            EditorPresets.Dispose();
-            EditorVfx.Dispose();
-            EditorEasePicker.Dispose();
-            EditorBezier.Dispose();
-            EditorGraph.Dispose();
-            EditorFilterPicker.Dispose();
-            EditorMagicShape.Dispose();
-            EditorTrackTools.Dispose();
-            EditorDecoTools.Dispose();
-            EditorEventPanel.Dispose();
-            EditorEventTray.Dispose();
-            EditorVariables.Dispose();
-            EditorScript.Dispose();
-            EditorQuickEdit.Dispose();
-            EditorEventSelector.Dispose();
-            EditorQuickChart.Dispose();
-            EditorHzTool.Dispose();
-            EditorPatterns.Dispose();
-            EditorTrackKit.Dispose();
-            MultitrackSwap.Dispose();
-            EditorMultitrack.Dispose();
-            GhostPreview.Dispose();
-            EditorMasterSwitch.Dispose();
-            EditorKeyHints.Dispose();
-            EditorShapeLibrary.Dispose();
-            UI.PanelKit.DisposeDockChrome(); // shared dock canvas isn't owned by any module
-            UI.EditorDropdown.Dispose();
+            foreach (var d in Disposers)
+                try { d(); }
+                catch (Exception ex) { SapphireLog.Log("[dispose] " + d.Method.DeclaringType?.Name + ": " + ex.Message); }
         }
 
         /* Unpatch only OUR id, on either loader. Neither call site is portable as written:
