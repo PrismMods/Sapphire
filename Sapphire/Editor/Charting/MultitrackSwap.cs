@@ -79,12 +79,14 @@ namespace Sapphire
         }
 
         // Always puts the main level back; bakes the edited track into it when `bake`.
-        internal static void Leave(bool bake)
+        // mayStay: a track whose edits can't be read stays open, instead of dropping them.
+        internal static void Leave(bool bake, bool mayStay = false)
         {
             if (!Active) return;
             var ed = _ed != null && _ed == scnEditor.instance ? _ed : null;
             var main = _main; int id = _id; var work = _work;
             Edit edit = null;
+            bool stay = false;
             try
             {
                 if (bake && ed != null)
@@ -94,23 +96,28 @@ namespace Sapphire
                     edit = Capture(ed.levelData, ed.playMode);
                 }
             }
-            catch (Exception ex) { SapphireLog.Log("Multitrack: capture failed: " + ex); }
-            finally
+            catch (Exception ex)
             {
-                _main = null; _id = -1; _ed = null; _work = null;
-                if (ed != null)
-                {
-                    try { ed.DeselectFloors(false); ed.DeselectAllDecorations(); } catch { }
-                    ed.customLevel.levelData = main;
-                    ed.undoStates = _undo ?? new List<scnEditor.LevelState>();
-                    ed.redoStates = _redo ?? new List<scnEditor.LevelState>();
-                    SetUnsaved(ed, _unsaved);
-                    try { ed.RemakePath(true, true); ed.UpdateDecorationObjects(); }
-                    catch (Exception ex) { SapphireLog.Log("Multitrack: restore failed: " + ex); }
-                }
-                _undo = _redo = null;
-                MultitrackGhost.Hide();
+                SapphireLog.Log("Multitrack: capture failed: " + ex);
+                stay = mayStay;
+                Notify(ed, stay ? Loc.T("Couldn't read this track, so it stays open. Undo your last change, then leave again.")
+                                : Loc.T("Couldn't read this track; its edits were dropped"));
             }
+            if (stay) return;
+
+            _main = null; _id = -1; _ed = null; _work = null;
+            if (ed != null)
+            {
+                try { ed.DeselectFloors(false); ed.DeselectAllDecorations(); } catch { }
+                ed.customLevel.levelData = main;
+                ed.undoStates = _undo ?? new List<scnEditor.LevelState>();
+                ed.redoStates = _redo ?? new List<scnEditor.LevelState>();
+                SetUnsaved(ed, _unsaved);
+                try { ed.RemakePath(true, true); ed.UpdateDecorationObjects(); }
+                catch (Exception ex) { SapphireLog.Log("Multitrack: restore failed: " + ex); }
+            }
+            _undo = _redo = null;
+            MultitrackGhost.Hide();
             if (edit == null || ed == null) return;
             try
             {
@@ -147,7 +154,7 @@ namespace Sapphire
                 catch (Exception ex) { _syncSig = SyncSig(ed.levelData); SapphireLog.Log("Multitrack: resync failed: " + ex); }
             if (editing && !FieldNav.Typing && !ed.userIsEditingAnInputField && Keybinds.Down(Bind.MtSwap))
             {
-                if (Active) Leave(true);
+                if (Active) Leave(true, true);
                 else if (EditorMultitrack.CurrentId >= 0) Enter(ed, EditorMultitrack.CurrentId);
             }
             // Esc with nothing selected leaves; the Esc that deselects, leaves play mode or closes a panel does not.
@@ -155,7 +162,7 @@ namespace Sapphire
             _wasPlaying = ed != null && ed.playMode;
             _hadNoSelection = ed == null || ed.selectedFloors == null || ed.selectedFloors.Count == 0;
             if (Active && editing && calm && UI.EscKey.Down(UI.EscKey.Layer.None) && !ed.userIsEditingAnInputField)
-                Leave(true);
+                Leave(true, true);
             ShowChip(Active && editing);
         }
 
@@ -384,7 +391,7 @@ namespace Sapphire
                 lr.offsetMin = lr.offsetMax = Vector2.zero;
                 _chipLabel = UIBuilder.Tmp(lGo, "", 12f, TextAnchor.MiddleCenter, Theme.Text);
                 _chipLabel.raycastTarget = false;
-                UI.ClickHandler.Attach(_chip, () => Leave(true));
+                UI.ClickHandler.Attach(_chip, () => Leave(true, true));
             }
             string t = Loc.T("Editing multitrack") + " #" + _id.ToString(CultureInfo.InvariantCulture)
                        + "  ·  " + Loc.T("Back to main");

@@ -614,7 +614,7 @@ namespace Sapphire
             }
             if (swap)
             {
-                y = K.PrimaryRow(y, Loc.T("Back to main"), () => MultitrackSwap.Leave(true),
+                y = K.PrimaryRow(y, Loc.T("Back to main"), () => MultitrackSwap.Leave(true, true),
                                  Loc.T("Quick edit (tile keys)"), () => QuickEdit(id));
                 y = HitsRow(y, m);
                 y = QuietRow(y);

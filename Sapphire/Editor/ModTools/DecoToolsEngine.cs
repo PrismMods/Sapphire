@@ -167,9 +167,19 @@ namespace Sapphire
                 if (!Directory.Exists(outputFolder))
                     Directory.CreateDirectory(outputFolder);
 
+                bool failed = false;
+                videoPlayer.errorReceived += (vp, msg) => { failed = true; SapphireLog.Log("DecoTools: video: " + msg); };
                 videoPlayer.Prepare();
-                while (!videoPlayer.isPrepared)
+                float until = Time.realtimeSinceStartup + 20f;
+                while (!videoPlayer.isPrepared && !failed && Time.realtimeSinceStartup < until)
                     yield return null;
+                if (!videoPlayer.isPrepared)
+                {
+                    UnityEngine.Object.Destroy(videoPlayer.gameObject);
+                    UnityEngine.Object.Destroy(runnerGo);
+                    try { onDone?.Invoke(-1); } catch { }
+                    yield break;
+                }
 
                 var rt = new RenderTexture((int)videoPlayer.width, (int)videoPlayer.height, 0, RenderTextureFormat.ARGB32);
                 rt.Create();
@@ -177,7 +187,7 @@ namespace Sapphire
 
                 string baseName = Path.GetFileNameWithoutExtension(videoPath);
                 string ext = jpg ? "jpg" : "png";
-                while (videoPlayer.frame < (long)videoPlayer.frameCount - 1)
+                while (!failed && videoPlayer.frame < (long)videoPlayer.frameCount - 1)
                 {
                     videoPlayer.StepForward();
                     yield return new WaitForEndOfFrame();

@@ -185,7 +185,8 @@ namespace Sapphire
             DecoToolsEngine.ExtractFrames(videoAbs, outDir, Frames.Format == 1, count =>
             {
                 _exRunning = false;
-                SetStatus(string.Format(Loc.T("Extracted {0} frames to {1}"), count, Path.GetFileName(outDir)));
+                SetStatus(count < 0 ? Loc.T("The video could not be read")
+                    : string.Format(Loc.T("Extracted {0} frames to {1}"), count, Path.GetFileName(outDir)));
             });
         }
 
