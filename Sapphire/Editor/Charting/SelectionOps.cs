@@ -259,7 +259,19 @@ namespace Sapphire
                 if (File.Exists(StashPath) && GDMiniJSON.Json.Deserialize(File.ReadAllText(StashPath)) is List<object> l) _stash = l;
             }
             catch (Exception ex) { SapphireLog.Log("SelectionOps: stash unreadable: " + ex.Message); }
+            // Kept aside: the next delete writes the file anew.
+            if (_stash.Count == 0)
+                try { if (File.Exists(StashPath) && File.ReadAllText(StashPath).Trim().Length > 2) File.Copy(StashPath, StashPath + ".bad", true); }
+                catch (Exception ex) { SapphireLog.Log("SelectionOps: stash not kept: " + ex.Message); }
             return _stash;
+        }
+
+        // The only copy of deleted tiles: a crash half way through a write must not lose the others.
+        private static void WriteStash(List<object> all)
+        {
+            string tmp = StashPath + ".tmp";
+            File.WriteAllText(tmp, GDMiniJSON.Json.Serialize(all));
+            if (File.Exists(StashPath)) File.Replace(tmp, StashPath, null); else File.Move(tmp, StashPath);
         }
 
         internal static bool HasStash => Stash().Count > 0;
@@ -295,7 +307,7 @@ namespace Sapphire
             var all = Stash();
             all.Insert(0, entry);
             while (all.Count > StashMax) all.RemoveAt(all.Count - 1);
-            try { File.WriteAllText(StashPath, GDMiniJSON.Json.Serialize(all)); }
+            try { WriteStash(all); }
             catch (Exception ex)
             {
                 all.Remove(entry);
@@ -359,7 +371,7 @@ namespace Sapphire
             // Restored tiles live in the level (and its undo history) now; the saved copy goes.
             var all = Stash();
             all.Remove(entry);
-            try { File.WriteAllText(StashPath, GDMiniJSON.Json.Serialize(all)); }
+            try { WriteStash(all); }
             catch (Exception ex) { SapphireLog.Log("SelectionOps: stash write failed: " + ex); }
         }
 
