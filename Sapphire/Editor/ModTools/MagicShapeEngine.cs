@@ -37,7 +37,7 @@ namespace Sapphire
             var removeEvents = new List<LevelEvent>();
             var err = CollectExceptions(editor, floors, direction != null, removeEvents);
             if (err != null) return err;
-            removeEvents.ForEach(e => editor.events.Remove(e));
+            RemoveAll(editor, removeEvents);
             editor.ApplyEventsToFloors();
             InsertAutoTwirls(editor, listFloors, floors, direction);
             editor.ApplyEventsToFloors();
@@ -72,7 +72,7 @@ namespace Sapphire
             var removeEvents = new List<LevelEvent>();
             var err = CollectExceptions(editor, floors, direction != null, removeEvents, floorEvents);
             if (err != null) return err;
-            removeEvents.ForEach(e => editor.events.Remove(e));
+            RemoveAll(editor, removeEvents);
             editor.ApplyEventsToFloors();
             InsertAutoTwirls(editor, listFloors, floors, direction);
             editor.ApplyEventsToFloors();
@@ -177,8 +177,8 @@ namespace Sapphire
                     float angle = j == 0 ? 0 : ADOBase.lm.listFloors[j].floatDirection;
                     angles.Add(angle == 999 ? 999 : (float)(angle - 360f / vertexCount * i * inverse));
                 }
-            editor.levelData.angleData.InsertRange(endIndex, angles);
             TrackToolsEngine.OffsetFloorIDsInEvents(editor, endIndex, angles.Count);
+            editor.levelData.angleData.InsertRange(endIndex, angles);
             editor.RemakePath();
         }
 
@@ -198,6 +198,12 @@ namespace Sapphire
                 angleData[floor] = (float)FixAngle(angleData[floor] + degrees);
             }
             editor.RemakePath(true, true);
+        }
+
+        private static void RemoveAll(scnEditor editor, List<LevelEvent> list)
+        {
+            var set = new HashSet<LevelEvent>(list);
+            if (set.Count > 0) editor.events.RemoveAll(e => set.Contains(e));
         }
 
         // ── shared multiply steps ─────────────────────────────────────────────

@@ -9,7 +9,6 @@ namespace Sapphire
         public bool Fixed;             // true = constant turn sign (shape); false = anchor-driven
         public int TurnSign = 1;       // used when Fixed; Rotate passes -1
         public int RepeatN = 1;
-        public int[] ReplaceSeqs = null; // null = append onto anchor/level end; else delete + rebuild in place
         public bool Compensate = true;   // midspin beat/drift compensation (Task 4)
     }
 
@@ -20,8 +19,6 @@ namespace Sapphire
        taps). Twirls sit one tile left, added after the tiles, then one RemakePath. */
     internal static class PseudoBuild
     {
-        private const char ArbitraryChar = (char)163;
-
         /* A placement needs a selected tile to build from. scnEditor.CreateFloor bails on its
            first line when the selection isn't single, so with nothing selected every append
            SILENTLY does nothing — but the twirl seqIDs were still being computed and written, so
@@ -40,15 +37,12 @@ namespace Sapphire
         {
             if (ed == null || unit == null || unit.Count == 0 || ctx == null) return 0;
             if (ed.lockPathEditing) { SapphireLog.Log("PseudoBuild: path editing locked"); return 0; }
-            // ReplaceSeqs selects its own anchor inside DeleteAndReselect; everything else must
-            // already have one.
-            if (ctx.ReplaceSeqs == null && !HasAnchor(ed))
+            if (ed.levelData.isOldLevel) { SapphireLog.Log("PseudoBuild: an old (letter) level holds no free angles"); return 0; }
+            if (!HasAnchor(ed))
             { SapphireLog.Log("PseudoBuild: no tile selected — nothing placed"); return 0; }
             int n = Mathf.Max(1, ctx.RepeatN);
             using (new SaveStateScope(ed))
             {
-                if (ctx.ReplaceSeqs != null && !DeleteAndReselect(ed, ctx.ReplaceSeqs)) return 0;
-
                 double dir = StartDir(ed);
                 int firstNewSeq = AnchorSeq(ed) + 1;
                 int spin = AnchorSpin(ed);
@@ -64,7 +58,7 @@ namespace Sapphire
                    directly, which is what makes a run respect an incoming twirl. */
                 int ts = ctx.Fixed ? FixedSign(ctx.TurnSign, spin) : spin;
                 int localSign = ts;
-                int placed = 0;
+                var angles = new List<float>();   // the run; it goes in at once, below
                 bool firstTwirl = true;
                 var twirlSeqs = new List<int>();
 
@@ -77,14 +71,13 @@ namespace Sapphire
                             // A 999 midspin is TRANSPARENT to the heading — it spins in place, the
                             // tile angle carries straight through it (does NOT reverse the ball's
                             // heading). The caller closes a midspin run with an explicit straight tile.
-                            if (!AppendMidspin(ed)) return Abort(ed, twirlSeqs, placed);
-                            placed++;
+                            angles.Add(999f);
                             continue;
                         }
                         bool tw = st.Swirl;
                         if (!ctx.Fixed && tw) localSign = -localSign;          // anchor: flip BEFORE
                         dir = Norm360(dir + localSign * (180.0 - st.Angle));
-                        if (!AppendAbs(ed, dir)) return Abort(ed, twirlSeqs, placed);
+                        angles.Add((float)dir);
                         if (tw)
                         {
                             /* The run's FIRST twirl is the only one that would land ON the
@@ -96,12 +89,15 @@ namespace Sapphire
                                a fresh track -- and never doubles up on a twirl the user placed
                                (two Twirl events on one floor cancel; the game just toggles). */
                             bool gate = ctx.Fixed ? (!firstTwirl || ctx.TurnSign < 0) : true;
-                            if (gate) twirlSeqs.Add(firstNewSeq + placed - 1);
+                            if (gate) twirlSeqs.Add(firstNewSeq + angles.Count - 2);
                             firstTwirl = false;
                             if (ctx.Fixed) localSign = -localSign;             // fixed: flip AFTER
                         }
-                        placed++;
                     }
+
+                // The game's own insert rebuilds the whole path for every tile; this once for the run.
+                TrackToolsEngine.OffsetFloorIDsInEvents(ed, firstNewSeq - 1, angles.Count);
+                ed.levelData.angleData.InsertRange(firstNewSeq - 1, angles);
 
                 /* Which floors already carry a Twirl, gathered ONCE. AddTwirl used to scan
                    ed.events per twirl, which is O(twirls x events) — a 300-tile run of twirled
@@ -114,29 +110,16 @@ namespace Sapphire
                 }
                 catch { }
                 foreach (int seq in twirlSeqs) if (seq >= firstNewSeq - 1) AddTwirl(ed, seq, twirled);
-                try { ed.RemakePath(true, true); } catch { }
-                return placed;
+                ed.RemakePath(true, true);
+                try
+                {
+                    ed.UpdateDecorationObjects();
+                    ed.DeselectFloors();
+                    ed.SelectFloor(ed.floors[firstNewSeq - 1 + angles.Count], true);   // on the last new tile, to go on from it
+                }
+                catch (Exception ex) { SapphireLog.Log("PseudoBuild: select failed: " + ex.Message); }
+                return angles.Count;
             }
-        }
-
-        /* ── primitives ──
-           Both report whether a floor ACTUALLY appeared. CreateFloor has several silent bail-outs
-           (selection not single, fullSpin on tile 0, an angle it reads as backspace), and a caller
-           that assumes success goes on to emit twirls for tiles that don't exist. Counting floors
-           is the only honest signal the game gives us here. */
-        private static bool AppendAbs(scnEditor ed, double abs)
-            => Appended(ed, () => ed.CreateFloorWithCharOrAngle((float)abs, ArbitraryChar, false, false));
-
-        private static bool AppendMidspin(scnEditor ed)
-            => Appended(ed, () => ed.CreateFloorWithCharOrAngle(999f, '!', false, true));
-
-        private static bool Appended(scnEditor ed, Action create)
-        {
-            int before = -1;
-            try { before = ed.floors.Count; } catch { }
-            create();
-            if (before < 0) return true;   // couldn't measure; don't block the build on that
-            try { return ed.floors.Count > before; } catch { return true; }
         }
 
         /* NEVER stack two Twirls on one floor. The game toggles a spin flag per event
@@ -173,18 +156,6 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("PseudoBuild: twirl failed: " + ex.Message); }
         }
         private static double Norm360(double a) { a %= 360.0; if (a < 0) a += 360.0; return a; }
-
-        /* An append that didn't land means every seqID after it is wrong. Drop the pending twirls
-           rather than writing events onto floors that were never created — that mismatch is what
-           corrupts a level, and it survives saving. Build runs inside a SaveStateScope, so the
-           partial run undoes in one Ctrl+Z. */
-        private static int Abort(scnEditor ed, List<int> twirlSeqs, int placed)
-        {
-            twirlSeqs.Clear();
-            SapphireLog.Log("PseudoBuild: append rejected after " + placed + " tile(s) — twirls dropped, undo to restore");
-            try { ed.RemakePath(true, true); } catch { }
-            return placed;
-        }
 
         // No selection = no anchor. Build refuses before reaching here, so the old
         // "fall back to the last tile in the level" guess is gone: it produced a plausible seqID
@@ -230,27 +201,6 @@ namespace Sapphire
            anchor is +1, where this must be a no-op or every existing shape would flip. */
         internal static int FixedSign(int turnSign, int anchorSpin) => turnSign * anchorSpin;
 
-        // Delete the given seqs high→low (mirrors the proven multi-tile delete), then reselect the
-        // tile BEFORE the run so Build appends into the freed spot.
-        private static bool DeleteAndReselect(scnEditor ed, int[] seqs)
-        {
-            if (seqs == null || seqs.Length == 0) return false;
-            var sorted = (int[])seqs.Clone(); Array.Sort(sorted);
-            int startSeq = sorted[0];
-            for (int i = sorted.Length - 1; i >= 0; i--)
-            {
-                scrFloor t = null;
-                try { var fl = ed.floors; if (sorted[i] >= 0 && sorted[i] < fl.Count) t = fl[sorted[i]]; } catch { }
-                if (t == null) continue;
-                try { ed.DeselectFloors(); ed.SelectFloor(t, false); if (ed.SelectionIsSingle()) ed.DeleteSingleSelection(false); } catch { }
-            }
-            scrFloor prev = null;
-            try { if (startSeq > 0) prev = ed.floors[startSeq - 1]; } catch { }
-            if (prev == null) { SapphireLog.Log("PseudoBuild: convert lost predecessor"); return false; }
-            try { ed.DeselectFloors(); ed.SelectFloor(prev, false); } catch { }
-            return true;
-        }
-
         public static bool SelfCheck()
         {
             // fixed 120·2k [30t,90t], turnSign +1: turns +150,-90 -> facings 150,60
@@ -267,6 +217,7 @@ namespace Sapphire
                s = +1; charter = 180 - s·step. */
             double step = 1 * (180.0 - 30.0);
             ok &= Mathf.Abs((float)(180.0 - 1 * step) - 30f) < 0.01f;
+            ok &= TrackToolsEngine.SelfCheck();
             SapphireLog.Log("PseudoBuild.SelfCheck: " + (ok ? "PASS" : "FAIL"));
             return ok;
         }

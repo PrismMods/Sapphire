@@ -93,10 +93,11 @@ namespace Sapphire
                             break;
                         }
                         for (int k = 0; k < tw.Length; k++) if (tw[k]) ToggleTwirl(ed, i0 + k, twirls);
-                        if (ccwOut != ccwOld && i1 + n + 1 < ed.floors.Count) ToggleTwirl(ed, i1 + n + 1, twirls);
+                        if (ccwOut != ccwOld && i1 + n + 1 <= ed.levelData.angleData.Count) ToggleTwirl(ed, i1 + n + 1, twirls);
                         done += n;
                     }
                     ed.RemakePath(true, true);
+                    ed.UpdateDecorationObjects();
                     if (want.Count == runs.Count) CheckTiming(ed, runs, want, g);
                     try { ed.DeselectFloors(); ed.SelectFloor(ed.floors[runs[0][0]], false); } catch { }
                 }
@@ -194,19 +195,21 @@ namespace Sapphire
             return steps;
         }
 
-        // One new tile after each of i0..i1 (high to low), then the whole angle list from `plan`.
+        // One new tile after each of i0..i1, then the whole angle list from `plan`.
         private static bool InsertAfterEach(scnEditor ed, int i0, int i1, List<float> plan)
         {
-            for (int k = i1; k >= i0; k--)
-            {
-                try { ed.DeselectFloors(); } catch { }
-                ed.SelectFloor(ed.floors[k], false);
-                if (!EditorToolbar.AppendAbs(ed, ed.levelData.angleData[k])) { SapphireLog.Log("Along: insert after " + k + " refused"); return false; }
-            }
-            var angles = ed.levelData.angleData;
-            if (angles.Count != plan.Count) { SapphireLog.Log("Along: " + angles.Count + " angles after insert, planned " + plan.Count); return false; }
-            for (int k = 0; k < plan.Count; k++) angles[k] = plan[k];
+            int n = i1 - i0 + 1;
+            if (plan.Count != ed.levelData.angleData.Count + n) { SapphireLog.Log("Along: planned " + plan.Count + " angles for " + n + " new tiles"); return false; }
+            TrackToolsEngine.RemapFloors(ed, f => f <= i0 ? f : f <= i1 ? f + f - i0 : f + n);
+            SetAngles(ed, plan);
             return true;
+        }
+
+        private static void SetAngles(scnEditor ed, List<float> plan)
+        {
+            var angles = ed.levelData.angleData;
+            angles.Clear();
+            angles.AddRange(plan);
         }
 
         // Why tile i can't take a pseudo g after it (null: it can).
@@ -264,7 +267,7 @@ namespace Sapphire
         internal static void TwirlAround(scnEditor ed, int first, int after, List<LevelEvent> twirls)
         {
             ToggleTwirl(ed, first, twirls);
-            if (after < ed.floors.Count) ToggleTwirl(ed, after, twirls);
+            if (after <= ed.levelData.angleData.Count) ToggleTwirl(ed, after, twirls);
         }
 
         /* A Twirl already there comes off instead: two would cancel out. Added ones are kept as
@@ -313,6 +316,7 @@ namespace Sapphire
                     else if (!why.Contains(no)) why.Add(no);
                 }
                 ed.RemakePath(true, true);
+                ed.UpdateDecorationObjects();   // decorations on later tiles moved with them
                 try { ed.DeselectFloors(); ed.SelectFloor(ed.floors[order[order.Count - 1]], false); } catch { }
             }
             var say = new List<string>();
@@ -322,24 +326,14 @@ namespace Sapphire
             if (say.Count > 0) Say(ed, string.Join("\n", say));
         }
 
-        // plan = the level's angles with floors inserted right after floor x; the game inserts that
-        // many (placeholders it may nudge), then every angle is overwritten from the plan.
+        // plan = the level's angles with floors inserted right after floor x. The caller rebuilds the
+        // path once at the end: until then ed.floors is the track as it was.
         private static bool Commit(scnEditor ed, int x, List<float> plan)
         {
-            var angles = ed.levelData.angleData;
-            int added = plan.Count - angles.Count;
+            int added = plan.Count - ed.levelData.angleData.Count;
             if (added < 1) return false;
-            try { ed.DeselectFloors(); } catch { }
-            ed.SelectFloor(ed.floors[x], false);
-            for (int k = 1; k <= added; k++)
-            {
-                int at = Math.Min(x + k, plan.Count - 1);   // past the last tile the new angle is its own exit
-                if (plan[at] == ChordMath.Midspin) EditorToolbar.AppendMidspin(ed);
-                else if (!EditorToolbar.AppendAbs(ed, plan[at])) { SapphireLog.Log("Chord: insert " + k + "/" + added + " refused"); return false; }
-            }
-            angles = ed.levelData.angleData;
-            if (angles.Count != plan.Count) { SapphireLog.Log("Chord: " + angles.Count + " angles after insert, planned " + plan.Count); return false; }
-            for (int k = 0; k < plan.Count; k++) angles[k] = plan[k];
+            TrackToolsEngine.OffsetFloorIDsInEvents(ed, x, added);
+            SetAngles(ed, plan);
             return true;
         }
 

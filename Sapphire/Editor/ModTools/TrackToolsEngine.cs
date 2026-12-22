@@ -324,10 +324,10 @@ namespace Sapphire
         {
             scnEditor editor = scnEditor.instance;
             var floorEvents = BuildFloorEvents(editor);
+            var doomed = new HashSet<LevelEvent>();   // removed in one pass at the end; the new events aren't in it
             void RemoveExisting(int floor, LevelEventType type)
             {
-                if (floorEvents.TryGetValue(floor, out var events) && events.TryGetValue(type, out var list))
-                    foreach (var e in list) editor.events.Remove(e);
+                if (floorEvents.TryGetValue(floor, out var events) && events.TryGetValue(type, out var list)) doomed.UnionWith(list);
             }
             int range = p.To - p.From;
             for (int floor = p.From; floor <= p.To; floor++)
@@ -359,6 +359,7 @@ namespace Sapphire
                     editor.events.Add(ev);
                 }
             }
+            if (doomed.Count > 0) editor.events.RemoveAll(e => doomed.Contains(e));
             Finish(editor, p.From);
         }
 
@@ -433,14 +434,40 @@ namespace Sapphire
             return newTrack.Count;
         }
 
-        // shared with MagicShapeEngine.CreateShape — re-index events/decorations past an insert
+        // For a bulk insert, instead of the game's one tile and one rebuild at a time. Call it
+        // BEFORE angleData grows, then RemakePath once.
         internal static void OffsetFloorIDsInEvents(scnEditor editor, int startFloorID, int offset)
+            => RemapFloors(editor, f => f > startFloorID ? f + offset : f);
+
+        /* Every event and decoration follows its tile to the number `map` gives it, and so do the
+           tile ranges (startTile, endTile) counted from the level's first or last tile. */
+        internal static void RemapFloors(scnEditor editor, Func<int, int> map)
         {
-            var lists = new List<LevelEvent>[] { editor.events, editor.decorations };
-            foreach (var list in lists)
+            int last = editor.levelData.angleData.Count, newLast = map(last);
+            foreach (var list in new List<LevelEvent>[] { editor.events, editor.decorations })
                 foreach (LevelEvent e in list)
-                    if (e.floor > startFloorID)
-                        e.floor += offset;
+                {
+                    if (e == null) continue;
+                    e.floor = map(e.floor);
+                    foreach (var key in TileKeys)
+                    {
+                        if (!e.HasKey(key) || !(e[key] is Tuple<int, TileRelativeTo> t) || t.Item2 == TileRelativeTo.ThisTile) continue;
+                        int n = MapTile(t.Item1, t.Item2 == TileRelativeTo.End, last, newLast, map);
+                        if (n != t.Item1) e[key] = Tuple.Create(n, t.Item2);
+                    }
+                }
+        }
+
+        private static readonly string[] TileKeys = { "startTile", "endTile" };
+
+        internal static int MapTile(int tile, bool fromEnd, int last, int newLast, Func<int, int> map)
+            => fromEnd ? map(last + tile) - newLast : map(tile);
+
+        internal static bool SelfCheck()
+        {
+            Func<int, int> m = f => f > 5 ? f + 3 : f;   // 3 tiles after tile 5 of 10
+            return MapTile(4, false, 10, 13, m) == 4 && MapTile(6, false, 10, 13, m) == 9
+                && MapTile(0, true, 10, 13, m) == 0 && MapTile(-4, true, 10, 13, m) == -4 && MapTile(-5, true, 10, 13, m) == -8;
         }
 
         // ── multiple tracks (decoration copies of the real track ± planets) ──
