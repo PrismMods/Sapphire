@@ -28,10 +28,14 @@ namespace PrismLib.Bootstrap
             FontFix.EnsureInstalled(owner, PatchOne);
         }
 
-        // The patches stay (they only read PrismLib.UI's shared state); clearing the owner lets another
-        // mod's next EnsureInstalled take over.
+        // The patches go too: the next EnsureInstalled, from any mod, patches everything again, and Harmony
+        // would run both sets. Per method, since Harmony and HarmonyX name their unpatch-all differently.
         internal static void Shutdown(string owner)
         {
+            if (_harmony != null)
+                foreach (MethodBase m in new List<MethodBase>(_harmony.GetPatchedMethods()))
+                    try { _harmony.Unpatch(m, HarmonyPatchType.All, _harmony.Id); }
+                    catch (Exception) { }   // one stubborn method must not stop the rest of a shutdown
             InputGate.Uninstalled(owner);
             FontFix.Uninstalled(owner);
         }
