@@ -200,11 +200,13 @@ namespace Sapphire
             return (Dictionary<string, object>)r;
         }
 
-        // Takes the planet that triggers it on 3.x. EffectsReady: the pieces a preview builds an
+        // Takes the planet that triggers it on 3.x, which also has one without. EffectsReady: the
+        // pieces a preview builds an
         // effect from (ffxPlusBase.Decode, floors, floorID, crotchet) came with 2.9.4.
-        private static readonly MethodInfo _startEffect = typeof(ffxPlusBase).GetMethod("StartEffect", Inst);
+        private static readonly MethodInfo _startEffect = typeof(ffxPlusBase).GetMethod("StartEffect", Inst, null, new[] { typeof(scrPlanet) }, null)
+            ?? typeof(ffxPlusBase).GetMethod("StartEffect", Inst, null, Type.EmptyTypes, null);
         private static readonly object[] _startArgs = new object[_startEffect != null ? _startEffect.GetParameters().Length : 0];
-        internal static readonly bool EffectsReady = _startEffect != null && typeof(ffxPlusBase).GetMethod("Decode", Inst) != null;
+        internal static readonly bool EffectsReady = _startEffect != null && typeof(ffxPlusBase).GetMethod("Decode", Inst, null, new[] { typeof(ADOFAI.LevelEvent) }, null) != null;
 
         internal static void StartEffect(ffxPlusBase fx) => _startEffect.Invoke(fx, _startArgs);
     }
