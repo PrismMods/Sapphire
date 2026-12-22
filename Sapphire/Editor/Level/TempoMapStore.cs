@@ -5,16 +5,16 @@ using ADOFAI;
 namespace Sapphire
 {
     /* The level's tempo map, kept as an EditorComment on floor 0 ("sapphire-tempo v1 ...") so it
-       saves with the level: LevelData drops unknown keys, a comment survives. Get is rescanned once
-       a frame and decoded only when the text changes; the map it returns is shared, so Clone it
-       before editing. */
+       saves with the level: LevelData drops unknown keys, a comment survives. Get rescans when the
+       level's event list is another one or has another length, and a few times a second; it decodes
+       only when the text changes. The map it returns is shared, so Clone it before editing. */
     internal static class TempoMapStore
     {
         private static readonly List<string> _texts = new List<string>();
         private static string _text;
         private static TempoMap _map;
-        private static scnEditor _ed;
-        private static int _frame = -1, _count;
+        private static List<LevelEvent> _events;
+        private static int _frame = -1, _seen, _count;
 
         private static bool Ours(LevelEvent e, out string text)
         {
@@ -27,11 +27,13 @@ namespace Sapphire
         private static void Scan(scnEditor ed)
         {
             int f = UnityEngine.Time.frameCount;
-            if (f == _frame && ed == _ed) return;
-            _frame = f; _ed = ed;
+            List<LevelEvent> events = ed != null ? ed.events : null;
+            int n = events != null ? events.Count : 0;
+            if (_frame >= 0 && f - _frame < 15 && ReferenceEquals(events, _events) && n == _seen) return;
+            _frame = f; _events = events; _seen = n;
             _texts.Clear();
-            if (ed != null && ed.events != null)
-                foreach (var e in ed.events) if (Ours(e, out var s)) _texts.Add(s);
+            if (events != null)
+                foreach (var e in events) if (Ours(e, out var s)) _texts.Add(s);
             _count = _texts.Count;
             int i = TempoMap.FirstOf(_texts);
             string t = i >= 0 ? _texts[i] : null;

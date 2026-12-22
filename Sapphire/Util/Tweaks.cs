@@ -696,16 +696,22 @@ namespace Sapphire
            such stretch takes the octave it spends the most time in (BaseTempo.Octaves), so a slow
            intro charted at half time doesn't halve the whole chart. _beat[i] counts base beats from
            tile 1's hit to tile i's, through every sweep, pause and hold at its own speed, so speed
-           sections, pauses and holds all move the grid as they move the song.
-           ponytail: walks every floor each frame (cheap next to the editor's own per-frame work);
-           cache on an edit signature if huge levels show it. */
+           sections, pauses and holds all move the grid as they move the song. Walked again only when
+           the game has rebuilt the floors (LevelStamp). */
         private static double[] _base = new double[0], _beat = new double[0], _raw = new double[0], _bpm = new double[0], _secs = new double[0];
         private static int[] _seg = new int[0];
+
+        // Bumped by every MakeLevel and ApplyEventsToFloors, the only editor-time writers of a floor's speed, angle, pause and hold.
+        internal static int LevelStamp;
+        private static int _walkStamp = -1;     // the LevelStamp _base and _beat hold every floor for; -1 none
+        private static double _walkBpm;
+        private static scrFloor _walkFirst;
 
         // Pass 1 + octave vote over every floor into _bpm/_secs/_raw/_seg; the octave per segment.
         private static int[] BasePass(System.Collections.Generic.List<scrFloor> floors, double levelBpm)
         {
             int n = floors.Count;
+            _walkStamp = -1;
             if (_raw.Length != n)
             {
                 _base = new double[n]; _beat = new double[n]; _raw = new double[n];
@@ -744,14 +750,17 @@ namespace Sapphire
                 if (floors == null || levelBpm <= 0.0 || upTo < 0 || upTo >= floors.Count) return false;
                 var map = ReadoutMap();
                 if (map != null) return WalkMap(floors, map, upTo);
+                if (_walkStamp == LevelStamp && _walkBpm == levelBpm && _base.Length == floors.Count
+                    && ReferenceEquals(_walkFirst, floors[0])) return _base[upTo] > 0.0;
                 var oct = BasePass(floors, levelBpm);
                 double beat = 0.0;
-                for (int i = 0; i <= upTo; i++)
+                for (int i = 0; i < floors.Count; i++)
                 {
                     _base[i] = AudioAnalysis.ToBand((float)(_raw[i] * System.Math.Pow(2, oct[_seg[i]])));
                     _beat[i] = beat;
                     beat += _secs[i] * _base[i] / 60.0;
                 }
+                _walkStamp = LevelStamp; _walkBpm = levelBpm; _walkFirst = floors[0];
                 return _base[upTo] > 0.0;
             }
             catch { return false; }
@@ -767,12 +776,10 @@ namespace Sapphire
             if (ld == null) return false;
             _walkShift = AudioAnalysis.SongShift(ld);
             _walkB1 = map.BeatAt(floors[System.Math.Min(1, n - 1)].entryTime + _walkShift);
-            for (int i = 0; i <= upTo; i++)
-            {
-                double t = floors[i].entryTime + _walkShift;
-                _base[i] = map.BpmAt(t);
-                _beat[i] = map.BeatAt(t) - _walkB1;
-            }
+            _walkStamp = -1;
+            // Only the selection is read back, and each lookup walks the map.
+            foreach (var f in scnEditor.instance.selectedFloors)
+                if (f != null && f.seqID < n) _base[f.seqID] = map.BpmAt(f.entryTime + _walkShift);
             _walkMap = map;
             return _base[upTo] > 0.0;
         }

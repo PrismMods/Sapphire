@@ -584,6 +584,7 @@ namespace Sapphire
     {
         private static void Postfix()
         {
+            Tweaks.LevelStamp++;
             try { EditorTrackTools.OnMakeLevel(); }
             catch (Exception ex) { SapphireLog.Log("TrackTools preview: " + ex.Message); }
         }
@@ -595,6 +596,7 @@ namespace Sapphire
     {
         private static void Postfix()
         {
+            Tweaks.LevelStamp++;
             try { EditorTrackTools.OnApplyEventsToFloors(); }
             catch (Exception ex) { SapphireLog.Log("TrackTools preview shift: " + ex.Message); }
         }
