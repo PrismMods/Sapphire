@@ -164,7 +164,6 @@ namespace Sapphire
             }
             if (n > 0)
             {
-                try { ed.ApplyEventsToFloors(); } catch { }
                 try { ed.RemakePath(true, true); } catch { }
                 try { ed.UpdateDecorationObjects(); } catch { }
             }

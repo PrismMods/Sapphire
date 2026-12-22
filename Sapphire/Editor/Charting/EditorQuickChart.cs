@@ -196,16 +196,18 @@ namespace Sapphire
             int changed = 0;
             using (new SaveStateScope(ed))
             {
-                foreach (var fl in sel)
+                var tiles = new HashSet<int>();
+                foreach (var fl in sel) if (fl != null) tiles.Add(fl.seqID);
+                if (primaryHas)   // a tile's first one only: a second, if any, was cancelling it
+                    changed = ed.events.RemoveAll(e => e != null && e.eventType == ADOFAI.LevelEventType.Twirl && tiles.Remove(e.floor));
+                else
                 {
-                    if (fl == null) continue;
-                    var existing = FindEvent(ed, fl.seqID, ADOFAI.LevelEventType.Twirl);
-                    if (primaryHas) { if (existing != null) { ed.events.Remove(existing); changed++; } }
-                    else if (existing == null) { ed.events.Add(new ADOFAI.LevelEvent(fl.seqID, ADOFAI.LevelEventType.Twirl)); changed++; }
+                    foreach (var e in ed.events) if (e != null && e.eventType == ADOFAI.LevelEventType.Twirl) tiles.Remove(e.floor);
+                    foreach (int seq in tiles) ed.events.Add(new ADOFAI.LevelEvent(seq, ADOFAI.LevelEventType.Twirl));
+                    changed = tiles.Count;
                 }
                 if (changed > 0)
                 {
-                    try { ed.ApplyEventsToFloors(); } catch { }
                     try { ed.RemakePath(true, true); } catch { }
                 }
             }
@@ -564,7 +566,6 @@ namespace Sapphire
 
         private static void ApplyAndRemake(scnEditor ed)
         {
-            try { ed.ApplyEventsToFloors(); } catch { }
             try { ed.RemakePath(true, true); } catch { }
         }
 

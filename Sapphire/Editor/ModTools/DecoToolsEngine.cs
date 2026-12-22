@@ -136,7 +136,6 @@ namespace Sapphire
                     editor.events.Add(md);
                 }
             }
-            editor.ApplyEventsToFloors();
             editor.RemakePath(true, true);
             editor.DeselectFloors();
             editor.SelectFloor(scrLevelMaker.instance.listFloors[p.From]);

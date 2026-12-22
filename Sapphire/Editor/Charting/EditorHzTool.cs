@@ -500,7 +500,7 @@ namespace Sapphire
                     if (wroteSpeed && !RestoredAt(ed, lastSeq)) EditorToolbar.AddSetSpeed(ed, lastSeq, 1.0 / mult);
                     EditorQuickChart.AddPause(ed, lastSeq, PauseBeats);
                 }
-                if (placed > 0) { try { ed.ApplyEventsToFloors(); ed.RemakePath(true, true); } catch { } }
+                if (placed > 0) { try { ed.RemakePath(true, true); } catch { } }
             }
             GhostPreview.Release(GhostOwner); _ghostSig = long.MinValue;   // the run is real now
             if (placed <= 0) { SetStatus(Loc.T("select a tile / open a level")); return; }

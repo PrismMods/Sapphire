@@ -125,13 +125,13 @@ namespace Sapphire
             int i = (int)b;
             var k = _key[i];
             if (k == KeyCode.None) return false;            // deliberately unbound
+            // Unity drops some letters under Option on macOS; PrismBridge.KeyDown reads them there.
+            bool down = _alt[i] ? PrismBridge.KeyDown(k) : Input.GetKeyDown(k);
+            if (!down || ShiftHeld != _shift[i] || AltHeld != _alt[i]) return false;
             // Another mod is swallowing the keyboard game-wide (Topaz does it while its panel is
             // open, and its block exempts only its own key). Firing here would act on a keystroke
             // the user aimed at that panel.
             if (PrismBridge.Available && PrismBridge.InputHeldElsewhere()) return false;
-            // Unity drops some letters under Option on macOS; PrismBridge.KeyDown reads them there.
-            bool down = _alt[i] ? PrismBridge.KeyDown(k) : Input.GetKeyDown(k);
-            if (!down || ShiftHeld != _shift[i] || AltHeld != _alt[i]) return false;
             EditorKeyHints.Used(b);
             return true;
         }

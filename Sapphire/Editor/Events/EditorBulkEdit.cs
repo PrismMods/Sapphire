@@ -250,7 +250,6 @@ namespace Sapphire
                         }
                         n++;
                     }
-                    try { ed.ApplyEventsToFloors(); } catch { }
                     try { ed.RemakePath(true, true); } catch { }
                     try { ed.UpdateDecorationObjects(); } catch { }
                 }

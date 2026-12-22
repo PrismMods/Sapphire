@@ -260,8 +260,8 @@ namespace Sapphire
             {
                 using (new SaveStateScope(ed))
                 {
-                    foreach (var e in doomed) ed.events.Remove(e);
-                    ed.ApplyEventsToFloors();
+                    var set = new HashSet<ADOFAI.LevelEvent>(doomed);
+                    ed.events.RemoveAll(e => set.Contains(e));
                     ed.RemakePath(true, true);
                 }
             }

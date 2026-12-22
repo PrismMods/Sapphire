@@ -1640,7 +1640,6 @@ namespace Sapphire
                 using (new SaveStateScope(ed))
                 {
                     ed.events.Remove(evt);
-                    ed.ApplyEventsToFloors();
                     ed.RemakePath(true, true);
                 }
             }
@@ -1671,8 +1670,8 @@ namespace Sapphire
             {
                 using (new SaveStateScope(ed))
                 {
-                    foreach (var e in list) { try { ed.events.Remove(e); } catch { } }
-                    ed.ApplyEventsToFloors();
+                    var set = new HashSet<ADOFAI.LevelEvent>(list);
+                    ed.events.RemoveAll(e => set.Contains(e));
                     ed.RemakePath(true, true);
                 }
             }

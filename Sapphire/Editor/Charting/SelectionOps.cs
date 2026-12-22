@@ -120,7 +120,6 @@ namespace Sapphire
 
         private static void Refresh(scnEditor ed)
         {
-            try { ed.ApplyEventsToFloors(); } catch { }
             try { ed.RemakePath(true, true); } catch { }
         }
 
@@ -231,11 +230,11 @@ namespace Sapphire
             int added = 0;
             using (new SaveStateScope(ed))
             {
+                var has = new HashSet<int>();
+                foreach (var e in ed.events) if (e != null && e.eventType == LevelEventType.Twirl) has.Add(e.floor);
                 for (int i = Math.Max(first, 1); i <= last; i++)
                 {
-                    bool has = false;
-                    foreach (var e in ed.events) if (e != null && e.floor == i && e.eventType == LevelEventType.Twirl) { has = true; break; }
-                    if (has) continue;
+                    if (has.Contains(i)) continue;
                     ed.events.Add(new LevelEvent(i, LevelEventType.Twirl));
                     added++;
                 }

@@ -84,7 +84,6 @@ namespace Sapphire
                         EditorQuickChart.Enable(ev, key);
                         ed.events.Add(ev);
                     }
-                    try { ed.ApplyEventsToFloors(); } catch { }
                     try { ed.RemakePath(true, true); } catch { }
                     status = string.Format(Loc.T("Applied: {0} tiles, {1} SetSpeeds written, {2} removed"), n, writes.Count, removed);
 

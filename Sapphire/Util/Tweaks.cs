@@ -577,8 +577,21 @@ namespace Sapphire
             if (_angleGo == null) BuildAngleDisplay();
             if (!_angleGo.activeSelf) _angleGo.SetActive(true);
 
+            if (_angleText != null && _angleCanvas != null)
+            {
+                // 6 lower than the box top: the smaller text sits nearer the event chips under it.
+                float y = -AngleDropPx / Mathf.Max(0.01f, _angleCanvas.scaleFactor) - 6f;
+                var rt = _angleText.rectTransform;
+                if (!Mathf.Approximately(rt.anchoredPosition.y, y)) rt.anchoredPosition = new Vector2(0f, y);
+            }
+
             var fl = ed.selectedFloors[ed.selectedFloors.Count - 1];
             if (fl == null) return;
+            // The readout walks the chart from its start: at once for another selection, else a few
+            // times a second, which is soon enough to follow an edit.
+            int sel = ed.selectedFloors.Count * 397 ^ fl.GetInstanceID();
+            if (sel == _angleSel && Time.unscaledTime < _angleNext) return;
+            _angleSel = sel; _angleNext = Time.unscaledTime + 0.15f;
             float deg = (float)(fl.angleLength * Mathf.Rad2Deg);
             int count = ed.selectedFloors.Count;
             // Total swept angle over the selection — the number you actually want when checking
@@ -645,13 +658,6 @@ namespace Sapphire
                 double frac = beat - System.Math.Floor(beat);
                 eff += frac < 1e-4 || frac > 1.0 - 1e-4 ? "  ·  " + Loc.T("on beat")
                     : "  ·  " + string.Format(Loc.T("{0}° to next beat"), gap.ToString("0.##"));
-            }
-            if (_angleText != null && _angleCanvas != null)
-            {
-                // 6 lower than the box top: the smaller text sits nearer the event chips under it.
-                float y = -AngleDropPx / Mathf.Max(0.01f, _angleCanvas.scaleFactor) - 6f;
-                var rt = _angleText.rectTransform;
-                if (!Mathf.Approximately(rt.anchoredPosition.y, y)) rt.anchoredPosition = new Vector2(0f, y);
             }
             if (_angleText != null && (!Mathf.Approximately(deg, _lastAngleDeg)
                                        || count != _lastAngleCount
@@ -802,7 +808,8 @@ namespace Sapphire
         private static float _lastAngleSum = float.NaN;
         private static float _lastNoteDeg = float.NaN, _lastNoteSum = float.NaN;
         private static string _lastEff = null;
-        private static int _lastAngleCount = -1;
+        private static int _lastAngleCount = -1, _angleSel;
+        private static float _angleNext;
 
         private static void BuildAngleDisplay()
         {

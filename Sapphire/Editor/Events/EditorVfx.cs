@@ -382,7 +382,6 @@ namespace Sapphire
                 var old = FindBright(ed);
                 if (old != null) ed.events.Remove(old);
                 else ed.events.Add(StockPresets.WholeChartBright(BrightTag));
-                try { ed.ApplyEventsToFloors(); } catch { }
                 try { ed.RemakePath(true, true); } catch { }
             }
             _sig = long.MinValue;

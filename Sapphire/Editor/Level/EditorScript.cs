@@ -182,7 +182,6 @@ namespace Sapphire
                 }
                 // Templates are definitions: they only run as the compiled copies.
                 foreach (var tmpl in used) tmpl.active = false;
-                try { ed.ApplyEventsToFloors(); } catch { }
                 try { ed.RemakePath(true, true); } catch { }
             }
             EditorEventPanel.Refresh();
@@ -202,7 +201,6 @@ namespace Sapphire
                 // Re-enable the templates this script runs — compile switched them off.
                 var tags = new HashSet<string>(_out != null ? _out.Events.Where(e => e.Type == "copy").Select(e => e.Template) : Enumerable.Empty<string>());
                 foreach (var e in ed.events) if (e != null && Tags(e).Any(tags.Contains)) e.active = true;
-                try { ed.ApplyEventsToFloors(); } catch { }
                 try { ed.RemakePath(true, true); } catch { }
             }
             EditorEventPanel.Refresh();

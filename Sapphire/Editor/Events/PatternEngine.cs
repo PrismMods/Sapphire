@@ -168,7 +168,6 @@ namespace Sapphire
 
         private static void Rebuild(scnEditor ed)
         {
-            try { ed.ApplyEventsToFloors(); } catch { }
             try { ed.RemakePath(true, true); } catch { }
         }
 

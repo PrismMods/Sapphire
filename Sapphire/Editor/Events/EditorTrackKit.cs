@@ -113,7 +113,6 @@ namespace Sapphire
                         try { e["justThisTile"] = true; } catch { }
                         ed.events.Add(e);
                     }
-                try { ed.ApplyEventsToFloors(); } catch { }
                 try { ed.RemakePath(true, true); } catch { }
             }
             _lastEventCount = -1;
@@ -263,7 +262,6 @@ namespace Sapphire
                 var set = new HashSet<int>(mids);
                 foreach (int m in mids) if (show ? ShowMidspin(ed, m) : HideMidspin(ed, m, set)) n++;
                 try { Dress(ed); } catch (Exception ex) { SapphireLog.Log("Hide midspins: dress failed: " + ex); }
-                try { ed.ApplyEventsToFloors(); } catch { }
                 try { ed.RemakePath(true, true); } catch { }
             }
             _lastEventCount = -1;
@@ -576,13 +574,11 @@ namespace Sapphire
                     Vector2 cur = Vector2.zero;
                     try { cur = (Vector2)existing["positionOffset"]; } catch { }
                     existing["positionOffset"] = new Vector2(cur.x + _snapTiles.x, cur.y + _snapTiles.y);
-                    try { ed.ApplyEventsToFloors(); } catch { }
                     try { ed.RemakePath(true, true); } catch { }
                 }
                 else
                 {
                     EditorQuickChart.AddPositionTrack(ed, seq, _snapTiles.x, _snapTiles.y);
-                    try { ed.ApplyEventsToFloors(); } catch { }
                     try { ed.RemakePath(true, true); } catch { }
                 }
             }
