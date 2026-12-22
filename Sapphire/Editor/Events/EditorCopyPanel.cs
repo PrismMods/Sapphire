@@ -157,21 +157,6 @@ namespace Sapphire
 
         private static int CatOf(int type) => _typeCat != null && _typeCat.TryGetValue(type, out var c) ? c : 99;
 
-        private static string CatName(int cat)
-        {
-            switch (cat)
-            {
-                case 0: return Loc.T("Gameplay");
-                case 1: return Loc.T("Track");
-                case 2: return Loc.T("Decorations");
-                case 3: return Loc.T("VFX");
-                case 4: return Loc.T("Modifiers");
-                case 5: return Loc.T("Conveniences");
-                case 6: return Loc.T("DLC");
-                default: return Loc.T("Other");
-            }
-        }
-
         private static string Name(int type)
         {
             try { return ((ADOFAI.LevelEventType)type).ToString(); } catch { return type.ToString(); }
@@ -336,7 +321,7 @@ namespace Sapphire
                 Copy = () => { if (_oneShot && _oneShotCut) DoCut(); else DoCopy(); _oneShot = false; },
                 Delete = AskDelete, Cancel = () => _oneShot = false,
             };
-            foreach (var g in Grouped()) tree.Groups.Add(new EditorPanels.CopyGroup { Name = CatName(g.Key), Types = g.Value });
+            foreach (var g in Grouped()) tree.Groups.Add(new EditorPanels.CopyGroup { Name = EditorEventSelector.CatName(g.Key), Types = g.Value });
             r.sizeDelta = new Vector2(PanelW, Theme.Panels.Copy(r, PanelW, tree, out _paint));
         }
 

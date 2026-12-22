@@ -37,8 +37,6 @@ namespace Sapphire
             BeginDraw();
             try
             {
-                if (ed != null && ed.playMode) Probe();   // TEMP: stand-in timing probe
-                else { _probeLast = null; EdProbe(); }
                 if (!Available(ed)) { _armSeq = -1; Unfaint(); return; }
                 if (Keybinds.Down(Bind.ExPatterns)) EditorPatterns.Toggle();
                 if (Keybinds.Down(Bind.ExHideTile)) ToggleHideSelection(ed);
@@ -434,65 +432,6 @@ namespace Sapphire
             }
         }
 
-        // TEMP probe: in the editor, the first frames after the stand-ins are (re)built: does a fresh
-        // floor's material _Alpha lag its opacity (the deco menu snapshots it then and keeps it)?
-        private static int _edSig, _edFrames;
-        private static void EdProbe()
-        {
-            try
-            {
-                var mgr = scrDecorationManager.instance;
-                List<scrDecoration> list;
-                if (mgr == null || mgr.taggedDecorations == null || !mgr.taggedDecorations.TryGetValue(DressTag, out list) || list.Count == 0) return;
-                int sig = list.Count;
-                foreach (var d in list) if (d != null) sig = sig * 31 + d.GetInstanceID();
-                if (sig != _edSig) { _edSig = sig; _edFrames = 4; }
-                if (_edFrames <= 0) return;
-                _edFrames--;
-                var sb = new System.Text.StringBuilder("[edprobe] f=").Append(Time.frameCount);
-                foreach (var d in list)
-                {
-                    var od = d as scrObjectDecoration;
-                    if (od == null || od.floor == null) continue;
-                    var m = od.floor.floorRenderer.material;
-                    sb.Append(" | ").Append(d.parentFloorNum).Append(" op=").Append(od.floor.opacity.ToString("0.00"))
-                      .Append(" a=").Append(m != null ? m.GetFloat(scrFloor.ShaderProperty_Alpha).ToString("0.00") : "-")
-                      .Append(od.floor.isFading ? " fading" : "");
-                }
-                SapphireLog.Log(sb.ToString());
-            }
-            catch (Exception ex) { _edFrames = 0; SapphireLog.Log("[edprobe] " + ex.Message); }
-        }
-
-        // TEMP probe: in play, near the stand-ins, every change of a stand-in's or its real tile's opacity.
-        private static string _probeLast;
-        private static void Probe()
-        {
-            try
-            {
-                var mgr = scrDecorationManager.instance;
-                List<scrDecoration> list;
-                if (mgr == null || !mgr.taggedDecorations.TryGetValue(DressTag, out list) || list.Count == 0) return;
-                int cur = scrController.instance.currentSeqID, lo = int.MaxValue, hi = -1;
-                foreach (var d in list) { lo = Math.Min(lo, d.parentFloorNum); hi = Math.Max(hi, d.parentFloorNum); }
-                if (cur < lo - 40 || cur > hi + 10) return;
-                var floors = ADOBase.lm.listFloors;
-                var sb = new System.Text.StringBuilder();
-                foreach (var d in list)
-                {
-                    var od = d as scrObjectDecoration;
-                    int n = d.parentFloorNum;
-                    sb.Append(" | ").Append(n).Append(' ').Append((od != null && od.floor != null ? od.floor.opacity : d.opacity).ToString("0.00"));
-                    if (n >= 0 && n < floors.Count) sb.Append(" real ").Append(floors[n].opacity.ToString("0.00"));
-                }
-                string st = sb.ToString();
-                if (st == _probeLast) return;
-                _probeLast = st;
-                SapphireLog.Log("[probe] t=" + scrConductor.instance.songposition_minusi.ToString("0.000") + " cur=" + cur + st);
-            }
-            catch (Exception ex) { SapphireLog.Log("[probe] " + ex.Message); }
-        }
-
         // A hidden midspin's stand-in (the decoration menu's folder).
         internal static bool Owns(string tag) => MultitrackLayout.HasToken(tag, DressTag);
 
@@ -596,7 +535,7 @@ namespace Sapphire
             return c != null ? c : Camera.main;
         }
 
-        private static Vector2 MouseWorld(scnEditor ed)
+        internal static Vector2 MouseWorld(scnEditor ed)
         {
             var c = Cam(ed);
             return c != null ? (Vector2)c.ScreenToWorldPoint(Input.mousePosition) : Vector2.zero;
@@ -611,7 +550,7 @@ namespace Sapphire
             return new Rect(p.x - w - 2f, p.y - h - 2f, (w + 2f) * 2f, (h + 2f) * 2f);
         }
 
-        private static bool OverUi()
+        internal static bool OverUi()
         {
             try
             {
@@ -667,7 +606,7 @@ namespace Sapphire
             if (sr.color != col) sr.color = col;
         }
 
-        private static Sprite DotSprite()
+        internal static Sprite DotSprite()
         {
             if (_dot != null) return _dot;
             const int S = 32;

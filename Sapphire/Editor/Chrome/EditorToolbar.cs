@@ -650,38 +650,7 @@ namespace Sapphire
             tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
             tr.offsetMin = new Vector2(10f, 0f); tr.offsetMax = new Vector2(-10f, 0f);
             _toolLabelText = UIBuilder.Tmp(txtGo, "", 13f, TextAnchor.MiddleCenter, Theme.Text);
-            // (help "?" button removed — redundant next to the tool name)
             _toolLabelGo.SetActive(false);
-        }
-
-        // "?" button, top-right corner beside the tool label → opens the instruction manual
-        // (a placeholder popup for now; the real manual content comes later).
-        private static void BuildHelpButton()
-        {
-            // Sits just LEFT of the tool label (a child, so it shows/hides + moves with it).
-            var go = new GameObject("Help", typeof(RectTransform));
-            go.transform.SetParent(_toolLabelGo.transform, false);
-            var r = (RectTransform)go.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f);
-            r.pivot = new Vector2(1f, 0.5f);
-            r.anchoredPosition = new Vector2(-6f, 0f);
-            r.sizeDelta = new Vector2(24f, 24f);
-            var bg = go.AddComponent<RoundedRectGraphic>();
-            bg.Radius = 12f;
-            bg.color = UI.Theme.Panel;
-            bg.BorderWidth = 1f;
-            bg.BorderColor = UI.Theme.PanelBorder;
-            bg.raycastTarget = true;
-            var glyphGo = new GameObject("G", typeof(RectTransform));
-            glyphGo.transform.SetParent(go.transform, false);
-            var gr = (RectTransform)glyphGo.transform;
-            gr.anchorMin = Vector2.zero; gr.anchorMax = Vector2.one;
-            gr.offsetMin = Vector2.zero; gr.offsetMax = Vector2.zero;
-            var g = UIBuilder.Tmp(glyphGo, "?", 13f, TextAnchor.MiddleCenter, Theme.Text);
-            g.raycastTarget = false;
-            var hov = go.AddComponent<CellHover>();
-            hov.Bg = bg; hov.Base = bg.color; hov.Tip = Loc.T("Instruction manual");
-            UI.ClickHandler.Attach(go, EditorHelp.Toggle);
         }
 
         // Reflect the active tool (built-in tools win; else whatever ExternalTool a palette set).
@@ -1474,7 +1443,6 @@ namespace Sapphire
         internal static bool FreeAngleTool => _freeAngleTool;
         // True while any editor tool owns the click (so passive overlays like the copy panel yield).
         internal static bool AnyToolActive => _pseudoTool || _freeAngleTool || _eventTool >= 0 || _inspectorTool || _zipTool || EditorCameraPath.IsOn;
-        internal static bool DialogOpen => _dialogGo != null;
 
         // The event dock (EditorChrome) calls this when a palette event is picked: it becomes the
         // active tool and keeps inserting on each tile you click until another tool/ESC.
@@ -1857,20 +1825,6 @@ namespace Sapphire
             }
             catch { }
             return _povResult;
-        }
-
-        private static bool PointerOverToolbar()
-        {
-            try
-            {
-                var mp = (Vector2)Input.mousePosition;
-                if (_barGo != null &&
-                    RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_barGo.transform, mp, null)) return true;
-                if (_pseudoMenuGo != null && _pseudoMenuGo.activeSelf &&
-                    RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_pseudoMenuGo.transform, mp, null)) return true;
-            }
-            catch { }
-            return false;
         }
 
         // The mouse's world position through the editor camera (z discarded by callers).
@@ -3087,82 +3041,6 @@ namespace Sapphire
                 else
                     GeneratePseudoBatchOverlay(ed, interval, keys,
                         _pseudoSidewaysVariant == 1 ? 2 : _pseudoSidewaysVariant == 2 ? 3 : 1);
-            }
-        }
-
-        // Sideways batch: the run CONTINUES its direction (no fold), with 90° pseudos drifting
-        // up (staircase), staying inline, or drifting down. Up/down are deterministic absolute-
-        // facing steps ([D±90, D], +1/−1 row, continue D); inline reuses the flat tab (90° only).
-        private static void GeneratePseudoBatchSideways(scnEditor ed, int interval, int keys)
-        {
-            if (ed.lockPathEditing) { SapphireLog.Log("Batch pseudo: path editing locked"); return; }
-            if (interval < 1) interval = 1;
-            bool is90 = Mathf.Abs((float)_pseudoTapAngle - 90f) < 0.01f;
-
-            // Non-90 up/down can't be a clean square staircase, so it uses the angled serpentine
-            // (fold). Inline isn't possible for non-90 (and the dialog hides it there).
-            if (!is90)
-            {
-                if (_pseudoSidewaysVariant == 1) { SapphireLog.Log("Sideways inline needs a 90° tap angle"); return; }
-                BuildAngledSideways(ed, interval, _pseudoSidewaysVariant == 2 ? -1 : +1);
-                return;
-            }
-
-            // 90°: square steps that keep the run direction — up = [D+90,D], down = [D−90,D],
-            // inline = alternate up/down each pseudo (a level square wave). Rebuilt FORWARD.
-            var seqs = new System.Collections.Generic.List<int>();
-            try { foreach (var f in ed.selectedFloors) seqs.Add(f.seqID); } catch { }
-            if (seqs.Count == 0) { SapphireLog.Log("Batch pseudo: no selection"); return; }
-            seqs.Sort();
-            int n = seqs.Count, first = seqs[0];
-            if (first <= 0) { SapphireLog.Log("Sideways: need a tile before the selection"); return; }
-
-            SapphireLog.Log("Sideways square: n=" + n + " interval=" + interval + " variant=" + _pseudoSidewaysVariant);
-            using (new SaveStateScope(ed))
-            {
-                double d = 0.0;
-                try { d = ed.floors[first].floatDirection; } catch { }
-
-                for (int i = n - 1; i >= 0; i--)   // delete the whole run, high→low
-                {
-                    scrFloor t = null;
-                    try { var fl = ed.floors; if (seqs[i] >= 0 && seqs[i] < fl.Count) t = fl[seqs[i]]; } catch { }
-                    if (t == null) continue;
-                    try { ed.DeselectFloors(); ed.SelectFloor(t, false); if (ed.SelectionIsSingle()) ed.DeleteSingleSelection(false); } catch { }
-                }
-                scrFloor prev = null;
-                try { prev = ed.floors[first - 1]; } catch { }
-                if (prev == null) { SapphireLog.Log("Sideways: lost predecessor"); return; }
-                try { ed.DeselectFloors(); ed.SelectFloor(prev, false); } catch { }
-
-                int seq = first - 1;
-                int initialSpin = 1; try { initialSpin = prev.isCCW ? 1 : -1; } catch { }
-                int spinAtFirst = initialSpin * (((interval - 1) % 2 == 0) ? 1 : -1);
-                var twirlSeqs = new System.Collections.Generic.List<int>();
-                int pseudoIndex = 0;
-                for (int beat = 0; beat < n; beat++)
-                {
-                    if ((beat + 1) % interval == 0)
-                    {
-                        int stepSign = (_pseudoSidewaysVariant == 0) ? +1
-                            : (_pseudoSidewaysVariant == 2) ? -1
-                            : ((pseudoIndex % 2 == 0) ? +1 : -1);   // inline alternates up/down
-                        int firstSeq = seq + 1;
-                        AppendAbs(ed, Norm360(d + stepSign * 90.0)); seq++;   // step up/down tile
-                        AppendAbs(ed, Norm360(d)); seq++;                     // continue the run
-                        // up/down staircases need a swirl on BOTH tiles; inline (square wave) needs
-                        // just the first. First tile of the first pseudo is parity-gated.
-                        if (_pseudoSidewaysVariant != 1) twirlSeqs.Add(firstSeq);   // 2nd tile (up/down)
-                        if (pseudoIndex != 0 || spinAtFirst != stepSign) twirlSeqs.Add(firstSeq - 1); // 1st tile
-                        pseudoIndex++;
-                    }
-                    else
-                    {
-                        AppendAbs(ed, Norm360(d)); seq++;
-                    }
-                }
-                foreach (var s in twirlSeqs) if (s >= first && s <= seq) AddTwirl(ed, s);
-                try { ed.RemakePath(true, true); } catch { }
             }
         }
 

@@ -124,17 +124,6 @@ namespace Sapphire
             StartCurve(res);
         }
 
-        // True when a curve exists and the tunables have moved away from what produced it.
-        internal static bool CurveStale
-        {
-            get
-            {
-                var res = _cache;
-                return res != null && res.Curve != null && !res.CurveRunning
-                    && (res.EmitKey != EmitKeyNow() || _decodeKey != DecodeKeyNow());
-            }
-        }
-
         private static string _decodeKey;
         private static string DecodeKeyNow()
         {
@@ -299,12 +288,6 @@ namespace Sapphire
             if (Status == State.Failed) return null;
             Begin();
             return null;
-        }
-
-        internal static void Invalidate()
-        {
-            _decoded = null; _decodedKey = null;
-            Reset();
         }
 
         // Main thread: apply whatever a worker has finished, if it still belongs to this request.

@@ -52,43 +52,11 @@ namespace Sapphire
         private static Canvas _railGameCanvas;
         private static readonly Vector3[] _railCorners = new Vector3[4];
 
-        // ── event dock state ──
-        private static GameObject _dockGo;
-        private static CanvasGroup _fadedEventsBar;
-        private static int _dockSig;
-        private static int _dockCooldown;
-        private static int _dockSelected = -2;
-        private static readonly List<RoundedRectGraphic> _dockCatBgs = new List<RoundedRectGraphic>();
-        private static readonly List<Color> _dockCatColors = new List<Color>();
-        // Event cells become persistent tools (like the pseudo tool) instead of one-shot inserts.
-        private static readonly List<RoundedRectGraphic> _dockEvtBgs = new List<RoundedRectGraphic>();
-        private static readonly List<int> _dockEvtTypes = new List<int>();
-        private static int _dockEvtSelected = int.MinValue;
-        // tall-category overflow: the event column scrolls inside a mask
-        private static RectTransform _dockEvtContent;
-        private static float _dockScroll, _dockScrollMax;
-
-        // The editor zooms on ANY wheel input — the ZoomCamera patch yields while the dock
-        // (with an overflowing column) is hovered so the wheel can scroll it.
-        internal static bool DockHovered
-        {
-            get
-            {
-                try
-                {
-                    return _dockGo != null && _dockGo.activeInHierarchy && _dockScrollMax > 0f
-                        && RectTransformUtility.RectangleContainsScreenPoint(
-                            (RectTransform)_dockGo.transform, Input.mousePosition, null);
-                }
-                catch { return false; }
-            }
-        }
-
         internal static void Tick()
         {
             var s = MainClass.Settings;
             scnEditor ed = null;
-            bool chipWant = false, railWant = false, dockWant = false;
+            bool chipWant = false, railWant = false;
             try
             {
                 ed = scnEditor.instance;
@@ -96,12 +64,9 @@ namespace Sapphire
                 bool master = MainClass.EditorSuiteOn;
                 chipWant = inEd && master && s != null && s.EditorFileChip;
                 railWant = inEd && master && s != null && s.EditorPanelRail;
-                // superseded July 18 by EditorEventSelector (native searchable palette) —
-                // the proxy dock stays as dead code until the selector has proven itself
-                dockWant = false;
             }
             catch { }
-            if (!chipWant && !railWant && !dockWant)
+            if (!chipWant && !railWant)
             {
                 if (_canvasGo != null && _canvasGo.activeSelf) { _canvasGo.SetActive(false); DestroyMenu(); }
                 // During play-testing keep the game chrome faded — the game re-shows it on
@@ -113,7 +78,6 @@ namespace Sapphire
                 {
                     RestoreBar();
                     RestoreTabs();
-                    RestoreEventsBar();
                 }
                 return;
             }
@@ -152,26 +116,16 @@ namespace Sapphire
                 if (_railGo != null && _railGo.activeSelf) _railGo.SetActive(false);
                 RestoreTabs();
             }
-
-            if (dockWant) TickDock(ed);
-            else
-            {
-                if (_dockGo != null && _dockGo.activeSelf) _dockGo.SetActive(false);
-                RestoreEventsBar();
-            }
         }
 
         internal static void Dispose()
         {
             RestoreBar();
             RestoreTabs();
-            RestoreEventsBar();
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
             _canvasGo = null; _canvasRect = null; _chipGo = null; _chipRect = null; _bandGo = null;
-            _chipLabel = null; _dot = null; _menuGo = null; _menuPanel = null; _menuClosing = false; _railGo = null; _dockGo = null;
-            _railBgs.Clear(); _railSig = 0; _railSelected = -2; _railGameCanvas = null; _dockSig = 0;
-            _dockCatBgs.Clear(); _dockCatColors.Clear(); _dockSelected = -2;
-            _dockEvtBgs.Clear(); _dockEvtTypes.Clear(); _dockEvtSelected = int.MinValue;
+            _chipLabel = null; _dot = null; _menuGo = null; _menuPanel = null; _menuClosing = false; _railGo = null;
+            _railBgs.Clear(); _railSig = 0; _railSelected = -2; _railGameCanvas = null;
             try { EditorToolbar.ClearEventTool(); } catch { }
             _shownName = null; _shownUnsaved = true;
         }
@@ -538,318 +492,6 @@ namespace Sapphire
             try { _fadedTabs.alpha = 1f; _fadedTabs.blocksRaycasts = true; _fadedTabs.interactable = true; }
             catch { }
             _fadedTabs = null;
-        }
-
-        // ── event dock ──────────────────────────────────────────────────────
-        // Sapphire port of the game's bottom event palette: category chips (borders in the
-        // timeline's category colors) over the current category's event buttons, icons and
-        // clicks proxied from the game's own bar, which fades out underneath. The dock
-        // rebuilds whenever the game swaps the button set (category change, selection).
-
-        private static void TickDock(scnEditor ed)
-        {
-            RectTransform bar = null;
-            try { bar = ed.levelEventsBar; } catch { }
-            // Fade before the cooldown gate so the game bar can't flash on re-shows.
-            if (bar != null) FadeEventsBar(bar.gameObject);
-            // Keyboard flow runs EVERY frame (GetKeyDown is missed behind the rebuild cooldown):
-            // digits pick the nth event of the current category; Enter stamps the selected tile.
-            TickDockKeys(ed);
-            // Wheel scrolls an overflowing event column while hovered.
-            if (_dockScrollMax > 0f && _dockEvtContent != null && DockHovered)
-            {
-                float wheel = MainClass.WheelY;
-                if (wheel != 0f)
-                {
-                    _dockScroll = Mathf.Clamp(_dockScroll - wheel * 40f, 0f, _dockScrollMax);
-                    _dockEvtContent.anchoredPosition = new Vector2(0f, _dockScroll);
-                }
-            }
-            if (--_dockCooldown > 0) return;
-            _dockCooldown = 10;
-            // No selection → the game hides its palette; match it.
-            if (bar == null || !bar.gameObject.activeInHierarchy)
-            {
-                if (_dockGo != null && _dockGo.activeSelf) _dockGo.SetActive(false);
-                return;
-            }
-
-            List<Button> cats = null, evts = null;
-            try
-            {
-                cats = ActiveButtons(ed.levelEventsBarCategories);
-                evts = ActiveButtons(ed.levelEventsBarButtons);
-            }
-            catch { }
-            if (cats == null || cats.Count == 0)
-            {
-                if (_dockGo != null && _dockGo.activeSelf) _dockGo.SetActive(false);
-                return;
-            }
-
-            // The game pools/reuses buttons across categories, so the signature includes
-            // icon sprites, not just instance ids.
-            int sig = cats.Count * 397 ^ (evts != null ? evts.Count : 0);
-            for (int i = 0; i < cats.Count; i++) sig = sig * 31 + cats[i].GetInstanceID();
-            if (evts != null)
-                for (int i = 0; i < evts.Count; i++)
-                {
-                    var sp = FindIconSprite(evts[i]);
-                    sig = sig * 31 + evts[i].GetInstanceID() * 7 + (sp != null ? sp.GetInstanceID() : 0);
-                }
-            if (sig != _dockSig || _dockGo == null)
-            {
-                _dockSig = sig;
-                BuildDock(cats, evts);
-            }
-            if (!_dockGo.activeSelf) _dockGo.SetActive(true);
-
-            // Selected-category indicator: the chip fills with its own category color.
-            int sel = -1;
-            try { sel = (int)ed.currentCategory; } catch { }
-            if (sel != _dockSelected)
-            {
-                _dockSelected = sel;
-                for (int i = 0; i < _dockCatBgs.Count; i++)
-                {
-                    if (_dockCatBgs[i] == null) continue;
-                    var cc = i < _dockCatColors.Count ? _dockCatColors[i] : Color.white;
-                    _dockCatBgs[i].color = i == sel
-                        ? new Color(cc.r, cc.g, cc.b, 0.4f)
-                        : UI.Theme.ButtonBg;
-                }
-            }
-
-            // Selected event TOOL: fill the picked event cell (mirrors EditorToolbar's active tool).
-            int evtSel = -1;
-            try { evtSel = EditorToolbar.EventTool; } catch { }
-            if (evtSel != _dockEvtSelected)
-            {
-                _dockEvtSelected = evtSel;
-                for (int i = 0; i < _dockEvtBgs.Count; i++)
-                {
-                    if (_dockEvtBgs[i] == null) continue;
-                    bool on = _dockEvtTypes[i] == evtSel && evtSel >= 0;
-                    _dockEvtBgs[i].color = on
-                        ? UI.Theme.Selected
-                        : UI.Theme.ButtonBg;
-                }
-            }
-
-            // Photoshop-style: left edge, top-aligned below the file chip row.
-            var r = (RectTransform)_dockGo.transform;
-            var pos = new Vector2(10f, -56f);
-            if (r.anchoredPosition != pos) r.anchoredPosition = pos;
-        }
-
-        private static void TickDockKeys(scnEditor ed)
-        {
-            // Digits and Enter both belong to a field being typed in (or just submitted), and 1–9
-            // to the quick editor's pick list while it's up.
-            if (UI.FieldNav.Typing || EditorQuickEdit.Picking) return;
-            try
-            {
-                if (ed.selectedFloors == null || ed.selectedFloors.Count == 0) return;
-            }
-            catch { return; }
-            for (int d = 0; d < 9 && d < _dockEvtTypes.Count; d++)
-            {
-                if (!Input.GetKeyDown(KeyCode.Alpha1 + d)) continue;
-                int type = _dockEvtTypes[d];
-                if (type < 0) continue;
-                string name;
-                try { name = ((ADOFAI.LevelEventType)type).ToString(); } catch { name = "event " + type; }
-                EditorToolbar.SelectEventTool(type, name);
-                break;
-            }
-            if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-                && !ArbitraryAngleInputOpen(ed))
-                EditorToolbar.StampOnSelectedTile();
-        }
-
-        // The game's arbitrary-angle entry confirms on the SAME Enter — stamping the armed
-        // event tool on top of it double-fires (tester: angle placement also pressed Twirl).
-        private static bool ArbitraryAngleInputOpen(scnEditor ed)
-        {
-            try
-            {
-                return ed.floorButtonArbitraryContainer != null
-                    && ed.floorButtonArbitraryContainer.activeInHierarchy;
-            }
-            catch { return false; }
-        }
-
-        private static List<Button> ActiveButtons(Transform root)
-        {
-            var list = new List<Button>();
-            if (root == null) return list;
-            foreach (var b in root.GetComponentsInChildren<Button>(true))
-                if (b != null && b.gameObject.activeInHierarchy) list.Add(b);
-            return list;
-        }
-
-        private static void BuildDock(List<Button> cats, List<Button> evts)
-        {
-            if (_dockGo != null) UnityEngine.Object.Destroy(_dockGo);
-            _dockCatBgs.Clear();
-            _dockCatColors.Clear();
-            _dockEvtBgs.Clear();
-            _dockEvtTypes.Clear();
-            _dockSelected = -2;
-            _dockEvtSelected = int.MinValue;
-
-            const float catSize = 34f, catGap = 6f, evtSize = 34f, evtGap = 6f, pad = 8f, colGap = 8f;
-            int nEvt = evts != null ? evts.Count : 0;
-            float catColH = cats.Count > 0 ? cats.Count * (catSize + catGap) - catGap : 0f;
-            float evtColH = nEvt > 0 ? nEvt * (evtSize + evtGap) - evtGap : 0f;
-            // Tall categories would run past the screen — cap to the space between the dock's
-            // top anchor (-56) and the timeline, and let the event column scroll inside a mask.
-            float maxColH = 1080f;
-            try { maxColH = _canvasRect.rect.height - 56f - 140f; } catch { }
-            float shownEvtH = Mathf.Min(evtColH, maxColH);
-            _dockScrollMax = Mathf.Max(0f, evtColH - shownEvtH);
-            _dockScroll = Mathf.Clamp(_dockScroll, 0f, _dockScrollMax);
-            float height = Mathf.Max(catColH, shownEvtH) + pad * 2f;
-            float width = pad * 2f + catSize + (nEvt > 0 ? colGap + evtSize : 0f);
-
-            _dockGo = new GameObject("EventDock", typeof(RectTransform));
-            _dockGo.transform.SetParent(_canvasGo.transform, false);
-            var r = (RectTransform)_dockGo.transform;
-            r.anchorMin = r.anchorMax = new Vector2(0f, 1f); // left edge, TOP-aligned (Adobe palette)
-            r.pivot = new Vector2(0f, 1f);
-            r.sizeDelta = new Vector2(width, height);
-            var bg = _dockGo.AddComponent<RoundedRectGraphic>();
-            bg.Radius = UI.Theme.Corner;
-            bg.color = UI.Theme.Panel;
-            bg.BorderWidth = 1f;
-            bg.BorderColor = UI.Theme.PanelBorder;
-            bg.raycastTarget = true; // toolbar: swallow clicks under it
-
-            // Category column down the left, tinted by the timeline's category palette
-            // (the game's order matches the LevelEventCategory enum); its column is centred
-            // against the taller of the two columns.
-            float catTop = -pad; // top-aligned (Adobe palette)
-            for (int i = 0; i < cats.Count; i++)
-            {
-                var cat = EditorEvents.CategoryColor((ADOFAI.LevelEventCategory)i);
-                var bg2 = MakeDockCell(cats[i], catSize,
-                    new Vector2(pad, catTop - i * (catSize + catGap)),
-                    new Color(cat.r, cat.g, cat.b, 0.85f));
-                _dockCatBgs.Add(bg2);
-                _dockCatColors.Add(cat);
-            }
-            // Current category's events in a column to the right of the categories. Each event is a
-            // persistent TOOL (pick it, then click tiles to keep inserting) rather than a one-shot.
-            scnEditor edNow = null; try { edNow = scnEditor.instance; } catch { }
-            float evtX = pad + catSize + colGap;
-
-            // masked viewport for the event column; its content shifts up when scrolled
-            var viewGo = new GameObject("EvtView", typeof(RectTransform));
-            viewGo.transform.SetParent(_dockGo.transform, false);
-            var vr = (RectTransform)viewGo.transform;
-            vr.anchorMin = vr.anchorMax = new Vector2(0f, 1f);
-            vr.pivot = new Vector2(0f, 1f);
-            vr.anchoredPosition = new Vector2(evtX, -pad);
-            vr.sizeDelta = new Vector2(evtSize, shownEvtH);
-            viewGo.AddComponent<RectMask2D>();
-            var contentGo = new GameObject("EvtContent", typeof(RectTransform));
-            contentGo.transform.SetParent(viewGo.transform, false);
-            _dockEvtContent = (RectTransform)contentGo.transform;
-            _dockEvtContent.anchorMin = _dockEvtContent.anchorMax = new Vector2(0f, 1f);
-            _dockEvtContent.pivot = new Vector2(0f, 1f);
-            _dockEvtContent.anchoredPosition = new Vector2(0f, _dockScroll);
-            _dockEvtContent.sizeDelta = new Vector2(evtSize, evtColH);
-
-            for (int i = 0; i < nEvt; i++)
-            {
-                int type = ResolveEventType(edNow, evts[i]);
-                var evtBg = MakeDockCell(evts[i], evtSize,
-                    new Vector2(0f, -i * (evtSize + evtGap)),
-                    UI.Theme.ButtonBg, type, _dockEvtContent);
-                _dockEvtBgs.Add(evtBg);
-                _dockEvtTypes.Add(type);
-            }
-        }
-
-        // Map a dock event cell (a game Button) back to its LevelEventType via the game's own
-        // eventButtons registry (LevelEventButton.button/.type are public). −1 if unknown.
-        private static int ResolveEventType(scnEditor ed, Button gameBtn)
-        {
-            try
-            {
-                if (ed == null || ed.eventButtons == null) return -1;
-                foreach (var kv in ed.eventButtons)
-                    foreach (var leb in kv.Value)
-                        if (leb != null && leb.button == gameBtn) return (int)leb.type;
-            }
-            catch { }
-            return -1;
-        }
-
-        private static RoundedRectGraphic MakeDockCell(Button gameBtn, float size, Vector2 topLeft, Color border, int eventType = -2, Transform parent = null)
-        {
-            var cellGo = new GameObject("Cell", typeof(RectTransform));
-            cellGo.transform.SetParent(parent != null ? parent : _dockGo.transform, false);
-            var cr = (RectTransform)cellGo.transform;
-            cr.anchorMin = cr.anchorMax = new Vector2(0f, 1f); // panel top-left origin
-            cr.pivot = new Vector2(0f, 1f);
-            cr.anchoredPosition = topLeft;
-            cr.sizeDelta = new Vector2(size, size);
-            var cellBg = cellGo.AddComponent<RoundedRectGraphic>();
-            cellBg.Radius = UI.Theme.Corner;
-            cellBg.color = UI.Theme.ButtonBg;
-            cellBg.BorderWidth = 1f;
-            cellBg.BorderColor = border;
-            cellBg.raycastTarget = true;
-
-            var sprite = FindIconSprite(gameBtn);
-            if (sprite != null)
-            {
-                var iconGo = new GameObject("Icon", typeof(RectTransform));
-                iconGo.transform.SetParent(cellGo.transform, false);
-                var ir = (RectTransform)iconGo.transform;
-                ir.anchorMin = Vector2.zero; ir.anchorMax = Vector2.one;
-                ir.offsetMin = new Vector2(5f, 5f); ir.offsetMax = new Vector2(-5f, -5f);
-                var img = iconGo.AddComponent<Image>();
-                img.sprite = sprite;
-                img.preserveAspect = true;
-                img.color = Color.white;
-                img.raycastTarget = false;
-            }
-
-            if (eventType >= 0)
-            {
-                int t = eventType;
-                string name = ((ADOFAI.LevelEventType)t).ToString();
-                UI.ClickHandler.Attach(cellGo, () => EditorToolbar.SelectEventTool(t, name));
-                UI.HoverTip.Attach(cellGo, EditorEventSelector.TypeName(t));
-            }
-            else
-            {
-                // Category chips (and events whose type couldn't be resolved) keep the one-shot proxy.
-                UI.ClickHandler.Attach(cellGo, () => ProxyClick(gameBtn.gameObject));
-            }
-            return cellBg;
-        }
-
-        private static void FadeEventsBar(GameObject barGo)
-        {
-            try
-            {
-                var cg = barGo.GetComponent<CanvasGroup>();
-                if (cg == null) cg = barGo.AddComponent<CanvasGroup>();
-                if (cg.alpha != 0f) { cg.alpha = 0f; cg.blocksRaycasts = false; } // interactable stays true
-                _fadedEventsBar = cg;
-            }
-            catch { }
-        }
-
-        private static void RestoreEventsBar()
-        {
-            if (_fadedEventsBar == null) return;
-            try { _fadedEventsBar.alpha = 1f; _fadedEventsBar.blocksRaycasts = true; _fadedEventsBar.interactable = true; }
-            catch { }
-            _fadedEventsBar = null;
         }
 
         // ── menu ────────────────────────────────────────────────────────────

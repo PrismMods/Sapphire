@@ -428,15 +428,15 @@ namespace Sapphire
                 var floors = ed != null ? ed.floors : null;
                 if (ed == null || ed.playMode || floors == null || _moveLast >= floors.Count || Input.GetKeyDown(KeyCode.Escape))
                 { _moveFirst = -1; return; }
-                float tile = TileSize();
+                float tile = GameCompat.TileSize;
                 Vector2 anchor = floors[_moveFirst].transform.position;
-                Vector2 d = (MouseWorld(ed) - anchor) / tile;
+                Vector2 d = (EditorTrackKit.MouseWorld(ed) - anchor) / tile;
                 _moveTiles = Keybinds.AltHeld ? d : new Vector2(Mathf.Round(d.x * 2f) / 2f, Mathf.Round(d.y * 2f) / 2f);
                 Vector2 shift = _moveTiles * tile;
                 var col = new Color(UI.Theme.Accent.r, UI.Theme.Accent.g, UI.Theme.Accent.b, 0.85f);
                 for (int i = _moveFirst; i <= _moveLast && i < _moveFirst + 256; i++)
                     if (floors[i] != null) Dot((Vector2)floors[i].transform.position + shift, 0.22f, col);
-                if (Input.GetMouseButtonDown(0) && !OverUi()) CommitMove(ed);
+                if (Input.GetMouseButtonDown(0) && !EditorTrackKit.OverUi()) CommitMove(ed);
             }
             finally
             {
@@ -475,34 +475,10 @@ namespace Sapphire
             _stash = null;
         }
 
-        private static float TileSize()
-        {
-            try { return scrController.instance.tileSize; } catch { return 1.5f; }
-        }
-
-        private static Vector2 MouseWorld(scnEditor ed)
-        {
-            Camera c = null;
-            try { c = ed.camera; } catch { }
-            if (c == null) c = Camera.main;
-            return c != null ? (Vector2)c.ScreenToWorldPoint(Input.mousePosition) : Vector2.zero;
-        }
-
-        private static bool OverUi()
-        {
-            try
-            {
-                var es = UnityEngine.EventSystems.EventSystem.current;
-                return es != null && es.IsPointerOverGameObject();
-            }
-            catch { return false; }
-        }
-
         // Pooled sprite dots, the world primitive EditorTrackKit's segment ghost uses.
         private static GameObject _root;
         private static readonly List<SpriteRenderer> _pool = new List<SpriteRenderer>();
         private static int _used;
-        private static Sprite _dot;
 
         private static void Dot(Vector2 p, float scale, Color col)
         {
@@ -514,7 +490,7 @@ namespace Sapphire
                 var go = new GameObject("Dot");
                 go.transform.SetParent(_root.transform, false);
                 sr = go.AddComponent<SpriteRenderer>();
-                sr.sprite = DotSprite();
+                sr.sprite = EditorTrackKit.DotSprite();
                 sr.sortingOrder = 32001;
                 if (_used < _pool.Count) _pool[_used] = sr; else _pool.Add(sr);
             }
@@ -523,23 +499,6 @@ namespace Sapphire
             sr.transform.position = new Vector3(p.x, p.y, 0f);
             sr.transform.localScale = Vector3.one * scale;
             if (sr.color != col) sr.color = col;
-        }
-
-        private static Sprite DotSprite()
-        {
-            if (_dot != null) return _dot;
-            const int S = 32;
-            var tex = new Texture2D(S, S, TextureFormat.ARGB32, false);
-            float rad = S * 0.5f - 1f, cx = S * 0.5f - 0.5f;
-            for (int y = 0; y < S; y++)
-                for (int x = 0; x < S; x++)
-                {
-                    float d = Mathf.Sqrt((x - cx) * (x - cx) + (y - cx) * (y - cx));
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(rad - d)));
-                }
-            tex.Apply();
-            _dot = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), S);
-            return _dot;
         }
 
         private static void Say(scnEditor ed, string msg)

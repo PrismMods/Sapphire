@@ -232,7 +232,6 @@ namespace Sapphire
                per-frame poll, because Unity drops letters while Option is held. */
             bool alt = KeyHeld(KeyCode.LeftAlt) || KeyHeld(KeyCode.RightAlt) || Input.GetKey(KeyCode.AltGr);
             bool pDown = KeyDown(KeyCode.P), dDown = KeyDown(KeyCode.D);
-            AltDiag(alt);
             PrismLib.Bootstrap.PrismSettingRows.Tick();
             TickStore();
             // The wheel has to be polled: this game's input module does not forward it to UI
@@ -324,26 +323,6 @@ namespace Sapphire
                 if (_debug != null) _debug.Toggle();
             }
             catch (Exception e) { SapphireLog.Log("[prism] debug window FAILED: " + e); }
-        }
-
-        /* One line, once per Alt press, naming every key the runtime reports while Alt is held.
-           The game disables exception capturing and Unity's macOS key handling is the suspect, so
-           guessing at it from here is hopeless — this says what actually arrives. */
-        private static bool _altWas;
-
-        private static void AltDiag(bool alt)
-        {
-            // What goes DOWN while Alt is held is the actual question — the rising edge only
-            // showed keys that were already pressed.
-            if (alt && Input.anyKeyDown)
-            {
-                var seen = "";
-                foreach (KeyCode k in Enum.GetValues(typeof(KeyCode)))
-                    if (Input.GetKeyDown(k) && (k < KeyCode.Mouse0 || k > KeyCode.Mouse6))
-                        seen += (seen.Length > 0 ? " " : "") + k;
-                if (seen.Length > 0) SapphireLog.Log("[prism] alt+" + seen);
-            }
-            _altWas = alt;
         }
 
         /* Window geometry outlives the session. A flat key=value file beside the mod's own data,

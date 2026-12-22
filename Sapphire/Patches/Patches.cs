@@ -794,7 +794,7 @@ namespace Sapphire
                    !PrismLib.UI.Toolkit.Ui.PointerOverWindow(Input.mousePosition)
                 && !(PrismBridge.Available && PrismBridge.PointerOverAnyUi())
                 && !UI.PanelKit.AnyPanelHovered()
-                && !EditorEvents.TimelineHovered && !EditorHelp.IsOpen && !EditorChrome.DockHovered
+                && !EditorEvents.TimelineHovered && !EditorHelp.IsOpen
                 && !EditorGraph.PanelHovered && !EditorEasePicker.IsOpen && !EditorBezier.IsOpen
                 && !EditorEventSelector.Hovered && !EditorEventPanel.Hovered && !EditorLevelMenu.Hovered
                 && !EditorDecoInspector.Hovered && !EditorBulkEdit.Hovered;

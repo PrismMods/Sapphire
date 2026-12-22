@@ -123,7 +123,6 @@ namespace Sapphire
         [System.Xml.Serialization.XmlIgnore] public bool EditorNativeInspector => FeatEventPanels;
         [System.Xml.Serialization.XmlIgnore] public bool EditorEventDock => FeatEventPanels;
         [System.Xml.Serialization.XmlIgnore] public bool EditorEventInspector => FeatEventPanels;
-        [System.Xml.Serialization.XmlIgnore] public bool EditorTopToolbar => FeatToolsSapphire;
         [System.Xml.Serialization.XmlIgnore] public bool EditorTileActions => FeatToolsSapphire;
         [System.Xml.Serialization.XmlIgnore] public bool EditorPopupBox => FeatToolsSapphire;
         [System.Xml.Serialization.XmlIgnore] public bool EditorFileChip => FeatFileBar;

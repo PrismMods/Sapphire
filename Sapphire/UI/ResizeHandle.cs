@@ -177,22 +177,6 @@ namespace Sapphire.UI
             if (grip) BuildGrip(panel);
         }
 
-        /* WIDTH ONLY, for the tool palettes: their height is content-driven (PanelKit.SetHeight
-           rewrites it on every rebuild), so a vertical handle would hand the user a size that
-           vanishes on the next click. Left/right edges plus a grip cue on the right edge. */
-        public static void AttachWidth(RectTransform panel, float minW)
-        {
-            if (panel.Find("Resize_Right") != null) return;
-            Make(panel, ResizeEdge.Left, minW, 0f);
-            var right = Make(panel, ResizeEdge.Right, minW, 0f);
-            /* Right normally stops short of the BR corner to leave room for the BottomRight
-               handle — which a width-only panel never gets, so that inset would make the corner
-               grip a dead zone. Let the right edge own the corner instead, and use the SAME
-               staircase cue as every other panel rather than a 3-dot sliver nobody finds. */
-            right.offsetMin = new Vector2(right.offsetMin.x, 0f);
-            BuildGrip(panel);
-        }
-
         // The visible bottom-right resize cue (the Alt+E panel's dot staircase): 3-2-1 dots
         // pointing into the corner, raycast-transparent so the BR handle under it gets drags.
         public static void BuildGrip(RectTransform panel)
