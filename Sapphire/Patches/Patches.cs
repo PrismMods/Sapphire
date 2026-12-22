@@ -117,6 +117,26 @@ namespace Sapphire
             }
         }
 
+        // New Level: straight to its song settings. SaveLevelAs runs inside only once a file is picked.
+        [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.NewLevel))]
+        private static class NewLevelSongPatch
+        {
+            internal static bool Running, Picked;
+            private static void Prefix() { Running = true; Picked = false; }
+            private static void Finalizer()
+            {
+                Running = false;
+                if (!Picked || !EditorLevelMenu.TabAvailable()) return;
+                try { EditorLevelMenu.ShowSong(); } catch (Exception e) { SapphireLog.Log("New level: " + e.Message); }
+            }
+        }
+
+        [HarmonyPatch(typeof(scnEditor), nameof(scnEditor.SaveLevelAs))]
+        private static class NewLevelPickedPatch
+        {
+            private static void Prefix() { if (NewLevelSongPatch.Running) NewLevelSongPatch.Picked = true; }
+        }
+
         // Esc that closes Sapphire's file menu must not also toggle the game's file-actions panel.
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.ToggleFileActionsPanelEditorAction), "Execute")]
         private static class FileMenuEscPatch

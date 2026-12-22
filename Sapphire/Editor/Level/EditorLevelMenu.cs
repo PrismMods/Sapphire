@@ -65,6 +65,8 @@ namespace Sapphire
         internal static PanelKit Kit => K;
         internal static void SetOpen(bool v) { if (v) Open(); else Close(); }
         internal static void Open() { _open = true; }
+        // A new level starts with its song: BPM, offset and the file are the first things it needs.
+        internal static void ShowSong() { _tab = 0; _scroll = 0f; _sig = 0; PanelKit.Reveal(K); }
         internal static void Close() { _open = false; _sig = 0; }
 
         private static readonly EventRows.Ctx _ctx = new EventRows.Ctx

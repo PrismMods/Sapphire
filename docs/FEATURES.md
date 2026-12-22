@@ -427,6 +427,7 @@ key-count variants, inserted as a repeating pseudo. Docked in a side panel, or n
 ## Level settings & decorations
 
 The level-settings panel is Sapphire-native, rendered from the game's own property registry.
+**New level** in the File menu opens it on the song settings.
 It lives in the left sidebar as a tab next to the event palette — the tab strip above the
 sidebar switches between them, and clicking the open tab collapses the sidebar to a vertical
 edge rail carrying the tab names (Korean names stand upright, one syllable per line; English

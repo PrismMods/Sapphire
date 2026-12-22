@@ -499,6 +499,15 @@ namespace Sapphire.UI
             }
         }
 
+        // Bring a window up from code: its tab when it sits on a rail (the others there fold), else as it is.
+        internal static void Reveal(PanelKit kit)
+        {
+            var t = TabFor(kit);
+            if (t == null) return;
+            if (t.Side != 0) SelectTab(t, t.Side);
+            else { t.SetOpen(true); kit.BringToFront(); }
+        }
+
         private static bool _selecting;   // true only for a rail click, where re-clicking collapses
 
         private static void ClickTab(int side, int slot)
