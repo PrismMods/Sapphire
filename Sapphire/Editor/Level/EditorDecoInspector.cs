@@ -55,10 +55,20 @@ namespace Sapphire
             // AfterCommit fires for every committed edit (toggle, enum, or text like `tag`) —
             // unlike MarkDirty, CommitText doesn't call that. Null _built here so a same-evt
             // edit still rebuilds the shell and picks up the new title (e.g. tag changed).
-            AfterCommit = (ed, evt, pi) => { _multi.Spread(evt); try { ed.UpdateDecorationObjects(); } catch { } _built = null; },
+            AfterCommit = (ed, evt, pi) => { _multi.Spread(evt); try { Redraw(ed, evt); } catch { } _built = null; },
             Mixed = key => _multi.Mixed(key),
             LabelBeside = true,
         };
+
+        /* Only what changed, as the game's own inspector does: rebuilding every decoration for one field
+           froze a level with thousands of them. Each call searches for its object, so a big selection is
+           still one rebuild. */
+        private static void Redraw(scnEditor ed, ADOFAI.LevelEvent evt)
+        {
+            if (_multi.Rest.Count > 100) { ed.UpdateDecorationObjects(); return; }
+            ed.UpdateDecorationObject(evt);
+            foreach (var e in _multi.Rest) ed.UpdateDecorationObject(e);
+        }
 
         internal static void Tick()
         {

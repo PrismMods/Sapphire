@@ -1194,8 +1194,8 @@ namespace Sapphire
                 ADOFAI.PropertyInfo pi;
                 try { if (info != null && info.propertiesInfo.TryGetValue(k, out pi) && GameCompat.AffectsPath(pi)) path = true; } catch { }
             }
-            try { if (path) ed.RemakePath(true, true); else ed.ApplyEventsToFloors(); } catch { }
-            try { ed.UpdateDecorationObjects(); } catch { }
+            // Decorations stand on tiles, so only a moved path needs them rebuilt.
+            try { if (path) { ed.RemakePath(true, true); ed.UpdateDecorationObjects(); } else ed.ApplyEventsToFloors(); } catch { }
             try { ed.ShowNotification(string.Format(Loc.T("Edited {0} settings on {1} events"), keys.Count, n), null, 2f); } catch { }
             CloseDetail();
         }

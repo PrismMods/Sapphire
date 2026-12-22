@@ -512,9 +512,8 @@ namespace Sapphire
         {
             try
             {
-                var dec = ed.AddDecoration(type);   // append at end, returns the new event
+                var dec = ed.AddDecoration(type);   // append at end, returns the new event, and makes its object
                 if (dec != null && _icons && _cwd != 0) DecoFolders.Put(ed, dec, _cwd);   // made in the open folder
-                ed.UpdateDecorationObjects();
                 // A fresh deco is untagged and tag folders start COLLAPSED — without this the
                 // new item (and its inspector) is invisible and the add looks like a no-op.
                 if (dec != null) { ExpandFor(ed, dec); SelectOnly(ed, dec); }
