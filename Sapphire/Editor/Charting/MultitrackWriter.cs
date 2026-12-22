@@ -170,7 +170,7 @@ namespace Sapphire
             pos = off = 1f;
             if (!m.Camera) return;
             double p, o;
-            MultitrackLayout.CameraUnits(ed.levelData.camZoom, scrController.instance.tileSize, out p, out o);
+            MultitrackLayout.CameraUnits(ed.levelData.camZoom, GameCompat.TileSize, out p, out o);
             pos = (float)p; off = (float)o;
         }
 
@@ -285,7 +285,7 @@ namespace Sapphire
                 /* The orbit pivot: on a camera placement it is in screen units instead of tiles (not
                    x tileSize, scrDecoration.Setup) AND shifts the decoration's screen spot by itself
                    (UpdateScreenClamp adds it unrotated), so the position takes that back. */
-                float pivot = p == 1 ? (m.Camera ? scrController.instance.tileSize : 1f) : 0f;
+                float pivot = p == 1 ? (m.Camera ? GameCompat.TileSize : 1f) : 0f;
                 var at = new Vector2((float)m.OriginX, (float)m.OriginY) * PosUnit;
                 if (m.Camera) at.x -= pivot;
                 Set(d, "position", at, ref ch);
@@ -341,11 +341,17 @@ namespace Sapphire
            orphan LevelEvent. */
         internal static void AfterRemovals(scnEditor ed, bool selectionChanged)
         {
-            try { ed.propertyControlDecorationsList.OnDecorationUpdate(); } catch { }
+            // each names a member that older builds lack, so each is a method of its own: the miss stays inside its try
+            try { ListChanged(ed); } catch { }
             if (!selectionChanged) return;
-            try { ed.decTransformGizmo.UpdateGizmosVisibility(); } catch { }
+            try { GizmoChanged(ed); } catch { }
             try { ed.levelEventsPanel.HideAllInspectorTabs(); } catch { }
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void ListChanged(scnEditor ed) => ed.propertyControlDecorationsList.OnDecorationUpdate();
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void GizmoChanged(scnEditor ed) => ed.decTransformGizmo.UpdateGizmosVisibility();
 
         // ── events ─────────────────────────────────────────────────────
 

@@ -78,7 +78,7 @@ namespace Sapphire
 
         private static void SettingsAfterCommit(scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi)
         {
-            try { if (pi != null && pi.affectsPath) ed.RemakePath(true, true); } catch { }
+            try { if (GameCompat.AffectsPath(pi)) ed.RemakePath(true, true); } catch { }
             try { ed.UpdateSongAndLevelSettings(); } catch { } // settings' ApplyEventsToFloors analog
         }
 

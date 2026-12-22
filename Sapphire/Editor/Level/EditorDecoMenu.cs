@@ -477,6 +477,10 @@ namespace Sapphire
         private static float _lastClickT;
 
         // inspector: a selection retargets an open inspector (open: opens it), none closes it.
+        // Before 2.8 the game has no such list to refresh.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void RefreshGameList(scnEditor ed) => ed.propertyControlDecorationsList.RefreshItemsList(false);
+
         private static void ApplySelection(scnEditor ed, bool inspector, bool open = false)
         {
             Batching = true;
@@ -488,7 +492,7 @@ namespace Sapphire
             }
             catch (Exception ex) { SapphireLog.Log("Deco select failed: " + ex.Message); }
             finally { Batching = false; }
-            try { ed.propertyControlDecorationsList.RefreshItemsList(false); } catch { }
+            try { RefreshGameList(ed); } catch { }
             if (inspector)
             {
                 var lead = Lead();

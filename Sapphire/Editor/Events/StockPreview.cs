@@ -120,7 +120,7 @@ namespace Sapphire
             if (evs == null || evs.Count == 0) return;
             int seq = TargetFloor(ed);
             if (seq < 0) return;
-            try { _ts = ADOBase.controller.tileSize; } catch { _ts = 1.5f; }
+            _ts = GameCompat.TileSize;
             _cam = null;
             try { _cam = ed.camera; } catch { }
             if (_cam == null) _cam = Camera.main;

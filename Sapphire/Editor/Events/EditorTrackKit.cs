@@ -387,8 +387,7 @@ namespace Sapphire
             var secs = main.ConvertAll(t => t.Sec);
             var same = new int[floors.Count];
             for (int i = 0; i < same.Length; i++) same[i] = i;
-            float ts = 1.5f;
-            try { ts = scrController.instance.tileSize; } catch { }
+            float ts = GameCompat.TileSize;
             foreach (var s in spans)
             {
                 int h = s[0], l = s[1];
@@ -592,10 +591,7 @@ namespace Sapphire
 
         // ── helpers ─────────────────────────────────────────────────────────
 
-        private static float Tile()
-        {
-            try { return scrController.instance.tileSize; } catch { return 1.5f; }
-        }
+        private static float Tile() => GameCompat.TileSize;
 
         private static Camera Cam(scnEditor ed)
         {

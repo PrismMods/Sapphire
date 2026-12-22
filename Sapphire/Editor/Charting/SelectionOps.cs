@@ -366,7 +366,7 @@ namespace Sapphire
         private static List<object> Enc(List<LevelEvent> evs)
         {
             var l = new List<object>();
-            if (evs != null) foreach (var e in evs) if (e != null) l.Add(e.Encode(false));
+            if (evs != null) foreach (var e in evs) if (e != null) l.Add(GameCompat.EncodeEvent(e));
             return l;
         }
 

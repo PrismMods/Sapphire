@@ -1652,7 +1652,7 @@ namespace Sapphire
             float k = 1f;
             try
             {
-                var sc = scrCamera.instance;
+                var sc = GameCompat.Camera;
                 if (!s.EditorPadAngleFixedSize && sc != null) k = 1f / Mathf.Max(0.05f, sc.userSizeMultiplier * sc.zoomSize);
             }
             catch { }

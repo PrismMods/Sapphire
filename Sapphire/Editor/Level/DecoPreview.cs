@@ -81,7 +81,11 @@ namespace Sapphire
             catch { return null; }
         }
 
-        private static Sprite TypeIcon(ADOFAI.LevelEvent evt)
+        // Taken from the game's decoration list, which came with particles.
+        private static Sprite TypeIcon(ADOFAI.LevelEvent evt) => GameCompat.HasParticles ? ListIcon(evt) : null;
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static Sprite ListIcon(ADOFAI.LevelEvent evt)
         {
             try
             {
@@ -165,11 +169,7 @@ namespace Sapphire
                 if (vd.hitboxRenderer != null) Skip(vd.hitboxRenderer.gameObject);
             }
             if (dec is scrTextDecoration td && td.bordersRenderer != null) Skip(td.bordersRenderer.gameObject);
-            if (dec is scrParticleDecoration pd)
-            {
-                Skip(pd.gizmo);
-                if (pd.selectionBorders != null) Skip(pd.selectionBorders.gameObject);
-            }
+            if (GameCompat.HasParticles) SkipParticle(dec);
 
             bool any = false;
             foreach (var r in root.GetComponentsInChildren<Renderer>())
@@ -188,6 +188,14 @@ namespace Sapphire
                 foreach (var c in _corners) { if (!any) { b = new Bounds(c, Vector3.zero); any = true; } else b.Encapsulate(c); }
             }
             return any && Mathf.Max(b.size.x, b.size.y) >= 1e-3f;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void SkipParticle(scrDecoration dec)
+        {
+            if (!(dec is scrParticleDecoration pd)) return;
+            Skip(pd.gizmo);
+            if (pd.selectionBorders != null) Skip(pd.selectionBorders.gameObject);
         }
 
         private static void Render(Transform root, Bounds b, RenderTexture rt)

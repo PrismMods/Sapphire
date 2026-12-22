@@ -47,8 +47,14 @@ namespace Sapphire
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             if (ed == null || ed.playMode || UseRT == null) return;
-            var cam = scrCamera.instance;
-            if (cam == null) return;
+            var cam = GameCompat.Camera;
+            if (cam != null) Switch(cam);
+        }
+
+        // Apart: before 2.8 the camera has no render texture to switch (UseRT is null there).
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void Switch(scrCamera cam)
+        {
             bool want = H < Screen.height, on = (bool)UseRT.GetValue(cam);
             if (on != want) cam.SetupRTCam(want);
         }
@@ -117,6 +123,7 @@ namespace Sapphire
         [HarmonyPatch(typeof(scrCamera), "camRTNeedsRecreation", MethodType.Getter)]
         private static class NeedsRecreationPatch
         {
+            private static bool Prepare() => UseRT != null;
             private static void Postfix(RenderTexture ___camRT, ref bool __result)
             {
                 __result = ___camRT == null || ___camRT.width != W || ___camRT.height != H;
@@ -129,6 +136,7 @@ namespace Sapphire
         [HarmonyPatch(typeof(scrCamera), "Update")]
         private static class UpdatePatch
         {
+            private static bool Prepare() => UseRT != null;
             private static void Postfix(scrCamera __instance, ref RenderTexture ___camRT, bool ___useRTCam, MeshRenderer ___camQuadMesh)
             {
                 var old = ___camRT;

@@ -84,9 +84,7 @@ namespace Sapphire
                 // dedicated panels, and Sapphire hides those panels — skipping them dropped 18
                 // rows (MoveCamera's randomization block, SetFilterAdvanced.targetType, …) with
                 // no fallback UI anywhere.
-                bool shown = true;
-                try { shown = pi.CheckIfShown(evt, null); } catch { }
-                if (!shown) continue;
+                if (!GameCompat.Shown(pi, evt)) continue;
                 object val;
                 if (!data.TryGetValue(key, out val)) continue;
                 y = PropertyRow(c, ed, evt, pi, key, val, y);
@@ -185,7 +183,7 @@ namespace Sapphire
                     if (pi.invisible) continue;
                     var pt = pi.type;
                     if (pt == ADOFAI.PropertyType.Note || pt == ADOFAI.PropertyType.Export || pt == ADOFAI.PropertyType.ParticlePlayback) continue;
-                    if (!pi.CheckIfShown(evt, null)) continue;
+                    if (!GameCompat.Shown(pi, evt)) continue;
                     bool off;
                     if (evt.disabled != null && evt.disabled.TryGetValue(key, out off) && off) continue;
                 }
@@ -266,7 +264,7 @@ namespace Sapphire
             float chipW = opMode != null ? ModeW + Gap : 0f;
             bool beside = c.LabelBeside && !longText && !(val is bool)
                 && !(val is Tuple<float, float>) && !(val is Tuple<Vector2, Vector2>)
-                && !(val is ADOFAI.Editor.Models.SerializedMinMaxGradient)
+                && !EventRowsParticle.IsGradient(val)
                 && w - lw - Gap - chipW >= (val is Vector2 || val is Tuple<int, TileRelativeTo> ? 140f : 100f);
             // Enabled + can-disable: clicking the label also toggles (a transparent hit over the
             // label only — clear of the field).
@@ -435,8 +433,8 @@ namespace Sapphire
                 return EventRowsParticle.FloatPairRow(c, ed, e2, p2, k, fpv, lbl, lblCol, x, w, y);
             if (val is Tuple<Vector2, Vector2> vrv)
                 return EventRowsParticle.Vector2RangeRow(c, ed, e2, p2, k, vrv, lbl, lblCol, x, w, y);
-            if (val is ADOFAI.Editor.Models.SerializedMinMaxGradient mmg)
-                return EventRowsParticle.GradientRow(c, ed, e2, p2, k, mmg, lbl, lblCol, x, w, y);
+            if (EventRowsParticle.IsGradient(val))
+                return EventRowsParticle.GradientRow(c, ed, e2, p2, k, val, lbl, lblCol, x, w, y);
 
             bool isColor = false;
             try { isColor = pi.controlType.ToString().IndexOf("Color", StringComparison.OrdinalIgnoreCase) >= 0; }

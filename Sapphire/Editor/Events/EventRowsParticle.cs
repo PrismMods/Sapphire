@@ -340,11 +340,17 @@ namespace Sapphire
             return outArr;
         }
 
+        // The gradient type came with particles: callers ask here, so none of them names it.
+        internal static bool IsGradient(object v) => GameCompat.HasParticles && Gradient(v);
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static bool Gradient(object v) => v is ADOFAI.Editor.Models.SerializedMinMaxGradient;
+
         // [label] / [mode ▾] / colour hex rows or stop lists, by mode
         internal static float GradientRow(EventRows.Ctx c, scnEditor ed, ADOFAI.LevelEvent evt,
-            ADOFAI.PropertyInfo pi, string key, ADOFAI.Editor.Models.SerializedMinMaxGradient val,
+            ADOFAI.PropertyInfo pi, string key, object boxed,
             string lbl, Color lblCol, float x, float w, float y)
         {
+            var val = (ADOFAI.Editor.Models.SerializedMinMaxGradient)boxed;
             EventRows.Label(c.Content, lbl, x, y, w, 16f, lblCol); y -= 18f;
 
             var modes = (ParticleSystemGradientMode[])Enum.GetValues(typeof(ParticleSystemGradientMode));

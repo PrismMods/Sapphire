@@ -467,6 +467,9 @@ namespace Sapphire
             // EditorCopyPanel's Mirror buttons: turn the events even with the setting off.
             internal static bool Force;
 
+            // The game's own list (FloorHelper.TransformOperation) only exists from 3.3.
+            internal enum Turned { Cw90, Cw180, Cw270, VerticalFlip, HorizontalFlip }
+
             private static readonly string[] PosKeys = { "position", "positionOffset" };
 
             internal sealed class State
@@ -475,7 +478,7 @@ namespace Sapphire
                 internal List<MultitrackWriter.Entry> Tracks;
             }
 
-            internal static State Begin(scnEditor ed, ADOFAI.FloorHelper.TransformOperation op)
+            internal static State Begin(scnEditor ed, Turned op)
             {
                 try
                 {
@@ -484,11 +487,11 @@ namespace Sapphire
                     var floors = ed.selectedFloors;
                     // The game's own early-outs: nothing turns at seqID 0, nor while the path is locked (rotate).
                     if (floors == null || floors.Count == 0 || floors[0] == null || floors[0].seqID == 0) return null;
-                    bool rotate = op <= ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270;
+                    bool rotate = op <= Turned.Cw270;
                     if (rotate && ed.lockPathEditing) return null;
                     // Quartz's custom rotation angle turns the tiles by its own angle, not 90°: leave those turns alone.
-                    bool quarter = op == ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation90
-                                || op == ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270;
+                    bool quarter = op == Turned.Cw90
+                                || op == Turned.Cw270;
                     if (quarter && QuartzFlag("ShouldCustomAngleRotation")) return null;
 
                     var sel = new HashSet<int>();
@@ -517,10 +520,10 @@ namespace Sapphire
                         catch (Exception ex) { SapphireLog.Log("SelectionTurn: " + h.Key.eventType + "." + h.Value + ": " + ex.Message); }
                     }
                     // A horizontal flip = a vertical one (across x) plus a half turn.
-                    bool mirror = op >= ADOFAI.FloorHelper.TransformOperation.VerticalFlip;
-                    double by = op == ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation90 ? -90
-                              : op == ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270 ? 90
-                              : op == ADOFAI.FloorHelper.TransformOperation.VerticalFlip ? 0 : 180;
+                    bool mirror = op >= Turned.VerticalFlip;
+                    double by = op == Turned.Cw90 ? -90
+                              : op == Turned.Cw270 ? 90
+                              : op == Turned.VerticalFlip ? 0 : 180;
                     foreach (var t in tracks) t.Model.Reorient(mirror, by);
                     return st;
                 }
@@ -553,14 +556,14 @@ namespace Sapphire
             }
 
             // Angles count counter-clockwise from +x; a clockwise turn is angle - 90 (FloorHelper.RotateBy90).
-            internal static Vector2 Turn(Vector2 v, ADOFAI.FloorHelper.TransformOperation op)
+            internal static Vector2 Turn(Vector2 v, Turned op)
             {
                 switch (op)
                 {
-                    case ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation90: return new Vector2(v.y, -v.x);
-                    case ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation180: return new Vector2(-v.x, -v.y);
-                    case ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270: return new Vector2(-v.y, v.x);
-                    case ADOFAI.FloorHelper.TransformOperation.VerticalFlip: return new Vector2(v.x, -v.y);
+                    case Turned.Cw90: return new Vector2(v.y, -v.x);
+                    case Turned.Cw180: return new Vector2(-v.x, -v.y);
+                    case Turned.Cw270: return new Vector2(-v.y, v.x);
+                    case Turned.VerticalFlip: return new Vector2(v.x, -v.y);
                     default: return new Vector2(-v.x, v.y);
                 }
             }
@@ -593,8 +596,8 @@ namespace Sapphire
         {
             private static void Prefix(scnEditor __instance, bool horizontal, out SelectionTurn.State __state)
                 => __state = SelectionTurn.Begin(__instance, horizontal
-                    ? ADOFAI.FloorHelper.TransformOperation.HorizontalFlip
-                    : ADOFAI.FloorHelper.TransformOperation.VerticalFlip);
+                    ? SelectionTurn.Turned.HorizontalFlip
+                    : SelectionTurn.Turned.VerticalFlip);
 
             private static void Postfix(scnEditor __instance, SelectionTurn.State __state) => SelectionTurn.Finish(__instance, __state);
             private static void Finalizer(SelectionTurn.State __state) => SelectionTurn.End(__state);
@@ -605,8 +608,8 @@ namespace Sapphire
         {
             private static void Prefix(scnEditor __instance, bool CW, out SelectionTurn.State __state)
                 => __state = SelectionTurn.Begin(__instance, CW
-                    ? ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation90
-                    : ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation270);
+                    ? SelectionTurn.Turned.Cw90
+                    : SelectionTurn.Turned.Cw270);
 
             private static void Postfix(scnEditor __instance, SelectionTurn.State __state) => SelectionTurn.Finish(__instance, __state);
             private static void Finalizer(SelectionTurn.State __state) => SelectionTurn.End(__state);
@@ -616,7 +619,7 @@ namespace Sapphire
         private static class RotateSelection180TurnPatch
         {
             private static void Prefix(scnEditor __instance, out SelectionTurn.State __state)
-                => __state = SelectionTurn.Begin(__instance, ADOFAI.FloorHelper.TransformOperation.ClockwiseRotation180);
+                => __state = SelectionTurn.Begin(__instance, SelectionTurn.Turned.Cw180);
 
             private static void Postfix(scnEditor __instance, SelectionTurn.State __state) => SelectionTurn.Finish(__instance, __state);
             private static void Finalizer(SelectionTurn.State __state) => SelectionTurn.End(__state);

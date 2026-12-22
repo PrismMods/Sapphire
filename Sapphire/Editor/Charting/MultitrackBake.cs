@@ -70,7 +70,7 @@ namespace Sapphire
         internal static string Encode(IEnumerable<LevelEvent> evs)
         {
             var arr = new List<object>();
-            foreach (var e in evs) if (e != null) arr.Add(e.Encode(false));
+            foreach (var e in evs) if (e != null) arr.Add(GameCompat.EncodeEvent(e));
             return arr.Count == 0 ? "" : GDMiniJSON.Json.Serialize(arr);
         }
 

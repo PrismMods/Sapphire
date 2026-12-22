@@ -258,9 +258,7 @@ namespace Sapphire
                     y = EventRowsParticle.PlaybackRow(_ctx, _evt, Pad, _ctx.PanelW - Pad * 2f, y);
                 else
                 {
-                    bool shown = true;
-                    try { shown = pi.CheckIfShown(_evt, null); } catch { }
-                    if (!shown) continue;
+                    if (!GameCompat.Shown(pi, _evt)) continue;
                     object val;
                     if (!data.TryGetValue(kvp.Key, out val)) continue;
                     y = EventRows.PropertyRow(_ctx, ed, _evt, pi, kvp.Key, val, y);

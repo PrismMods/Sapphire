@@ -1192,7 +1192,7 @@ namespace Sapphire
             foreach (var k in keys)
             {
                 ADOFAI.PropertyInfo pi;
-                try { if (info != null && info.propertiesInfo.TryGetValue(k, out pi) && pi.affectsPath) path = true; } catch { }
+                try { if (info != null && info.propertiesInfo.TryGetValue(k, out pi) && GameCompat.AffectsPath(pi)) path = true; } catch { }
             }
             try { if (path) ed.RemakePath(true, true); else ed.ApplyEventsToFloors(); } catch { }
             try { ed.UpdateDecorationObjects(); } catch { }
@@ -1599,7 +1599,7 @@ namespace Sapphire
         internal static void EventAfterCommit(scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi)
         {
             bool path = false, floors = false;
-            try { path = pi != null && pi.affectsPath; } catch { }
+            try { path = GameCompat.AffectsPath(pi); } catch { }
             try { floors = pi != null && pi.affectsFloors; } catch { }
             try
             {

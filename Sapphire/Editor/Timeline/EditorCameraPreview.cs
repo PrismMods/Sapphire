@@ -45,8 +45,19 @@ namespace Sapphire
         private static Vector3 _sParent, _sLocal; private static Quaternion _sRot;
         private static float _sSize, _sZoom, _sUser, _sAngle, _sTimer;
         private static bool _sEnabled, _sFollow, _sSkip, _sLegacy;
-        private static Vector2 _sFrom, _sPos, _sTo, _sLastRel;
-        private static CamMovementType _sLastType; private static int _sLastTile; private static scrPlanet _sPlanet;
+        private static Vector2 _sLastRel;
+        private static CamMovementType _sLastType; private static int _sLastTile;
+
+        // By name: 2.x has these positions as Vector3 and neither furthestPlanet nor skipUpdate.
+        private static readonly FieldInfo[] Loose = System.Array.ConvertAll(new[] { "frompos", "pos", "topos", "furthestPlanet" }, n => typeof(scrCamera).GetField(n));
+        private static readonly object[] _sLoose = new object[Loose.Length];
+        private static readonly FieldInfo _skipField = typeof(scrCamera).GetField("skipUpdate");
+        // 2.x's camera doesn't update in the paused editor, so there is nothing to hold back.
+        private static bool Skip
+        {
+            get => _skipField != null && (bool)_skipField.GetValue(_cam);
+            set { _skipField?.SetValue(_cam, value); }
+        }
 
         internal static bool Playing => _active;
         // The keyframe fired last, for the camera card.
@@ -57,6 +68,7 @@ namespace Sapphire
         internal static void Play(LevelEvent from, bool toEnd, bool gaps, bool audio)
         {
             Stop();
+            if (!GameCompat.EffectsReady) return;
             try { Begin(from, toEnd, gaps, audio); }
             catch (Exception ex) { SapphireLog.Log("CameraPreview: start failed: " + ex); Stop(); }
         }
@@ -83,7 +95,7 @@ namespace Sapphire
             try
             {
                 // In play the camera tweens are the game's own and it has set the camera up itself.
-                if (play) { if (_cam != null) _cam.skipUpdate = _sSkip; }
+                if (play) { if (_cam != null) Skip = _sSkip; }
                 else { KillTweens(); Put(); }
             }
             catch (Exception ex) { SapphireLog.Log("CameraPreview: restore failed: " + ex); }
@@ -94,7 +106,7 @@ namespace Sapphire
             var ed = scnEditor.instance;
             var floors = ed != null ? ed.floors : null;
             var ld = scnGame.instance != null ? scnGame.instance.levelData : null;
-            _cam = scrCamera.instance; _vfx = scrVfxPlus.instance;
+            _cam = GameCompat.Camera; _vfx = scrVfxPlus.instance;
             if (ed == null || ed.playMode || floors == null || floors.Count == 0 || ld == null || _cam == null || _vfx == null) return;
             _camObj = _cam.camobj; _camT = _cam.transform; _parentT = _camT.parent;
             if (_camObj == null || _parentT == null) return;
@@ -128,7 +140,7 @@ namespace Sapphire
             _fx.ForceUpdateCamParent();
 
             // The camera as play starts it (scnGame.Play, ResetScene), then the level settings' camera.
-            _cam.skipUpdate = true;
+            Skip = true;
             _cam.userSizeMultiplier = 1f;
             ffxCameraPlus.legacyRelativeTo = ld.legacyCamRelativeTo;
             _vfx.camAngle = 0f;
@@ -244,7 +256,7 @@ namespace Sapphire
             Place(floors, 0);
             _fx.duration = 0f;
             _fx.ease = Ease.Linear;
-            _fx.targetPos = ld.camPosition * ADOBase.controller.tileSize;
+            _fx.targetPos = ld.camPosition * GameCompat.TileSize;
             _fx.targetRot = ld.camRotation;
             _fx.targetZoom = ld.camZoom / 100f;
             _fx.movementType = ld.camRelativeTo;
@@ -282,7 +294,7 @@ namespace Sapphire
         // not run the game clock).
         private static void Start(bool instant)
         {
-            _fx.StartEffect(null);
+            GameCompat.StartEffect(_fx);
             foreach (var t in Tweens())
             {
                 if (instant) t.Complete();
@@ -339,10 +351,11 @@ namespace Sapphire
             _sParent = _parentT.position; _sLocal = _camT.localPosition; _sRot = _camT.localRotation;
             _sSize = _camObj.orthographicSize; _sEnabled = _camObj.enabled;
             _sZoom = _cam.zoomSize; _sUser = _cam.userSizeMultiplier;
-            _sFollow = _cam.followMode; _sSkip = _cam.skipUpdate;
-            _sFrom = _cam.frompos; _sPos = _cam.pos; _sTo = _cam.topos; _sTimer = _cam.timer;
+            _sFollow = _cam.followMode; _sSkip = Skip;
+            for (int i = 0; i < Loose.Length; i++) _sLoose[i] = Loose[i]?.GetValue(_cam);
+            _sTimer = _cam.timer;
             _sLastRel = _cam.lastEventRelativePosition; _sLastType = _cam.lastUsedMovementType;
-            _sLastTile = _cam.lastTileCamFloor; _sPlanet = _cam.furthestPlanet;
+            _sLastTile = _cam.lastTileCamFloor;
             _sAngle = _vfx.camAngle; _sLegacy = ffxCameraPlus.legacyRelativeTo;
         }
 
@@ -355,10 +368,11 @@ namespace Sapphire
             _parentT.position = _sParent;
             _camT.localPosition = _sLocal;
             _cam.zoomSize = _sZoom; _cam.userSizeMultiplier = _sUser;
-            _cam.followMode = _sFollow; _cam.skipUpdate = _sSkip;
-            _cam.frompos = _sFrom; _cam.pos = _sPos; _cam.topos = _sTo; _cam.timer = _sTimer;
+            _cam.followMode = _sFollow; Skip = _sSkip;
+            for (int i = 0; i < Loose.Length; i++) Loose[i]?.SetValue(_cam, _sLoose[i]);
+            _cam.timer = _sTimer;
             _cam.lastEventRelativePosition = _sLastRel; _cam.lastUsedMovementType = _sLastType;
-            _cam.lastTileCamFloor = _sLastTile; _cam.furthestPlanet = _sPlanet;
+            _cam.lastTileCamFloor = _sLastTile;
             if (_camObj != null) { _camObj.enabled = _sEnabled; _camObj.orthographicSize = _sSize; }
         }
     }

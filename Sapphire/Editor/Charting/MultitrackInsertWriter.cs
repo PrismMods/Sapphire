@@ -69,7 +69,7 @@ namespace Sapphire
                 var reach = new List<Vector2>();   // head to the next tile, in tiles, before the split
                 var before = new List<Vector2>();  // head to the tile before
                 float ts = 1.5f;
-                try { ts = scrController.instance.tileSize; } catch { }
+                ts = GameCompat.TileSize;
                 foreach (var o in ops)
                     if (o.Facings != null && o.Kind != InsertKind.Chord)
                     {
@@ -353,6 +353,22 @@ namespace Sapphire
            hold bars (FloorCover) and under the planets. A decoration depth only reaches Bg or Default,
            and Default is over Planet. Sorting layers: Bg, Floor, FloorCover, FloorTop, Ring, Planet, Default. */
         internal static void FixStandInLayer(scrObjectDecoration d)
+        {
+            if (HasParentFloor) FixLayer(d);
+        }
+
+        // Before 2.8 a decoration doesn't know its floor.
+        private static readonly bool HasParentFloor = HarmonyLib.AccessTools.Property(typeof(scrDecoration), "parentFloor") != null
+                                                   || HarmonyLib.AccessTools.Field(typeof(scrDecoration), "parentFloor") != null;
+
+        // The enum (and the field) came after 2.6.3; before it a decoration's floor has one colour anyway.
+        private static readonly Type ColorType = typeof(scnEditor).Assembly.GetType("FloorDecorationColorType");
+        private static void SetColorType(LevelEvent d)
+        {
+            if (ColorType != null) d["trackColorType"] = Enum.Parse(ColorType, "Single");
+        }
+
+        private static void FixLayer(scrObjectDecoration d)
         {
             var src = d.sourceLevelEvent;
             if (src == null || d.floor == null || d.parentFloor == null || !MultitrackLayout.HasToken(Str(src, "tag"), Token)) return;
@@ -692,7 +708,7 @@ namespace Sapphire
             d["rotation"] = (float)MultitrackLayout.Norm(t.Tail + 180);
             d["scale"] = new Vector2(100f, 100f);
             d["syncFloorDepth"] = true;
-            d["trackColorType"] = FloorDecorationColorType.Single;
+            SetColorType(d);
             string hex = "ffffff";
             try { hex = ColorUtility.ToHtmlStringRGBA(f.floorRenderer.color).ToLowerInvariant(); } catch { }
             d["trackColor"] = hex;

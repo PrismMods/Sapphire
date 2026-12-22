@@ -426,9 +426,8 @@ namespace Sapphire
                    firstpass ONLY (level load resolves filters via
                    Type.GetType("{0}, Assembly-CSharp-firstpass") — anything elsewhere can
                    never run), minus ffxSetFilterAdvancedPlus.blacklistedFilterKeywords. */
-                string[] blacklist;
-                try { blacklist = ffxSetFilterAdvancedPlus.blacklistedFilterKeywords; }
-                catch { blacklist = new[] { "Blend2Camera_", "Antialiasing_FXAA", "Colors_Adjust_PreFilters" }; }
+                var blacklist = HarmonyLib.AccessTools.Field(typeof(ffxSetFilterAdvancedPlus), "blacklistedFilterKeywords")?.GetValue(null) as string[]
+                                ?? new[] { "Blend2Camera_", "Antialiasing_FXAA", "Colors_Adjust_PreFilters" };
                 var fpAsm = typeof(CameraFilterPack_AAA_SuperComputer).Assembly;
                 {
                     Type[] types;
@@ -651,8 +650,16 @@ namespace Sapphire
         {
             if (_defaults.TryGetValue(fullName, out var cached)) return cached;
             var list = new List<KeyValuePair<string, object>>();
-            try
-            {
+            try { ReadDefaults(fullName, list); }
+            catch (Exception ex) { SapphireLog.Log("FilterManager: defaults of " + fullName + ": " + ex.Message); }
+            _defaults[fullName] = list;
+            return list;
+        }
+
+        // Apart: the unit helpers came with 2.8, and without them a new filter starts at its own defaults.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void ReadDefaults(string fullName, List<KeyValuePair<string, object>> list)
+        {
                 var t = Type.GetType(fullName + ", Assembly-CSharp-firstpass");
                 object inst = t != null ? Activator.CreateInstance(t) : null;   // what the game's inspector does
                 if (inst != null)
@@ -667,10 +674,6 @@ namespace Sapphire
                         else if (ft == typeof(Color)) v = RDUtils.ToHex((Color)v, true, false);
                         list.Add(new KeyValuePair<string, object>("filter_" + f.Name, v));
                     }
-            }
-            catch (Exception ex) { SapphireLog.Log("FilterManager: defaults of " + fullName + ": " + ex.Message); }
-            _defaults[fullName] = list;
-            return list;
         }
 
         private static void AddEvent(scnEditor ed)

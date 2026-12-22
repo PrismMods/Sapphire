@@ -140,5 +140,72 @@ namespace Sapphire
             }
             return false;
         }
+
+        // scrCamera.instance is a field up to 3.0 and a property after; the controller's own field never moved.
+        internal static scrCamera Camera
+        {
+            get { var c = scrController.instance; return c != null ? c.camy : null; }
+        }
+
+        // The members below are read by name because older 2.x builds lack them; each has the value
+        // or the behaviour those builds have built in.
+        private const BindingFlags Inst = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+        private static T Bind<T>(MethodInfo m) where T : Delegate => m == null ? null : (T)Delegate.CreateDelegate(typeof(T), m, false);
+
+        private static readonly Func<scrController, float> _tileSize =
+            Bind<Func<scrController, float>>(typeof(scrController).GetProperty("tileSize", Inst)?.GetGetMethod(true));
+
+        // A constant 1.5 up to 2.9.5.
+        internal static float TileSize
+        {
+            get
+            {
+                var c = _tileSize != null ? scrController.instance : null;
+                return c != null ? _tileSize(c) : 1.5f;
+            }
+        }
+
+        // 2.9.8+. Before it, a field that changes the floors says so with affectsFloors alone.
+        private static readonly FieldInfo _affectsPath = typeof(ADOFAI.PropertyInfo).GetField("affectsPath", Inst);
+
+        internal static bool AffectsPath(ADOFAI.PropertyInfo pi)
+            => pi != null && (_affectsPath != null ? (bool)_affectsPath.GetValue(pi) : pi.affectsFloors);
+
+        private static readonly Func<ADOFAI.PropertyInfo, ADOFAI.LevelEvent, string, bool> _checkIfShown =
+            Bind<Func<ADOFAI.PropertyInfo, ADOFAI.LevelEvent, string, bool>>(typeof(ADOFAI.PropertyInfo).GetMethod(
+                "CheckIfShown", Inst, null, new[] { typeof(ADOFAI.LevelEvent), typeof(string) }, null));
+
+        // Without the game's own check (before 2.8) every field is shown.
+        internal static bool Shown(ADOFAI.PropertyInfo pi, ADOFAI.LevelEvent evt)
+        {
+            if (_checkIfShown == null) return true;
+            try { return _checkIfShown(pi, evt, null); } catch { return true; }
+        }
+
+        // Particle decorations came with 2.8.
+        internal static readonly bool HasParticles = typeof(scnEditor).Assembly.GetType("scrParticleDecoration") != null;
+
+        // A dictionary on 3.x; on 2.x the inside of a JSON object, which the level writer wraps in braces.
+        private static readonly MethodInfo _encodeEvent = typeof(ADOFAI.LevelEvent).GetMethod("Encode", Inst, null, new[] { typeof(bool) }, null);
+
+        internal static Dictionary<string, object> EncodeEvent(ADOFAI.LevelEvent e)
+        {
+            object r = _encodeEvent.Invoke(e, new object[] { false });
+            if (r is string s)
+            {
+                r = GDMiniJSON.Json.Deserialize("{" + s + "}");
+                if (!(r is Dictionary<string, object>)) throw new FormatException("event not readable: " + s);
+            }
+            return (Dictionary<string, object>)r;
+        }
+
+        // Takes the planet that triggers it on 3.x. EffectsReady: the pieces a preview builds an
+        // effect from (ffxPlusBase.Decode, floors, floorID, crotchet) came with 2.9.4.
+        private static readonly MethodInfo _startEffect = typeof(ffxPlusBase).GetMethod("StartEffect", Inst);
+        private static readonly object[] _startArgs = new object[_startEffect != null ? _startEffect.GetParameters().Length : 0];
+        internal static readonly bool EffectsReady = _startEffect != null && typeof(ffxPlusBase).GetMethod("Decode", Inst) != null;
+
+        internal static void StartEffect(ffxPlusBase fx) => _startEffect.Invoke(fx, _startArgs);
     }
 }

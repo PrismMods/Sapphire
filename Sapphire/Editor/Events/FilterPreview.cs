@@ -37,7 +37,7 @@ namespace Sapphire
 
         internal static void Set(bool on)
         {
-            if (on == On) return;
+            if (on == On || on && !GameCompat.EffectsReady) return;
             On = on;
             _sig = int.MinValue; _dataSig = long.MinValue; _cd = 0; _hover = null;
             SapphireLog.Log("FilterPreview: " + (on ? "on" : "off"));
@@ -49,7 +49,12 @@ namespace Sapphire
         // Ticked by the host while it is open. Re-applies when the tile, the events or the built effects change.
         internal static void Tick(scnEditor ed)
         {
-            if (!On) return;
+            if (On) Apply(ed);   // apart: Apply names members that older 2.x builds lack
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void Apply(scnEditor ed)
+        {
             if (ed == null || ed.playMode) { On = false; _hover = null; return; }
             if (_hover != null || --_cd > 0) return;
             _cd = 10;
@@ -86,7 +91,7 @@ namespace Sapphire
             int ok = 0;
             foreach (var e in fx.OrderBy(x => x.startTime))   // stable: same-moment events keep tile order
             {
-                try { e.StartEffect(null); Finish(e); ok++; }
+                try { GameCompat.StartEffect(e); Finish(e); ok++; }
                 catch (Exception ex) { SapphireLog.Log("FilterPreview: " + e.GetType().Name + " on #" + e.floorID + ": " + ex.Message); }
             }
             SapphireLog.Debug("FilterPreview: #" + sel + ", " + ok + "/" + fx.Count + " filter effects applied");
@@ -95,6 +100,12 @@ namespace Sapphire
         /* `evt` is a scratch event (never in the level) carrying the filter to show; `key` names it
            for Unhover. Works with the preview switch off too: leaving clears the screen again. */
         internal static void Hover(string key, ADOFAI.LevelEvent evt)
+        {
+            if (GameCompat.EffectsReady) HoverOn(key, evt);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void HoverOn(string key, ADOFAI.LevelEvent evt)
         {
             if (evt == null || scnEditor.instance == null || scnEditor.instance.playMode) return;
             var floors = ADOBase.lm != null ? ADOBase.lm.listFloors : null;
@@ -116,7 +127,7 @@ namespace Sapphire
                 fx.crotchet = 1f;   // any length: the tween is snapped to its end
                 fx.Decode(evt);
                 Clear();
-                fx.StartEffect(null);
+                GameCompat.StartEffect(fx);
                 Finish(fx);
                 _hover = key;
             }

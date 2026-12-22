@@ -649,10 +649,14 @@ namespace Sapphire
                         BindingFlags.NonPublic | BindingFlags.Instance);
                 if (_showingFileActions != null && (bool)_showingFileActions.GetValue(ed)) return true;
                 return (ed.prefsContainer != null && ed.prefsContainer.gameObject.activeInHierarchy)
-                    || (ed.particleEditorContainer != null && ed.particleEditorContainer.gameObject.activeInHierarchy);
+                    || (GameCompat.HasParticles && ParticleEditorOpen(ed));
             }
             catch { return false; }
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static bool ParticleEditorOpen(scnEditor ed)
+            => ed.particleEditorContainer != null && ed.particleEditorContainer.gameObject.activeInHierarchy;
 
         internal static void Dispose()
         {

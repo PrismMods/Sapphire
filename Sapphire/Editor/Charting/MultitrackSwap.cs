@@ -250,7 +250,7 @@ namespace Sapphire
             x.EventsJson = MultitrackBake.Encode(rest);
 
             var floors = ADOBase.lm.listFloors;
-            double ts = scrController.instance.tileSize, rad = 180.0 / Math.PI;
+            double ts = GameCompat.TileSize, rad = 180.0 / Math.PI;
             Vector3 p0 = floors[0].transform.position;
             double t0 = floors[0].entryTime;
             for (int i = 0; i < floors.Count; i++)
@@ -289,7 +289,7 @@ namespace Sapphire
             var obj = MultitrackWriter.ObjectOf(MultitrackWriter.FloorDeco(ed, m, 0));
             if (obj != null) return obj.transform.position;
             var hp = ADOBase.lm.listFloors[host].transform.position;
-            float ts = scrController.instance.tileSize;
+            float ts = GameCompat.TileSize;
             return hp + new Vector3((float)m.OriginX * ts, (float)m.OriginY * ts, 0f);
         }
 
@@ -305,7 +305,7 @@ namespace Sapphire
             double target = _hostTime + _work.StartBeat * 60.0 / _hostBpm;
             sub.songSettings["offset"] = (int)Math.Round(1000.0 * (target - lead - shift0));
             _syncSig = SyncSig(sub);
-            float ts = scrController.instance.tileSize;
+            float ts = GameCompat.TileSize;
             var f0 = _f0 + new Vector3((float)(_work.OriginX - _ox0) * ts, (float)(_work.OriginY - _oy0) * ts, 0f);
             _s = 1f / (float)Math.Max(0.1, _work.Size);
             MultitrackGhost.Place(ADOBase.lm.listFloors[0].transform.position - f0 * _s, _s);

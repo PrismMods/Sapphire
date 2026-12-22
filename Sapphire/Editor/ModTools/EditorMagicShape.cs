@@ -254,7 +254,7 @@ namespace Sapphire
                     angle = n == 999 ? prev.entryangle : ((-n + 90 + (360f / vertex * i * inverse)) * Mathf.PI / 180);
 
                     prev.exitangle = angle;
-                    vector += scrMisc.getVectorFromAngle(angle, scrController.instance.tileSize);
+                    vector += scrMisc.getVectorFromAngle(angle, GameCompat.TileSize);
 
                     GameObject obj = UnityEngine.Object.Instantiate(ADOBase.lm.meshFloor, vector, Quaternion.identity);
                     obj.name = "FakeFloor (copy of #" + j + ")";

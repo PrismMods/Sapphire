@@ -75,7 +75,7 @@ namespace Sapphire.UI.Menu
                 catch (Exception ex) { SapphireLog.Log("Features: game setting failed: " + ex.Message); }
             }) };
 
-        private static readonly (string Title, Feature[] Items)[] Groups =
+        private static readonly (string Title, Feature[] Items)[] Groups = new (string Title, Feature[] Items)[]
         {
             ("Panels", new[]
             {
@@ -117,14 +117,15 @@ namespace Sapphire.UI.Menu
                 F("No-fail in play mode", () => S.PlayModeNoFail, v => S.PlayModeNoFail = v,
                     "Off lets failure apply for real. Useful when you want to feel your misses as you check."),
             }),
-            ("Autoplay", new[]
+            // these came to the game in 3.3
+            ("Autoplay", typeof(Persistence).GetProperty("disableLevelEditorPause") == null ? new Feature[0] : new[]
             {
                 GamePref("Enable autoplay pause", () => !Persistence.disableLevelEditorPause, v => Persistence.disableLevelEditorPause = !v,
                     "Pauses and resumes autoplay while you play-test in the editor. Its key is on the Keybinds page."),
                 GamePref("Hide editor UI during autoplay", () => Persistence.hideEditorUIDuringAutoplay, v => Persistence.hideEditorUIDuringAutoplay = v),
                 GamePref("Hide game UI during autoplay", () => Persistence.hideGameplayUIDuringAutoplay, v => Persistence.hideGameplayUIDuringAutoplay = v),
             }),
-        };
+        }.Where(g => g.Items.Length > 0).ToArray();
 
         // Filled while on, so a glance shows what is running.
         private static readonly Facet.Look FeatureTile = new Facet.Look

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 
 namespace Sapphire
 {
@@ -59,11 +60,23 @@ namespace Sapphire
             Notify(ed, Loc.T("Backup saved:") + "\n" + dest);
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static string PickNew() => UnityFileDialog.FileBrowser.PickFolder(Dir, null, null, Loc.T("Backup location"));
+
+        // 2.x ships another dialog library.
+        private static string Pick()
+        {
+            var old = typeof(CameraFilterPack_AAA_SuperComputer).Assembly.GetType("SFB.StandaloneFileBrowser")
+                ?.GetMethod("OpenFolderPanel", new[] { typeof(string), typeof(string), typeof(bool) });
+            if (old == null) return PickNew();
+            return (old.Invoke(null, new object[] { Loc.T("Backup location"), Dir, false }) as string[])?.FirstOrDefault();
+        }
+
         // Native folder picker (the game's own dialog library); cancel keeps the current location.
         internal static void PickDir()
         {
             string picked = null;
-            try { picked = UnityFileDialog.FileBrowser.PickFolder(Dir, null, null, Loc.T("Backup location")); }
+            try { picked = Pick(); }
             catch (Exception ex) { SapphireLog.Log("LevelBackup: folder picker failed: " + ex.Message); }
             if (string.IsNullOrEmpty(picked) || MainClass.Settings == null) return;
             MainClass.Settings.BackupDir = Path.GetFullPath(picked) == Path.GetFullPath(DefaultDir) ? "" : picked;

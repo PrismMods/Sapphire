@@ -107,7 +107,7 @@ namespace Sapphire
                 var anchor = lm.listFloors[anchorSeq];
                 if (anchor == null) return;
 
-                float tile = scrController.instance.tileSize;
+                float tile = GameCompat.TileSize;
                 if (_host == null) _host = GameObject.Find("SapphireGhosts") ?? new GameObject("SapphireGhosts");
                 var host = _host;
 

@@ -74,6 +74,10 @@ namespace Sapphire
             try { return _quartzActive != null && (bool)_quartzActive.GetValue(null); } catch { return false; }
         }
 
+        // Fills the game's image cache by hand, in the shape that cache has from 3.3. Before that the
+        // game loads level images itself.
+        private static readonly bool Supported = typeof(scnEditor).Assembly.GetType("TextureManager+CustomSprite")?.GetField("texture") != null;
+
         private static bool ShouldPreload(string levelPath)
         {
             if (!Active || string.IsNullOrEmpty(levelPath)) return false;
@@ -370,6 +374,7 @@ namespace Sapphire
         [HarmonyPatch(typeof(scnGame), nameof(scnGame.LoadAndPlayLevel))]
         private static class PlayLoadPatch
         {
+            private static bool Prepare() => Supported;
             private static bool Prefix(scnGame __instance, string levelPath, ref bool __result)
             {
                 if (_reentry || __instance == null || ADOBase.isLevelEditor || !ShouldPreload(levelPath)) return true;
@@ -391,7 +396,7 @@ namespace Sapphire
         [HarmonyPatch(typeof(scnEditor), "OpenLevelCo", new[] { typeof(string) })]
         private static class EditorOpenPatch
         {
-            private static bool Prepare() => AccessTools.Method(typeof(scnEditor), "OpenLevelCo", new[] { typeof(string) }) != null;
+            private static bool Prepare() => Supported && AccessTools.Method(typeof(scnEditor), "OpenLevelCo", new[] { typeof(string) }) != null;
             private static void Postfix(scnEditor __instance, string definedLevelPath, ref IEnumerator __result)
             {
                 if (!Active || __instance == null || __result == null) return;
@@ -443,6 +448,7 @@ namespace Sapphire
         [HarmonyPatch(typeof(scnGame), nameof(scnGame.LoadLevel))]
         private static class LoadLevelPatch
         {
+            private static bool Prepare() => Supported;
             private static void Postfix(scnGame __instance, string levelPath, bool __result)
             { try { Bind(__instance, levelPath, __result); } catch (Exception e) { SapphireLog.Debug("DecorationPreload bind: " + e.Message); } }
         }
@@ -450,6 +456,7 @@ namespace Sapphire
         [HarmonyPatch(typeof(scnGame), nameof(scnGame.UpdateDecorationObjects))]
         private static class UpdateDecorationsPatch
         {
+            private static bool Prepare() => Supported;
             private static void Prefix(scnGame __instance)
             { try { Claim(__instance); } catch (Exception e) { SapphireLog.Debug("DecorationPreload claim: " + e.Message); } }
         }

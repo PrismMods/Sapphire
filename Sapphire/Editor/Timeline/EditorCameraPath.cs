@@ -312,7 +312,7 @@ namespace Sapphire
         {
             _keys.Clear();
             float tile = 1.5f;
-            try { tile = ADOBase.controller.tileSize; } catch { }
+            tile = GameCompat.TileSize;
 
             var evs = new List<ADOFAI.LevelEvent>();
             try
