@@ -504,7 +504,7 @@ namespace Sapphire
             }
             GhostPreview.Release(GhostOwner); _ghostSig = long.MinValue;   // the run is real now
             if (placed <= 0) { SetStatus(Loc.T("select a tile / open a level")); return; }
-            string msg = placed + Loc.T(" tile") + (placed == 1 ? "" : "s") + Loc.T(" placed");
+            string msg = string.Format(Loc.T(placed == 1 ? "{0} tile placed" : "{0} tiles placed"), placed);
             if (_writeSpeed)
                 msg += Math.Abs(mult - 1.0) > 1e-4
                     ? "  ·  ×" + mult.ToString("0.###") + Loc.T(" speed")

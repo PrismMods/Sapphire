@@ -1284,7 +1284,7 @@ namespace Sapphire
             if (pw.Hint != null)
             {
                 pw.Hint.color = Theme.TextMuted;
-                pw.Hint.text = n > 0 ? (n + Loc.T(" tile") + (n == 1 ? "" : "s") + Loc.T(" placed"))
+                pw.Hint.text = n > 0 ? string.Format(Loc.T(n == 1 ? "{0} tile placed" : "{0} tiles placed"), n)
                                      : Loc.T("select a tile / open a level");
             }
             // Focus goes back to the TILE, not the pad: after placing you almost always want the
