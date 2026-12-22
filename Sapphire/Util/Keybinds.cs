@@ -25,6 +25,7 @@ namespace Sapphire
         ChartHelper,
         MtSwap,
         ModeToggle,
+        EventSearch,
     }
 
     /* Sapphire's rebindable keys.
@@ -95,6 +96,8 @@ namespace Sapphire
             new Def(Bind.MtSwap,         "Tools",        "Multitrack: edit as track / back", KeyCode.None, false),
             // Alt+M: no Prism mod or game chord uses it, and Option+M is no macOS dead key.
             new Def(Bind.ModeToggle,     "Playback",     "Edit / play mode",        KeyCode.M, false, true),
+            // The game binds only Ctrl+/ (rotate 180).
+            new Def(Bind.EventSearch,    "Events",       "Find an event",           KeyCode.Slash, false),
         };
 
         // Bumped on every change. Per-frame consumers (the key-hint card) fold this into their

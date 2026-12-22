@@ -26,7 +26,9 @@ armed tool lights in the suite's muted accent. Digit keys
 The Events palette names the category it shows (or how many events a search found) above its list,
 shows each row's digit key as a muted hint at the row's right edge, and lists the events you placed
 lately from other categories under **Recently used** (this session, up to six). Its search box carries
-a magnifier, like every Sapphire search box.
+a magnifier, like every Sapphire search box. With a tile selected, `/` jumps to that box and `Enter`
+adds the top result to the tile; clicking a picked row again adds it too, or puts it down when no
+tile is selected.
 
 | Tool | What it does |
 |---|---|
@@ -1165,6 +1167,7 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
 | `Alt+E` | anywhere | Open settings |
 | `digits` | no tool/selection | Pick toolbar tool |
 | `digits` | tile selected | Nth event of the dock category: switches to it if it isn't the picked one, else inserts it; `Enter` stamps |
+| `/` | editor | Find an event: type its name, and `Enter` adds the top result to the selected tile |
 | `[` / `]` | tile selected | Previous / next event category (`Shift` = first / last) |
 | `Alt+Backspace` | tile selected | Delete every event on the selected tile(s) |
 | `Alt+H` | editor | Hitsounds on / off |

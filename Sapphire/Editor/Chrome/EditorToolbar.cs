@@ -1574,15 +1574,17 @@ namespace Sapphire
         }
 
         // Enter-key placement: stamp the selected event tool onto the currently selected tile.
-        internal static void StampOnSelectedTile()
+        // False when no single tile (or pick) is there to take it.
+        internal static bool StampOnSelectedTile()
         {
-            if (_eventTool < 0) return;
+            if (_eventTool < 0) return false;
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
-            if (ed == null) return;
+            if (ed == null) return false;
             scrFloor tile = null;
             try { tile = EditorPicks.Count > 0 ? ed.floors[EditorPicks.All[0]] : ed.SelectionIsSingle() ? ed.selectedFloors[0] : null; } catch { }
             if (tile != null) StampEvent(ed, tile);
+            return tile != null;
         }
 
         // Nearest floor to the cursor within ~a tile radius. GetFloorAtPosition (Physics2D) doesn't

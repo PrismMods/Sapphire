@@ -76,6 +76,11 @@ namespace Sapphire
             try { ed = scnEditor.instance; } catch { }
             bool baseWant = s != null && MainClass.EditorSuiteOn && s.EditorEventDock
                          && ed != null && !ed.playMode;
+            if (baseWant && !UI.FieldNav.Typing && !ConfirmBox.OwnsKeys && !CtrlOrCmd() && Keybinds.Down(Bind.EventSearch))
+            {
+                PanelKit.Reveal(K);
+                _focusSearchAt = Time.frameCount + 1;   // a frame on, or the key types itself into the box
+            }
             bool want = baseWant && !_userHidden;
 
             // A closed palette hands the vanilla bar back; one only tabbed away on the rail (Decorations
@@ -102,12 +107,18 @@ namespace Sapphire
 
             K.Show(true);
             ClampIntoView();
+            if (_focusSearchAt >= 0 && Time.frameCount >= _focusSearchAt && _searchField != null)
+            {
+                _focusSearchAt = -1;
+                _searchField.ActivateInputField();
+            }
             TickKeys(ed);
             TickScroll();
             TickResize();
         }
 
         private static bool _dockInited;
+        private static int _focusSearchAt = -1;
 
         // chrome-aware dock bounds: below the file row / toolbar, above the timeline strip
         private static float TopMargin() => 56f;
@@ -265,6 +276,28 @@ namespace Sapphire
                 _scroll = 0f;
                 _listDirty = true;   // list only — the field itself must survive
             }, cats, _railBgs, _scroll, out _viewport, out _content);
+            _searchField.onSubmit.AddListener(_ => SubmitSearch());
+        }
+
+        private static void Arm(int type)
+        {
+            EditorToolbar.SelectEventTool(type, TypeName(type));
+            _recent.Remove(type); _recent.Insert(0, type);
+            if (_recent.Count > RecentMax) _recent.RemoveAt(_recent.Count - 1);
+            _listDirty = true; // re-tint the armed row
+        }
+
+        // Enter in the search box: the top result, onto the selected tile if there is one.
+        private static void SubmitSearch()
+        {
+            if (string.IsNullOrEmpty(_search)) return;
+            if (_listDirty) { _listDirty = false; BuildList(); }   // typed and entered in one frame
+            if (_visible.Count == 0) return;
+            Arm(_visible[0]);
+            EditorToolbar.StampOnSelectedTile();
+            _search = "";
+            _scroll = 0f;
+            _searchField.SetTextWithoutNotify("");
         }
 
         // ── list: the only part that rebuilds ───────────────────────────────
@@ -302,18 +335,17 @@ namespace Sapphire
             EditorPanels.Stamp Row(int type)
             {
                 int t2 = type;
-                string n2 = TypeName(type);
                 return new EditorPanels.Stamp
                 {
-                    Name = n2,
+                    Name = TypeName(type),
                     Icon = TypeIcon(type),
                     Armed = type == armed,
+                    // Like the digits: a second press adds it to the selected tile. With no tile to
+                    // take it, it puts the tool down.
                     Arm = () =>
                     {
-                        EditorToolbar.SelectEventTool(t2, n2);
-                        _recent.Remove(t2); _recent.Insert(0, t2);
-                        if (_recent.Count > RecentMax) _recent.RemoveAt(_recent.Count - 1);
-                        _listDirty = true; // re-tint the armed row
+                        if (EditorToolbar.CurrentEventTool != t2) Arm(t2);
+                        else if (!EditorToolbar.StampOnSelectedTile()) EditorToolbar.ClearEventTool();
                     },
                 };
             }
@@ -381,8 +413,7 @@ namespace Sapphire
         {
             _keysFrame = Time.frameCount;
             if (UI.FieldNav.Typing || EditorQuickEdit.Picking || ConfirmBox.OwnsKeys) return;
-            bool mod = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
-                    || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)
+            bool mod = CtrlOrCmd()
                     || Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 
@@ -413,6 +444,7 @@ namespace Sapphire
                 {
                     if (!Input.GetKeyDown(KeyCode.Alpha1 + d)) continue;
                     int t = _visible[d];
+                    EditorKeyHints.Used("EventDigits");
                     if (EditorToolbar.CurrentEventTool != t)
                     {
                         EditorToolbar.SelectEventTool(t, TypeName(t));
@@ -423,9 +455,13 @@ namespace Sapphire
                     break;
                 }
             if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-                && !ArbitraryAngleInputOpen(ed))
-                EditorToolbar.StampOnSelectedTile();
+                && !ArbitraryAngleInputOpen(ed) && EditorToolbar.StampOnSelectedTile())
+                EditorKeyHints.Used("EventEnter");
         }
+
+        private static bool CtrlOrCmd() =>
+            Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+            || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand);
 
         private static void FocusOnTile(scnEditor ed, int type)
         {

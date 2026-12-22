@@ -55,10 +55,13 @@ namespace Sapphire
             new Hint(Always, "Alt+E",  "Sapphire settings · all keys"),
             // Tweaks.PanEligible bails once anything is selected, so this is NoSel.
             new Hint(NoSel,  "WASD",     "Pan camera"),
-            // No button to hover for these: the tool swap works whether or not a tool is up.
-            new Hint(Always, Bind.ToolPrev,     "Previous tool"),
-            new Hint(Always, Bind.ToolSlot,     "Saved tool slot"),
-            new Hint(Always, Bind.ToolSlotSave, "Save current tool to slot"),
+            new Hint(Sel,    "1-9",      "Pick an event, again to add it", learn: "EventDigits"),
+            new Hint(Sel,    Bind.EventSearch, "Find an event"),
+            new Hint(Sel,    "Enter",    "Add the picked event", learn: "EventEnter"),
+            // No button to hover for these. They work with a tile selected too; the rows above matter more there.
+            new Hint(NoSel,  Bind.ToolPrev,     "Previous tool"),
+            new Hint(NoSel,  Bind.ToolSlot,     "Saved tool slot"),
+            new Hint(NoSel,  Bind.ToolSlotSave, "Save current tool to slot"),
             new Hint(EventPanel, "Ctrl+click",  "Add/remove event row", learn: "CtrlClick"),
             new Hint(EventPanel, "Shift+click", "Select event range", learn: "ShiftClick"),
         };
