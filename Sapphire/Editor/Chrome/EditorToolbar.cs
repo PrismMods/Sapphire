@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using HarmonyLib;
 using TMPro;
@@ -1921,6 +1922,7 @@ namespace Sapphire
 
             var twirlSeqs = new System.Collections.Generic.List<int>();
             double facing = dir; int localSign = turnSign; int seq = i - 1;
+            using (TileRun.Begin(ed))
             for (int k = 0; k < charters.Length; k++)
             {
                 facing = Norm360(facing + localSign * (180.0 - charters[k]));
@@ -2097,12 +2099,15 @@ namespace Sapphire
             ed.SelectFloor(tile, false);
             if (!ed.SelectionIsSingle()) { SapphireLog.Log("Inline: selection not single"); return; }
             double dir = tile.floatDirection;
-            for (int k = 0; k < taps; k++)
+            using (TileRun.Begin(ed))
             {
-                dir = Norm360(dir + sign * (180.0 - tapAngle));
-                if (!AppendAbs(ed, dir)) { SapphireLog.Log("Inline: tap " + (k + 1) + " refused"); return; }
+                for (int k = 0; k < taps; k++)
+                {
+                    dir = Norm360(dir + sign * (180.0 - tapAngle));
+                    if (!AppendAbs(ed, dir)) { SapphireLog.Log("Inline: tap " + (k + 1) + " refused"); return; }
+                }
+                if (midspin) AppendMidspin(ed);
             }
-            if (midspin) AppendMidspin(ed);
         }
 
         /* Up/Down for Insert and Midspin: +1/−1 like the tile's own spin when the pseudo already opens
@@ -2155,6 +2160,7 @@ namespace Sapphire
             ed.SelectFloor(tile, false);
             if (!ed.SelectionIsSingle()) { SapphireLog.Log("Pseudo: selection not single"); return; }
             double d = tile.floatDirection;
+            using (TileRun.Begin(ed))
             foreach (var c in charters)
             {
                 AppendAbs(ed, Norm360(d + sign * (180.0 - c)));
@@ -2243,94 +2249,6 @@ namespace Sapphire
             BuildSerpentine(ed, interval, +1);
         }
 
-        // Non-90 Sideways = a climbing/descending ZIGZAG (not a fold): alternate a straight run and
-        // a diagonal, joined by a beat-neutral [X,180−X] turn pseudo. Facings (matched to the user's
-        // reference, 30° section): transition tile1 = cur + sign·(180−X), tile2 = cur + sign·(180−2X)
-        // = the new diagonal; sign flips each turn. Twirls go on tile2 and are added AFTER all
-        // facings are written (a twirl mid-build corrupts the arbitrary-angle writes). One undo.
-        private static void BuildAngledSideways(scnEditor ed, int interval, int climbSign)
-        {
-            if (ed.lockPathEditing) { SapphireLog.Log("Batch pseudo: path editing locked"); return; }
-            if (interval < 2) interval = 2;
-
-            var seqs = new System.Collections.Generic.List<int>();
-            try { foreach (var f in ed.selectedFloors) seqs.Add(f.seqID); } catch { }
-            if (seqs.Count == 0) { SapphireLog.Log("Batch pseudo: no selection"); return; }
-            seqs.Sort();
-            int n = seqs.Count, first = seqs[0];
-            if (first <= 0) { SapphireLog.Log("Sideways: need a tile before the selection"); return; }
-
-            double x = _pseudoTapAngle;
-            if (x <= 0.0 || x >= 90.0) x = 30.0;   // non-90 turn angle
-            // Turn pseudo can be a double/triple/quadruple… (keys from the submenu) — charters sum
-            // to 180 exactly like a normal pseudo. Facings accumulate sign·(180−charter) with the
-            // sign flipping each tile (verified vs the ref: triple 150,0,60; quad 165,0,165,120).
-            var charters = PseudoCharters(_pseudoN, x, PseudoCustomText());
-            SapphireLog.Log("Angled sideways: n=" + n + " interval=" + interval + " x=" + x
-                + " keys=" + charters.Length + " climb=" + climbSign);
-
-            using (new SaveStateScope(ed))
-            {
-                double dir = 0.0;
-                try { dir = ed.floors[first].floatDirection; } catch { }
-
-                for (int i = n - 1; i >= 0; i--)   // delete the whole run, high→low
-                {
-                    scrFloor t = null;
-                    try { var fl = ed.floors; if (seqs[i] >= 0 && seqs[i] < fl.Count) t = fl[seqs[i]]; } catch { }
-                    if (t == null) continue;
-                    try { ed.DeselectFloors(); ed.SelectFloor(t, false); if (ed.SelectionIsSingle()) ed.DeleteSingleSelection(false); } catch { }
-                }
-
-                scrFloor prev = null;
-                try { prev = ed.floors[first - 1]; } catch { }
-                if (prev == null) { SapphireLog.Log("Sideways: lost predecessor"); return; }
-                try { ed.DeselectFloors(); ed.SelectFloor(prev, false); } catch { }
-
-                // Swirl rule: every pseudo tile AFTER the first always needs a swirl. The FIRST
-                // tile needs one on odd-key pseudos (even-key: skip it) — EXCEPT the very first
-                // pseudo, where it depends on the ball's spin coming in: if the tap can be made in
-                // the current spin, no swirl; if it would wrap the long way (e.g. 30°→330°), swirl.
-                int initialSpin = 1;
-                try { initialSpin = prev.isCCW ? 1 : -1; } catch { }
-                // spin flips once per tile; the first pseudo sits after (interval-1) straights
-                int spinAtFirst = initialSpin * (((interval - 1) % 2 == 0) ? 1 : -1);
-
-                var twirlSeqs = new System.Collections.Generic.List<int>();
-                double curFacing = dir;
-                int sign = climbSign;
-                int seq = first - 1;   // predecessor's seqID; each AppendAbs adds the next one
-                int pseudoIndex = 0;
-                for (int beat = 0; beat < n; beat++)
-                {
-                    if ((beat + 1) % interval == 0)   // turn pseudo (K tiles = 1 beat)
-                    {
-                        int firstSeq = seq + 1;
-                        double facing = curFacing;
-                        int localSign = sign;
-                        for (int k = 0; k < charters.Length; k++)
-                        {
-                            facing = Norm360(facing + localSign * (180.0 - charters[k]));
-                            AppendAbs(ed, facing);
-                            seq++;
-                            localSign = -localSign;   // the ball's turn flips each tile
-                        }
-                        PseudoSwirls(twirlSeqs, firstSeq, charters.Length, sign, spinAtFirst, pseudoIndex == 0, 0);
-                        curFacing = facing;       // last tile = the new diagonal
-                        sign = -sign;
-                        pseudoIndex++;
-                    }
-                    else
-                    {
-                        AppendAbs(ed, Norm360(curFacing));   // straight in the current heading
-                        seq++;
-                    }
-                }
-                foreach (var s in twirlSeqs) if (s >= first && s <= seq) AddTwirl(ed, s); // keep in-range
-                try { ed.RemakePath(true, true); } catch { }
-            }
-        }
-
         // Rebuild the selected straight run as a folding serpentine (ㄹ) that climbs (climbSign +1)
         // or descends (−1). Every `interval` beats: a beat-neutral U-turn pseudo (charter [X,180−X],
         // same-sign turns → 180° reverse) flips the run direction and steps up/down; the turn sign
@@ -2357,13 +2275,7 @@ namespace Sapphire
                 double dir = 0.0;
                 try { dir = ed.floors[first].floatDirection; } catch { }
 
-                for (int i = n - 1; i >= 0; i--)   // delete the whole selected run, high→low
-                {
-                    scrFloor t = null;
-                    try { var fl = ed.floors; if (seqs[i] >= 0 && seqs[i] < fl.Count) t = fl[seqs[i]]; } catch { }
-                    if (t == null) continue;
-                    try { ed.DeselectFloors(); ed.SelectFloor(t, false); if (ed.SelectionIsSingle()) ed.DeleteSingleSelection(false); } catch { }
-                }
+                if (n > 1) ed.DeleteMultiSelection(false); else ed.DeleteSingleSelection(false);
 
                 scrFloor prev = null;
                 try { prev = ed.floors[first - 1]; } catch { }
@@ -2377,6 +2289,7 @@ namespace Sapphire
                 int spinAtFirst = initialSpin * (((interval - 1) % 2 == 0) ? 1 : -1);
                 var twirlSeqs = new System.Collections.Generic.List<int>();
                 int pseudoIndex = 0;
+                using (TileRun.Begin(ed))
                 for (int beat = 0; beat < n; beat++)
                 {
                     if ((beat + 1) % interval == 0)
@@ -2436,13 +2349,7 @@ namespace Sapphire
                 double courseDir = 0.0;
                 try { courseDir = ed.floors[first].floatDirection; } catch { }
 
-                for (int i = n - 1; i >= 0; i--)   // delete the whole selected run, high→low
-                {
-                    scrFloor tile = null;
-                    try { var fl = ed.floors; if (seqs[i] >= 0 && seqs[i] < fl.Count) tile = fl[seqs[i]]; } catch { }
-                    if (tile == null) continue;
-                    try { ed.DeselectFloors(); ed.SelectFloor(tile, false); if (ed.SelectionIsSingle()) ed.DeleteSingleSelection(false); } catch { }
-                }
+                if (n > 1) ed.DeleteMultiSelection(false); else ed.DeleteSingleSelection(false);
 
                 scrFloor prev = null;
                 try { prev = ed.floors[first - 1]; } catch { }
@@ -2455,6 +2362,7 @@ namespace Sapphire
                 double cur = courseDir;   // current run direction
                 bool onDiag = false;
 
+                using (TileRun.Begin(ed))
                 for (int beat = 0; beat < n; beat++)
                 {
                     if ((beat + 1) % interval != 0)
@@ -3128,7 +3036,8 @@ namespace Sapphire
                 using (new SaveStateScope(ed))
                 {
                     double a = 0.0;
-                    for (int i = 0; i < tileCount; i++) { a += signedStep; AppendAbs(ed, dir + a); }
+                    using (TileRun.Begin(ed))
+                        for (int i = 0; i < tileCount; i++) { a += signedStep; AppendAbs(ed, dir + a); }
                     double m = (180.0 - signedStep) / 180.0;
                     if (keepBpm && m > 0.01)
                     {
@@ -3211,7 +3120,8 @@ namespace Sapphire
                         ed.SelectFloor(ed.floors[buildSeq], false);
                     }
                     // The anchor takes the first pseudo sweep (appending sets the selected tile's exit).
-                    for (int j = 0; j < pairs; j++) { dir = AppendRel(ed, a, dir); dir = AppendRel(ed, b, dir); }
+                    using (TileRun.Begin(ed))
+                        for (int j = 0; j < pairs; j++) { dir = AppendRel(ed, a, dir); dir = AppendRel(ed, b, dir); }
                     int lastSeq = ed.selectedFloors.Count > 0 ? ed.selectedFloors[0].seqID : buildSeq + 2 * pairs;
                     if (otherWay) ToggleTwirl(ed, lastSeq);
                     if (Math.Abs(spacing - 100.0) > 0.01)
@@ -3326,6 +3236,7 @@ namespace Sapphire
                         // reference); Inner = +step. The tab facing (+180-pseudoAngle) is the same.
                         double signedStep = innerAngle ? step : -step;
                         double a = 0.0;
+                        using (TileRun.Begin(ed))
                         for (int p = 0; p < perRound; p++)
                         {
                             AppendAbs(ed, dir + a + (180.0 - pseudoAngle)); // tab
@@ -3346,6 +3257,7 @@ namespace Sapphire
                     }
                     else
                     {
+                        using (TileRun.Begin(ed))
                         for (int g = 0; g < perRound; g++)
                         {
                             dir = AppendRel(ed, A, dir);       // sharp star point (in/out)
@@ -3367,15 +3279,65 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("Toolbar: generate failed: " + ex); }
         }
 
+        /* While a run is open the appenders below only note their tiles, and closing it puts them all
+           behind the selected tile with ONE path rebuild. The game's own insert rebuilds the whole path
+           for every tile, so a long shape in a long level looked like a hang. While it is open the new
+           floors don't exist yet: don't read ed.floors or add events. Null (one insert per tile, as
+           before) for an old letter level, which has no angles to insert into. */
+        private sealed class TileRun : IDisposable
+        {
+            internal static TileRun Open;
+
+            internal readonly bool Ccw;   // no Twirl is added inside a run, so every tile keeps the first one's spin
+            private readonly scnEditor _ed;
+            private readonly int _after;
+            private readonly List<float> _angles = new List<float>();
+
+            private TileRun(scnEditor ed)
+            {
+                _ed = ed;
+                _after = ed.selectedFloors[0].seqID;
+                Ccw = ed.selectedFloors[0].isCCW;
+            }
+
+            internal static TileRun Begin(scnEditor ed)
+                => ed.levelData.isOldLevel || !ed.SelectionIsSingle() ? null : Open = new TileRun(ed);
+
+            // A tile pointing straight back is nudged as AvoidBackspaceAngle does, so a shape is the same tiles either way.
+            internal void Add(double abs)
+            {
+                if (_angles.Count == 0) { _angles.Add((float)AvoidBackspaceAngle(_ed, abs)); return; }
+                float last = _angles[_angles.Count - 1], a = (float)abs;
+                bool back = last != MidspinAngle && a != MidspinAngle
+                            && Mathf.Approximately(Mathf.Repeat(last + 180f, 360f), a % 360f);
+                _angles.Add(back ? (float)(abs + 0.01) : a);
+            }
+
+            public void Dispose()
+            {
+                Open = null;
+                if (_angles.Count == 0) return;
+                TrackToolsEngine.OffsetFloorIDsInEvents(_ed, _after, _angles.Count);
+                _ed.levelData.angleData.InsertRange(_after, _angles);
+                AfterFloorInserted(_ed, _after);
+                _ed.RemakePath(true, true);
+                _ed.UpdateDecorationObjects();
+                _ed.DeselectFloors();
+                _ed.SelectFloor(_ed.floors[_after + _angles.Count], true);   // the last new tile, to go on from it
+            }
+        }
+
         // Append a tile at ADOFAI relative (charter) angle `rel` given the tracked absolute
         // heading `dir`: new absolute = dir ± (180-rel), sign from the current floor's isCCW
         // (same math as CreateArbitraryFloor). Returns the new heading. `dir` is tracked by the
         // caller so a midspin — whose floatDirection reads back as 999 — stays transparent.
         private static double AppendRel(scnEditor ed, double rel, double dir)
         {
+            var run = TileRun.Open;
             var sel = ed.selectedFloors;
-            bool ccw = sel != null && sel.Count > 0 && sel[0].isCCW;
+            bool ccw = run != null ? run.Ccw : sel != null && sel.Count > 0 && sel[0].isCCW;
             double a = dir + (ccw ? -(180.0 - rel) : (180.0 - rel));
+            if (run != null) { run.Add(a); return a; }
             ed.CreateFloorWithCharOrAngle((float)a, ArbitraryChar, false, false);
             return a;
         }
@@ -3416,6 +3378,7 @@ namespace Sapphire
         // chaining onto a tile that never appeared.
         internal static bool AppendAbs(scnEditor ed, double abs)
         {
+            if (TileRun.Open != null) { TileRun.Open.Add(abs); return true; }
             int before = -1;
             try { before = ed.floors.Count; } catch { }
             ed.CreateFloorWithCharOrAngle((float)AvoidBackspaceAngle(ed, abs), ArbitraryChar, false, false);
@@ -3455,6 +3418,7 @@ namespace Sapphire
 
         internal static void AppendMidspin(scnEditor ed)
         {
+            if (TileRun.Open != null) { TileRun.Open.Add(MidspinAngle); return; }
             ed.CreateFloorWithCharOrAngle(MidspinAngle, '!', false, true);
         }
 
