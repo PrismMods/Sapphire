@@ -16,7 +16,7 @@ namespace Sapphire
        (Sprout34), integrated with permission. */
     internal static class EditorMagicShape
     {
-        private static readonly PanelKit K = new PanelKit("SapphireMagicShape", 943, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireMagicShape", 943, PanelW, focusable: true) { EscCloses = true };
         private static bool _open;
         private static string _status = "";
         private static TextMeshProUGUI _statusTmp;
@@ -77,6 +77,7 @@ namespace Sapphire
                 Build();
             }
             K.Show(true);
+            if (UI.EscKey.Closes(K)) { Toggle(); return; }
             K.TickScroll();
             SyncPreviewTransition(ed);
         }

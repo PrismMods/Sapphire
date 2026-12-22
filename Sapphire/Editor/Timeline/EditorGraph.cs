@@ -123,7 +123,7 @@ namespace Sapphire
             bool want = false;
             try { want = ed != null && !ed.playMode && MainClass.EditorSuiteOn && EditorEvents.CamMode; }
             catch { }
-            if (!want || Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (!want || UI.EscKey.Down(UI.EscKey.Layer.Graph)) { Close(); return; }
 
             if (!ReferenceEquals(EditorEvents._camSel, _lastCamSel))
             {

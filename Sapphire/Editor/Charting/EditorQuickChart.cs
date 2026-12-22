@@ -929,6 +929,7 @@ namespace Sapphire
            one. Esc cancels. Beats making the user click into the right pad first, which is the
            whole point of a keyboard flow. */
         private static bool _picking;
+        internal static bool OwnsEsc => _picking || _promptGo != null;
 
         // The group syntax lives in the help topic now — the strip under the field is a reminder,
         // not a manual, and it has to share its row with the repeat field.

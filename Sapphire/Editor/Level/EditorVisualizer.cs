@@ -15,7 +15,7 @@ namespace Sapphire
        source means scrubbing is free and stops mattering the moment the window closes. */
     internal static class EditorVisualizer
     {
-        private static readonly PanelKit K = new PanelKit("SapphireVisualizer", 907, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireVisualizer", 907, PanelW, focusable: true) { EscCloses = true };
         private const float PanelW = 580f, WaveH = 84f, CurveH = 54f, HeaderH = 28f + Gap;
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
@@ -157,7 +157,7 @@ namespace Sapphire
                 else if (_noteIsStatus) { _noteLbl.text = ""; _noteIsStatus = false; }
             }
             K.Show(true);
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (EscKey.Closes(K)) { Close(); return; }
             TickScrub();
             TickReadout();
             TickTempo();

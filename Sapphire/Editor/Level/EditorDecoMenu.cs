@@ -19,7 +19,7 @@ namespace Sapphire
        Per-item editing still belongs to EditorDecoInspector — this is the browser only. */
     internal static class EditorDecoMenu
     {
-        private static readonly PanelKit K = new PanelKit("SapphireDecoMenu", 903, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireDecoMenu", 903, PanelW, focusable: true) { EscCloses = true };
         private const float PanelW = 380f, HeaderH = 28f + Gap;
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
@@ -66,12 +66,12 @@ namespace Sapphire
                 if (!_open && !EditorDecoInspector.IsOpen) DecoPreview.ReleaseAll();
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.Escape) && !EditorTileMenu.OwnsEsc)
+            if (Input.GetKeyDown(KeyCode.Escape))
             {
                 // Esc cancels a drag or a folder rename (the field restores its name) before closing
-                if (_dragging) { EndDrag(); return; }
-                if (_marquee) { EndMarquee(); return; }
-                if (_renaming == 0 && _renameEnd != Time.frameCount && !FieldNav.Typing && K.DockSide == 0) { Close(); return; }
+                if (_dragging && UI.EscKey.Down(UI.EscKey.Layer.Mode)) { EndDrag(); return; }
+                if (_marquee && UI.EscKey.Down(UI.EscKey.Layer.Mode)) { EndMarquee(); return; }
+                if (_renaming == 0 && _renameEnd != Time.frameCount && UI.EscKey.Closes(K)) { Close(); return; }
             }
             // Before the rebuild: cells it replaces linger until frame end with stale row numbers.
             Reveal();
@@ -1482,6 +1482,7 @@ namespace Sapphire
         // DecoDragSource starts it; from then on the mouse is followed here and the drop happens
         // on release, so a rebuild that destroys the dragged row can't lose it.
         private static bool _dragging;
+        internal static bool Dragging => _dragging || _marquee;
         private static int _dragFolder;   // the user folder being dragged; 0 = the selected decorations are
         private static readonly List<LevelEvent> _dragDecos = new List<LevelEvent>();
         private static GameObject _ghost;

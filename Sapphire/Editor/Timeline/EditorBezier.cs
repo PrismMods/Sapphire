@@ -52,7 +52,7 @@ namespace Sapphire
                 want = ed != null && !ed.playMode && MainClass.EditorSuiteOn;
             }
             catch { }
-            if (!want || Input.GetKeyDown(KeyCode.Escape)) Close();
+            if (!want || UI.EscKey.Down(UI.EscKey.Layer.Popup)) Close();
         }
 
         internal static void Dispose()

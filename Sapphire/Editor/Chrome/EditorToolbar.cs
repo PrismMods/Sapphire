@@ -193,8 +193,7 @@ namespace Sapphire
             // play mode must not leak here, or every armed tool dies on returning to edit.
             bool justLeftPlay = _wasPlayMode;
             _wasPlayMode = false;
-            if (Input.GetKeyDown(KeyCode.Escape) && !justLeftPlay
-                && !EditorEventPanel.SwallowsEsc && !UI.ConfirmBox.OwnsKeys && !EditorChrome.OwnsEsc)
+            if (!justLeftPlay && UI.EscKey.Down(UI.EscKey.Layer.Tool))
             {
                 if (_dialogGo != null) CloseDialog();
                 if (_freeAngleTool) DeactivateFreeAngle();
@@ -3805,7 +3804,7 @@ namespace Sapphire
         }
     }
 
-    /* The ESC that disarms a Sapphire tool must not ALSO run the game's ESC keybinds
+    /* The ESC that closes or disarms something of Sapphire's (UI.EscKey) must not ALSO run the game's ESC keybinds
        (deselect floors, etc.). The tool-swap keys need no suppression here: bare comma/
        period are unbound in the game (only Ctrl+,/. rotate floors, which we don't touch).
        Skipping HandleKeyboardActions for one press is tick-order-safe: whichever side
@@ -3821,7 +3820,7 @@ namespace Sapphire
                 if (!MainClass.EditorSuiteOn) return true;
                 if (___showingPopup) return true;                       // ESC still closes popups
                 if (Input.GetKeyDown(KeyCode.Escape))
-                    return !EditorToolbar.EscDisarmsSomething;
+                    return UI.EscKey.Owner == UI.EscKey.Layer.None && !EditorToolbar.EscDisarmsSomething;
                 return true;
             }
             catch { return true; }

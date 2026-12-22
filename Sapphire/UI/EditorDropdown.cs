@@ -41,7 +41,7 @@ namespace Sapphire.UI
             if (!_closing)
             {
                 bool gone = _trigger == null || !_trigger.gameObject.activeInHierarchy;
-                if (gone || Input.GetKeyDown(KeyCode.Escape)) Close();
+                if (gone || EscKey.Down(EscKey.Layer.Popup)) Close();
             }
             if (!_closing) Place();
             if (!UiAnim.Step(_rootGo, !_closing, ref _anim, _kind, _listGo)) CloseNow();

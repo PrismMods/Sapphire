@@ -15,7 +15,7 @@ namespace Sapphire
        directly. */
     internal static class EditorVfx
     {
-        private static readonly PanelKit K = new PanelKit("SapphireVfx", 907, PanelKit.PaletteW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireVfx", 907, PanelKit.PaletteW, focusable: true) { EscCloses = true };
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
         internal const string BrightTag = "sapBright";
 
@@ -107,7 +107,7 @@ namespace Sapphire
             if (K.SyncWidth()) _sig = long.MinValue;
             if (!K.Built || sig != _sig) { _sig = sig; Build(); }
             K.Show(true);
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { if (_detail != null) Up(); else Close(); return; }
+            if (EscKey.Closes(K)) { if (_detail != null) Up(); else Close(); return; }
             K.TickScroll();
             StockPreview.Tick();
         }

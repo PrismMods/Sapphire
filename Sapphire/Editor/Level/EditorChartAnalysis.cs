@@ -27,7 +27,7 @@ namespace Sapphire
        the semantics — and cannot drift from them. */
     internal static class EditorChartAnalysis
     {
-        private static readonly PanelKit K = new PanelKit("SapphireChartAnalysis", 906, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireChartAnalysis", 906, PanelW, focusable: true) { EscCloses = true };
         private const float PanelW = 560f, HeaderH = 28f + Gap;
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
@@ -80,7 +80,7 @@ namespace Sapphire
             if (!K.Built) { BuildShell(); _dirty = true; }
             if (_dirty) { _dirty = false; Scan(ed); BuildContent(); }
             K.Show(true);
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (EscKey.Closes(K)) { Close(); return; }
             TickScroll();
             TickResize();
         }

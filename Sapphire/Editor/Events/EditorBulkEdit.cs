@@ -27,7 +27,7 @@ namespace Sapphire
        confirmation with the exact counts, inside one SaveStateScope. */
     internal static class EditorBulkEdit
     {
-        private static readonly PanelKit K = new PanelKit("SapphireBulkEdit", 904, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireBulkEdit", 904, PanelW, focusable: true) { EscCloses = true };
         private const float PanelW = 380f, HeaderH = 28f;
         private const float Pad = PanelKit.Pad, RowH = PanelKit.RowH, Gap = PanelKit.Gap;
 
@@ -99,6 +99,7 @@ namespace Sapphire
             _rings.Draw(ed, _targetFloors);
 
             K.Show(true);
+            if (UI.EscKey.Closes(K)) { Close(); return; }
             ClampIntoView();
             TickScroll();
             TickResize();

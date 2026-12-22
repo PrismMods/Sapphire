@@ -81,6 +81,7 @@ namespace Sapphire.UI
 
         internal static void Tick()
         {
+            if (EscKey.Down(EscKey.Layer.Popup)) Close();
             if (!_open) { K.Show(false); return; }
             if (!K.Built) Build();
             K.Show(true);

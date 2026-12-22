@@ -19,7 +19,7 @@ namespace Sapphire
        its transform, fighting its per-frame relayout) — no more game-UI override, less lag. */
     internal static class EditorLevelMenu
     {
-        private static readonly PanelKit K = new PanelKit("SapphireLevelMenu", 902, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireLevelMenu", 902, PanelW, focusable: true) { EscCloses = true };
         private const float PanelW = 560f, RailW = 146f, HeaderH = 28f + Gap; // Gap: breathing room under the title
         // Narrow panels collapse the tab rail to just icons.
         private const float IconRailW = 34f, CollapseW = 430f;
@@ -117,7 +117,7 @@ namespace Sapphire
             // ESC dismisses this as a POPUP only. Docked, it is workspace furniture, and ESC is
             // the editor's constantly-pressed deselect key — it kept knocking the panel out of
             // the dock, forcing a re-click on the rail chip to get it back.
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (EscKey.Closes(K)) { Close(); return; }
 
             // same per-frame throttle as the event panel — Sig hashes the tab's settings data,
             // so only recompute on a tab click (_sig=0), first build, or a periodic rescan

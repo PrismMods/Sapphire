@@ -395,6 +395,7 @@ namespace Sapphire
         // ── move (MoveTrack to a spot on the grid) ──────────────────────────
 
         private static int _moveFirst = -1, _moveLast = -1;
+        internal static bool Moving => _moveFirst >= 0;
         private static Vector2 _moveTiles;
 
         internal static void ArmMove(scnEditor ed)

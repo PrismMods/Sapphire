@@ -27,6 +27,7 @@ namespace Sapphire
 
         private static readonly List<Step> _steps = new List<Step>();
         private static bool _active, _gaps;
+        internal static bool Active => _active;
         private static int _next, _last;
         private static float _t0, _songT0, _stepEnd, _tweenEnd;
         private static float _bpm = 100f, _pitch = 1f;

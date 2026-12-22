@@ -1244,8 +1244,8 @@ namespace Sapphire
                 { _camInspHost.gameObject.SetActive(false); _tlSig = 0; _scanCooldown = 0; }
                 return;
             }
-            // ESC closes the row (before other ESC consumers is fine — it's passive UI)
-            if (Input.GetKeyDown(KeyCode.Escape)) { _camSel = null; _camSelDirty = true; _tlSig = 0; _scanCooldown = 0; return; }
+            // ESC closes the row along with the game's deselect
+            if (UI.EscKey.Down(UI.EscKey.Layer.None)) { _camSel = null; _camSelDirty = true; _tlSig = 0; _scanCooldown = 0; return; }
             /* O(all level events) with a virtual Equals per element (LevelEvent overrides
                none) — and people park in CAM mode for whole sessions, so this ran every
                frame for nothing. The selection only dies on an edit; check on a cadence. */

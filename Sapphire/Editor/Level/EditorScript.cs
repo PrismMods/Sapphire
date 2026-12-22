@@ -20,7 +20,7 @@ namespace Sapphire
        overlay follows the field's internal scroll every frame. */
     internal static class EditorScript
     {
-        private static readonly PanelKit K = new PanelKit("SapphireScript", 909, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireScript", 909, PanelW, focusable: true) { EscCloses = true };
         private const float PanelW = 580f;
         private static Vector2 _size = new Vector2(PanelW, 540f);
         private static bool _open, _help;
@@ -52,6 +52,7 @@ namespace Sapphire
             }
             if (_lintAt > 0f && Time.unscaledTime >= _lintAt) Relint();
             K.Show(true);
+            if (UI.EscKey.Closes(K)) { SetOpen(false); return; }
             _code?.SyncOverlay();
         }
 

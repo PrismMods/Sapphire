@@ -17,7 +17,7 @@ namespace Sapphire
        only while Settings.FeatExperimental is on. */
     internal static class EditorPatterns
     {
-        private static readonly PanelKit K = new PanelKit("SapphirePatterns", 944, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphirePatterns", 944, PanelW, focusable: true) { EscCloses = true };
         private static bool _open, _selfChecked;
         private static string _status = "";
         private static TextMeshProUGUI _statusTmp;
@@ -78,6 +78,7 @@ namespace Sapphire
             if (K.SyncWidth()) _layoutSig = NoSig;
             if (!K.Built || sig != _layoutSig) { _layoutSig = sig; Build(); }
             K.Show(true);
+            if (UI.EscKey.Closes(K)) { Toggle(); return; }
             K.TickScroll();
         }
 

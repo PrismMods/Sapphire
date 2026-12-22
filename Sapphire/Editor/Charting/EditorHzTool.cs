@@ -22,7 +22,7 @@ namespace Sapphire
        melody line as a buzz. */
     internal static class EditorHzTool
     {
-        private static readonly PanelKit K = new PanelKit("SapphireHzTool", 944, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireHzTool", 944, PanelW, focusable: true) { EscCloses = true };
         private static bool _open;
         private static long _layoutSig = NoSig;
         private const long NoSig = long.MinValue;
@@ -152,7 +152,7 @@ namespace Sapphire
             sig = sig * 31 + (_writeSpeed ? 1 : 0);
             if (K.SyncWidth()) _layoutSig = NoSig;
             if (!K.Built || sig != _layoutSig) { _layoutSig = sig; Build(); }
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape) && !Typing(ed)) { Close(); return; }
+            if (EscKey.Closes(K)) { Close(); return; }
             K.Show(true);
             K.TickScroll();
             TickPreview(ed);

@@ -103,6 +103,20 @@ namespace Sapphire.UI
         // Holds its sidebar outright: no title-bar drag, no ×, no tear-off, its tab won't fold.
         internal bool Pinned;
 
+        // Esc closes it while it floats (EscKey). Docked it is workspace furniture, and Esc is the
+        // editor's constantly pressed deselect key.
+        internal bool EscCloses;
+
+        // The front floating window Esc may close, or null.
+        internal static PanelKit TopEscWindow()
+        {
+            PanelKit top = null;
+            foreach (var p in _focusReg)
+                if (p.EscCloses && p.DockSide == 0 && p.LaidOut && p._canvas != null
+                    && (top == null || p._canvas.sortingOrder > top._canvas.sortingOrder)) top = p;
+            return top;
+        }
+
         internal void SnapDockOnDragEnd(float threshold = 28f)
         {
             if (PanelGo == null || CanvasGo == null) return;
@@ -1520,6 +1534,8 @@ namespace Sapphire.UI
                 W = r.sizeDelta.x;
                 _pendingRect = null;
             }
+            // Its default spot can sit under a docked column; where the user drags it later stands.
+            else if (fresh && EscCloses) ClearOfDocks();
             _panelBg = Theme.Overlays.WindowFrame(PanelGo, Theme.TmpFont, title, out _headBg);
             _panelBg.color = Theme.PanelGlass;
             _dockAppliedGo = null;

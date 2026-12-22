@@ -925,7 +925,12 @@ release asset, and archive entries that would escape the mods folder are rejecte
   `Backups` in the Sapphire mod folder with a date-and-time name. **Backup location…** picks
   another folder; the menu shows the current one.
 - **Floating windows** — level-settings popup and dialogs are blocker-less, draggable, and
-  remember their position (some also resize).
+  remember their position (some also resize). The first time one opens, it opens clear of the
+  docked side panels.
+- **One `Esc` closes one thing** — the topmost: a dropdown or picker first, then the field you are
+  typing in, an event's page, the picked tool, and the front floating window. Only with nothing of
+  Sapphire's open does `Esc` deselect the tile. Docked panels stay, and the `Esc` that stops a
+  play-test closes nothing. The JSON editor closes with its own buttons only.
 - **Panel layout memory** — open/closed state and position stick for the whole session. A
   relaunch starts clean by default; `Alt+E` → Misc → **Keep panel layout after restart**
   turns that reset off (covers the shape library, level settings, Magic Shape, Track tools,
@@ -1183,7 +1188,7 @@ The quick-chart and tool-slot rows above are **defaults**; rebind them in settin
 x y z`), which the game binds with **and** without `Shift` — so a bind on one of those steals
 tile placement.
 | `A` `N` | editor | Autoplay pan / no-fail toggle |
-| `Esc` | popups | Close the focused Sapphire popup |
+| `Esc` | editor | Close the topmost Sapphire surface, one per press |
 
 ---
 

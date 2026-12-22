@@ -11,7 +11,7 @@ namespace Sapphire
        The map lives on floor 0 (TempoMapStore); every commit here is one undo step. */
     internal static class EditorTempoMap
     {
-        private static readonly PanelKit K = new PanelKit("SapphireTempoMap", 906, 440f, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireTempoMap", 906, 440f, focusable: true) { EscCloses = true };
         private const int MaxRows = 200;
         private static readonly TempoShape[] RampShapes = { TempoShape.Linear, TempoShape.EaseIn, TempoShape.EaseOut };
 
@@ -63,7 +63,7 @@ namespace Sapphire
             if (K.SyncWidth()) _sig = long.MinValue;
             if (!K.Built || sig != _sig) { _sig = sig; Build(ed, map); }
             K.Show(true);
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape) && !ConfirmBox.OwnsKeys) { Close(); return; }
+            if (EscKey.Closes(K)) { Close(); return; }
             K.TickScroll();
         }
 

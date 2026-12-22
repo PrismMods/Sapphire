@@ -27,7 +27,7 @@ namespace Sapphire
        planets (a beat is not 180° there). */
     internal static class EditorChartHelper
     {
-        private static readonly PanelKit K = new PanelKit("SapphireChartHelper", 906, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireChartHelper", 906, PanelW, focusable: true) { EscCloses = true };
         private const float PanelW = 520f, HeaderH = 28f + Gap;
         private const float Pad = PanelKit.Pad, Gap = PanelKit.Gap;
         private const string Owner = "ChartHelper";
@@ -92,7 +92,7 @@ namespace Sapphire
                 if (_statusTxt.text != s) _statusTxt.text = s;
             }
             K.Show(true);
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (EscKey.Closes(K)) { Close(); return; }
             TickScroll();
             TickResize();
         }

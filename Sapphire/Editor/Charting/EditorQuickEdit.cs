@@ -108,7 +108,7 @@ namespace Sapphire
             // The first field opens focused, so Esc in one of OURS closes too, a frame late: by then
             // TMP has seen the same Esc and reverted the edit, so the deselect can't commit it.
             // Esc in someone else's field stays theirs.
-            if (Input.GetKeyDown(KeyCode.Escape) && (mine || _typingHere || !FieldNav.Typing))
+            if (UI.EscKey.Down(UI.EscKey.Layer.QuickEdit) && (mine || _typingHere || !FieldNav.Typing))
             {
                 _escFrame = Time.frameCount;
                 if (FieldNav.Typing) _escClose = true; else Close();

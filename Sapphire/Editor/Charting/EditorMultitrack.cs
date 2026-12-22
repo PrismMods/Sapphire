@@ -216,7 +216,7 @@ namespace Sapphire
             if (!Editing) { WatchClick(ed); TickPalette(ed); return; }
 
             // Clicking a real tile or Esc leaves edit mode.
-            if (Input.GetKeyDown(KeyCode.Escape) || (ed.selectedFloors != null && ed.selectedFloors.Count > 0)) { Exit(); return; }
+            if (UI.EscKey.Down(UI.EscKey.Layer.None) || (ed.selectedFloors != null && ed.selectedFloors.Count > 0)) { Exit(); return; }
             // Guarded like quick chart: the fake floor's inspector is open while editing, and an
             // "i" typed there (or Ctrl+I) must not toggle a twirl.
             if (!FieldNav.Typing && !ed.userIsEditingAnInputField && !CtrlOrCmd() && Keybinds.Down(Bind.QcSwirl))

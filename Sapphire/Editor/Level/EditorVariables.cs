@@ -10,7 +10,7 @@ namespace Sapphire
        level (LevelVars.Apply), so changing `bpm` here rewrites every field written as `$bpm…`. */
     internal static class EditorVariables
     {
-        private static readonly PanelKit K = new PanelKit("SapphireVariables", 908, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireVariables", 908, PanelW, focusable: true) { EscCloses = true };
         private const float PanelW = 340f, HeaderH = 28f;
         private static Vector2 _size = new Vector2(PanelW, 300f);
         private static RectTransform _viewport, _content;
@@ -33,6 +33,7 @@ namespace Sapphire
             if (!ReferenceEquals(t, _shownTable)) _dirty = true;
             if (_dirty && !FieldNav.Typing) { _dirty = false; _shownTable = t; Rebuild(t); }
             K.Show(true);
+            if (UI.EscKey.Closes(K)) { SetOpen(false); return; }
             TickResize();
             TickScroll();
         }

@@ -264,7 +264,7 @@ namespace Sapphire
             TickMotion();
             K.Show(true);
             _shownFrame = Time.frameCount;
-            if (_detail != null && Input.GetKeyDown(KeyCode.Escape) && !UI.FieldNav.Typing && !ConfirmBox.OwnsKeys)
+            if (_detail != null && UI.EscKey.Down(UI.EscKey.Layer.Page))
             {
                 CloseDetail();
                 _escFrame = Time.frameCount;

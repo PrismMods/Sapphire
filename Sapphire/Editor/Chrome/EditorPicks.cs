@@ -75,7 +75,7 @@ namespace Sapphire
             int n = 0;
             try { n = ed.floors.Count; } catch { }
             _picks.RemoveWhere(s => s >= n);
-            if (_picks.Count > 0 && Input.GetKeyDown(KeyCode.Escape)) _picks.Clear();
+            if (_picks.Count > 0 && UI.EscKey.Down(UI.EscKey.Layer.None)) _picks.Clear();
             if (Input.GetMouseButtonDown(0) && !EditorToolbar.PointerOverSapphireUI())
             {
                 if (Keybinds.AltHeld)

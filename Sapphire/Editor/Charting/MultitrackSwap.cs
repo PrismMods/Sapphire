@@ -154,9 +154,7 @@ namespace Sapphire
             bool calm = !_wasPlaying && _hadNoSelection;
             _wasPlaying = ed != null && ed.playMode;
             _hadNoSelection = ed == null || ed.selectedFloors == null || ed.selectedFloors.Count == 0;
-            if (Active && editing && calm && Input.GetKeyDown(KeyCode.Escape) && !FieldNav.Typing && !ed.userIsEditingAnInputField
-                && !EditorQuickEdit.SwallowsEsc && !EditorEventPanel.SwallowsEsc && !UI.ConfirmBox.OwnsKeys
-                && !EditorChrome.OwnsEsc)
+            if (Active && editing && calm && UI.EscKey.Down(UI.EscKey.Layer.None) && !ed.userIsEditingAnInputField)
                 Leave(true);
             ShowChip(Active && editing);
         }

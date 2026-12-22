@@ -15,7 +15,7 @@ namespace Sapphire
        lifted from EditorLevelMenu. */
     internal static class EditorShapeLibrary
     {
-        private static readonly PanelKit K = new PanelKit("SapphireShapeLib", 903, PanelW, focusable: true);
+        private static readonly PanelKit K = new PanelKit("SapphireShapeLib", 903, PanelW, focusable: true) { EscCloses = true };
         private const float PanelW = 620f, HeaderH = 28f;
         private const float Pad = PanelKit.Pad;
 
@@ -80,7 +80,7 @@ namespace Sapphire
             if (!K.Built) { BuildShell(); BuildBody(); }
             if (!_selfChecked) { _selfChecked = true; ShapePathGraphic.SelfCheck(); PseudoBuild.SelfCheck(); }
             // Popup-only dismissal — a docked panel must survive the editor's deselect ESC.
-            if (K.DockSide == 0 && Input.GetKeyDown(KeyCode.Escape) && !IsTyping(ed)) { Close(); return; }
+            if (EscKey.Closes(K)) { Close(); return; }
             K.Show(true);
             TickResize();
             TickScroll();

@@ -256,6 +256,7 @@ namespace Sapphire
                 // Same cadence drains the log buffer so a burst costs one write, not hundreds.
                 if (++_esFrame >= 45) { _esFrame = 0; UICore.DedupEventSystem(); SapphireLog.Flush(); }
                 UI.FieldNav.Poll();   // before any module reads a key
+                UI.EscKey.Poll();
                 try { UI.LoadBar.Tick(); } catch { }
                 try { EditorIdle.Tick(); } catch { }
                 try { RenderScalePatches.Tick(); } catch { }

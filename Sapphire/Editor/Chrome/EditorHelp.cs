@@ -53,7 +53,7 @@ namespace Sapphire
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
             if (ed == null || ed.playMode || !MainClass.EditorSuiteOn) { Close(); return; }
-            if (Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+            if (UI.EscKey.Down(UI.EscKey.Layer.Popup)) { Close(); return; }
 
             // hover: topmost Sapphire element under the cursor (looking through our blocker)
             Transform target = HoverTarget(out string topicKey);
