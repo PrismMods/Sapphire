@@ -11,9 +11,10 @@ This page is a running summary of what Sapphire does. It will be updated as feat
 
 ## Getting started
 
-- **Master switch** — the power button (top-right) gates the entire suite. Off = vanilla editor.
+- **Master switch** — the power button (top-right) gates the entire suite. Off = vanilla editor, with
+  the button still there to turn it back on.
 - **Settings** — `Alt+E` opens the settings menu (skin accent, toggles, module options, search).
-- **Manual** — the `?` button beside the active tool opens the in-editor instruction manual.
+- **Manual** — the `?` button in the top bar opens the in-editor instruction manual.
 
 ---
 

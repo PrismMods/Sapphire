@@ -36,9 +36,10 @@ namespace Sapphire
         {
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
-            // Hidden by Play mode like every other Sapphire surface; Alt+E is the way back.
+            // Hidden by Play mode like every other Sapphire surface; the mode chip is the way back. That
+            // chip goes with the suite, so with the suite off the button stays whatever the mode.
             bool playMode = false;
-            try { var st = MainClass.Settings; playMode = st != null && st.PlayModeActive; } catch { }
+            try { var st = MainClass.Settings; playMode = st != null && st.PlayModeActive && st.EditorSuiteOn; } catch { }
             bool want = ed != null && !ed.playMode && !playMode;
             if (!want)
             {
