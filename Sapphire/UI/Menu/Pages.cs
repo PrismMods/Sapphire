@@ -22,11 +22,12 @@ namespace Sapphire.UI.Menu
                 case "updates": Updates(p); break;
                 case "appearance":
                     Appearance.Build(p,
-                        card => SapphireMenu.Shell.ScaleRow(card, "UI scale", Bind(() => S.UiScale, v => S.UiScale = Mathf.Clamp(v, .5f, 2f)), .5f, 2f, .05f),
+                        card => Appearance.MenuScale(card, "UI scale", Bind(() => S.UiScale, v => S.UiScale = Mathf.Clamp(v, .5f, 2f)), .5f, 2f, SapphireMenu.Shell.ApplyLook),
                         Bind(() => S.OverlayScale, v => { Theme.Overlays.SetScale(v); S.OverlayScale = Theme.Overlays.Scale; }),
                         Bind(() => new Color(S.UiAccentR, S.UiAccentG, S.UiAccentB), v => { UICore.ApplyAccent(v); SapphireMenu.Dress(); }),
                         Bind(() => S.UiAnimations, v => S.UiAnimations = v),
-                        Bind(() => S.UiAnimSeconds, v => S.UiAnimSeconds = v), UiAnim.MaxSec);
+                        Bind(() => S.UiAnimSeconds, v => S.UiAnimSeconds = v), UiAnim.MaxSec,
+                        Bind(() => Mathf.Clamp(S.UiLanguage, 0, 2), v => S.UiLanguage = v));
                     break;
                 case "misc": Misc(p); break;
             }
@@ -170,11 +171,21 @@ namespace Sapphire.UI.Menu
                     var feature = f;
                     var tile = C.Tile(grid, f.Label, f.On, o =>
                     {
-                        o.Switch = false;
                         o.Tooltip = feature.Help;
                         o.VisibleWhen = () => Listed(feature);
                     });
                     Facet.Paint.Look(tile.Root, FeatureTile);
+                    // The switch says on or off without the fill. In the menu's full accent: the tiles' sunk one is the fill of a tile that is on.
+                    Facet.Theme.Set(tile.Input, Facet.Theme.For(p));
+                    Facet.Paint.Apply(tile.Input);
+                    // A tile with more to say on hover shows it.
+                    if (f.Help != null)
+                    {
+                        var mark = Facet.Ui.Muted(tile.Root, "?");
+                        mark.style.flexShrink = 0f;
+                        mark.pickingMode = PickingMode.Ignore;
+                        tile.Root.Insert(tile.Root.IndexOf(tile.Input), mark);
+                    }
                 }
             }
         }
@@ -200,15 +211,16 @@ namespace Sapphire.UI.Menu
                 v => { if (KeyInput.Parse(v, out var k, out _, out _)) S.AutoplayPauseKey = k; }), o => Listen(o, false));
 
             var bar = C.Card(p, "Toolbar");
-            Toggle(bar, "Remove toolbar shortcuts", () => S.RemoveToolbarShortcuts, v => S.RemoveToolbarShortcuts = v,
-                "With nothing selected, digits 1-0 no longer switch the active toolbar tool, so a stray keypress mid-chart cannot swap tools under you. With a tile selected they still pick dock events.");
+            // The stored setting is the negative one (Settings.RemoveToolbarShortcuts); the switch reads the positive way.
+            Toggle(bar, "Toolbar shortcuts", () => !S.RemoveToolbarShortcuts, v => S.RemoveToolbarShortcuts = !v,
+                "With nothing selected, digits 1-0 switch the active toolbar tool. Off by default, so a stray keypress mid-chart cannot swap tools under you. With a tile selected they always pick dock events.");
 
             // Not rebindable, and listed so the map is complete.
             var f = C.Card(p, "Fixed keys");
             Fixed(f, "Sapphire settings", "Alt+E");
             Fixed(f, "Close panel / disarm tool", "ESC");
             Fixed(C.When(f, () => !S.RemoveToolbarShortcuts), "Select tool", "1-0");
-            Fixed(f, "pick dock event", "1-0");
+            Fixed(f, "Pick dock event", "1-0");
             Fixed(f, "Previous / next event group", "[ / ]");
             Fixed(f, "Hold: free-angle aim", "Alt");
             Fixed(f, "Pan camera", "WASD");
@@ -265,7 +277,7 @@ namespace Sapphire.UI.Menu
             // UpdateService works on another thread and raises nothing, so the page polls what it says.
             C.Live(p, () => UpdateService.Status + "|" + UpdateService.Available?.Tag + "|" + S.SkippedUpdateTag, Release);
 
-            c = C.Card(p, "Behaviour");
+            c = C.Card(p, "Behavior");
             Toggle(c, "Check for updates automatically", () => S.AutoCheckUpdates, v => S.AutoCheckUpdates = v);
             Toggle(c, "Include pre-release builds", () => S.UpdateIncludePrerelease, v => S.UpdateIncludePrerelease = v);
         }
@@ -339,7 +351,6 @@ namespace Sapphire.UI.Menu
 
         // ── misc ─────────────────────────────────────────────────────────
 
-        private static readonly string[] Languages = { "Auto (follow game)", "English", "한국어" };
         private static readonly int[] IdleFps = { 0, 60, 30, 15 };
         private static readonly string[] IdleFpsNames = { "Off", "60 fps", "30 fps", "15 fps" };
         private static readonly int[] RenderHeights = { 0, 2160, 1440, 1080, 900, 720, 540 };
@@ -349,10 +360,6 @@ namespace Sapphire.UI.Menu
         {
             Page(p, "Misc");
             var c = C.Card(p, "General");
-            C.Choice(c, "Language", Bind(() => Mathf.Clamp(S.UiLanguage, 0, 2), v => S.UiLanguage = v), o =>
-            {
-                o.Items = Languages;
-            });
             Toggle(c, "Invert scroll direction", () => S.InvertScroll, v => S.InvertScroll = v);
             C.Choice(c, "Render resolution", Bind(() => Mathf.Max(0, System.Array.IndexOf(RenderHeights, S.PlayRenderHeight)),
                 v => S.PlayRenderHeight = RenderHeights[v]), o =>
@@ -374,14 +381,16 @@ namespace Sapphire.UI.Menu
                 "Which panels are open, and where, is kept for the rest of the session. With this on it is restored after the game restarts too; with it off it resets on each launch.");
 
             c = C.Card(p, "Developer");
-            C.Action(c, "Reload Sapphire", "Reload", () =>
+            Toggle(c, "Debug mode", () => S.DebugMode, v => S.DebugMode = v,
+                "Shows [dbg] lines in the log viewer. Only needed when reporting a problem.");
+            // A developer's button: out of a player's way until Debug mode is on.
+            var dev = C.When(c, () => S.DebugMode);
+            C.Action(dev, "Reload Sapphire", "Reload", () =>
             {
                 _reloadNote = ModReload.Request(MainClass.Entry);
                 if (_reloadNote == null && SapphireMenu.Visible) SapphireMenu.Toggle();
             }, o => o.Tooltip = "Loads Sapphire again from its files, so a new version runs without restarting the game.");
-            C.Live(c, () => _reloadNote ?? "", q => { if (!string.IsNullOrEmpty(_reloadNote)) Note(q, _reloadNote); });
-            Toggle(c, "Debug mode", () => S.DebugMode, v => S.DebugMode = v,
-                "Shows [dbg] lines in the log viewer. Only needed when reporting a problem.");
+            C.Live(dev, () => _reloadNote ?? "", q => { if (!string.IsNullOrEmpty(_reloadNote)) Note(q, _reloadNote); });
         }
 
         // Why the last Reload press didn't reload; null after one that did.

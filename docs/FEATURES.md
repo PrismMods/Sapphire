@@ -623,7 +623,7 @@ right sidebar works the same way; it just starts with no tabs on it.
   while the background dims; the copy panel slides in from the right and the graph panel up off
   the timeline; floating windows keep a slight grow. Tab markers (docks, timeline modes) travel
   from the old tab to the new one, and buttons dip a little while pressed. The base length is
-  0.11 s (`Animation duration (s)`, 0–0.6 s, in `Alt+E` → Appearance; fades run shorter, dialogs
+  0.11 s (`Animation duration`, 0–0.6 s, in `Alt+E` → Appearance; fades run shorter, dialogs
   and slides longer), arrivals ease out and exits ease in a third quicker. `Alt+E` → Appearance
   turns it off and restores the instant show/hide exactly. The motion is alpha, `localScale` and
   an offset added on top of where the owner placed the surface (taken back off afterwards), never

@@ -130,9 +130,10 @@ namespace Sapphire.UI.Menu
             public override string HomePage => "features";
             public override float Scale => Suite.FullSize * Mathf.Clamp(S.UiScale, 0.5f, 2f);
             public override bool KeepEscape => KeyInput.Active;
+            public override bool BlockRows => true;
             // The same switch as the one in the editor's top right corner.
             public override Facet.Bind<bool> Master => Facet.Bind.To(() => S.EditorSuiteOn, v => S.EditorSuiteOn = v);
-            public override string MasterLabel => "Mod enabled";
+            public override string MasterLabel => "Editor features";
             public override string HotkeyText => "Alt+E";
 
             public override IList<SuiteCategory> Categories() => _categories ?? (_categories = new List<SuiteCategory>
