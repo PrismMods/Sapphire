@@ -557,8 +557,8 @@ namespace Sapphire
             y = K.DropRow(y, Loc.T("Relative to"), new[] { Loc.T("Tile"), Loc.T("Camera") }, m.Camera ? 1 : 0,
                           i => Change(x => x.Camera = i == 1));
             y = K.FloatRow(y, Loc.T("Size"), (float)m.Size, v => Change(x => x.Size = Math.Max(0.1, v)));
-            y = K.FieldRow(y, Loc.T("Track colour"), m.TrackColor, v => Change(x => x.TrackColor = Hex(v, x.TrackColor)));
-            y = K.FieldRow(y, Loc.T("Planet colour"), m.PlanetColor, v => Change(x => x.PlanetColor = Hex(v, x.PlanetColor)));
+            y = K.FieldRow(y, Loc.T("Track color"), m.TrackColor, v => Change(x => x.TrackColor = Hex(v, x.TrackColor)));
+            y = K.FieldRow(y, Loc.T("Planet color"), m.PlanetColor, v => Change(x => x.PlanetColor = Hex(v, x.PlanetColor)));
             y = K.ToggleRow(y, Loc.T("Over the main track"), m.OverMain, v => Change(x => x.OverMain = v));
             y = K.IntRow(y, Loc.T("Layer (higher on top)"), m.Layer, v => Change(x => x.Layer = v));
             y = K.ToggleRow(y, Loc.T("Hidden outside its run"), m.HideOutside, v => Change(x => x.HideOutside = v));

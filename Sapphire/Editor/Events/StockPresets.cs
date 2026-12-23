@@ -96,7 +96,7 @@ namespace Sapphire
                 E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 0, "opacity", 10000, "ease", "Linear"),
                 E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "opacity", 0, "ease", "OutElastic"),
                 E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", R(0), "gapLength", 0, "duration", 2, "scale", V(0f, 10000f), "ease", "OutCirc") }),
-            S(Tiles, "Over-bright from here (200%)", "This tile and every tile after it draw at 200% opacity, brighter than their colour alone. Instant; stamp on the first tile for the whole chart.", () => new[] {
+            S(Tiles, "Over-bright from here (200%)", "This tile and every tile after it draw at 200% opacity, brighter than their color alone. Instant; stamp on the first tile for the whole chart.", () => new[] {
                 E(LevelEventType.MoveTrack, 0, "startTile", R(0), "endTile", Tuple.Create(0, TileRelativeTo.End), "gapLength", 0, "duration", 0, "opacity", 200, "ease", "Linear") }),
             S(Tiles, "Staggered pop-in", "On the hit the next 8 tiles vanish, then spring back one by one an eighth of a beat apart.", () => Stagger(8, 0.125,
                 E(LevelEventType.MoveTrack, 0, "startTile", R(1), "endTile", R(8), "gapLength", 0, "duration", 0, "scale", V(0f, 0f), "opacity", 0, "ease", "Linear"),

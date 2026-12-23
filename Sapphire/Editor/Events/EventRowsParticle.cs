@@ -209,7 +209,7 @@ namespace Sapphire
         {
             var g = SlotGrad(Grad(evt, key, val), slot);
             var keys = (ADOFAI.Editor.Models.SerializedGradient.ColorKey[])Get(g, "colorKeys") ?? new ADOFAI.Editor.Models.SerializedGradient.ColorKey[0];
-            EventRows.Label(c.Content, Loc.T("Colour stops"), x, y, w, 16f, Theme.TextMuted);
+            EventRows.Label(c.Content, Loc.T("Color stops"), x, y, w, 16f, Theme.TextMuted);
             y -= 18f;
             const float tw = 52f, bw = 24f;
             float hw = w - tw - bw - Gap * 2f;
