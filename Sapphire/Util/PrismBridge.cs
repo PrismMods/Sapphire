@@ -200,18 +200,21 @@ namespace Sapphire
         // PrismLib's animation duration and smooth scrolling -> every Facet window. Each copy is newer than a
         // PrismLib or PrismLib.UI another mod may have loaded, so each has its own guard: a miss stops only that
         // copy for the session (an old PrismLib without AnimDuration must not stop the smooth copy).
-        private static bool _animGone, _smoothGone;
+        private static bool _animGone, _smoothGone, _sizesGone;
         internal static void TickAnim()
         {
             if (!Available) return;
             if (!_animGone) { try { SetAnim(AnimMs()); } catch (Exception) { _animGone = true; } }
             if (!_smoothGone) { try { SetSmooth(SmoothOn(SmoothRaw())); } catch (Exception) { _smoothGone = true; } }
+            if (!_sizesGone) { try { CopySizes(); } catch (Exception) { _sizesGone = true; } }
         }
         [MethodImpl(MethodImplOptions.NoInlining)] private static int AnimMs() => PrismLib.Prism.AnimDuration;
         [MethodImpl(MethodImplOptions.NoInlining)] private static void SetAnim(int ms) => PrismLib.UI.Toolkit.Anim.Duration = ms;
         // Through Config, never Prism.SmoothScroll, which a published 0.3.12 lacks (the key const compiles to its literal).
         [MethodImpl(MethodImplOptions.NoInlining)] private static string SmoothRaw() => PrismLib.Config.Get(PrismLib.Prism.SmoothKey);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void SetSmooth(bool on) => PrismLib.UI.Toolkit.Anim.SmoothScroll = on;
+        // Null when never set, which WindowSizes reads as its default list.
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void CopySizes() => PrismLib.UI.Toolkit.WindowSizes.List = PrismLib.Config.Get(PrismLib.Prism.WindowSizesKey);
         // PrismLib's rule: off only for a trimmed "0" or "false" (any case); missing, empty or anything else is on,
         // so not Config.GetBool, which reads garbage as off.
         private static bool SmoothOn(string stored)

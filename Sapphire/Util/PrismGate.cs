@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using PrismLib.UI.Toolkit;
 
@@ -9,8 +10,8 @@ namespace PrismLib.Bootstrap
 {
     /// <summary>
     /// PrismLib.UI's InputGate (keys, wheel and the game's mouse reads withheld while a Prism window is
-    /// open) and FontFix work only once some mod applies their patches with its own Harmony; PrismLib.UI
-    /// has none. One install per process, whoever comes first. Copy this file into the mod unchanged,
+    /// open), FontFix and WindowSizes (16:9 and custom sizes in the game's resolution setting) work only
+    /// once some mod applies their patches with its own Harmony; PrismLib.UI has none. One install per process, whoever comes first. Copy this file into the mod unchanged,
     /// beside PrismBootstrap.cs, and call Tick every frame and Shutdown when the mod switches off.
     /// </summary>
     internal static class PrismGate
@@ -18,6 +19,7 @@ namespace PrismLib.Bootstrap
         private static HarmonyLib.Harmony _harmony;   // qualified: MelonLoader also has a "Harmony" namespace
         // Cached once: a method group passed every frame would allocate a delegate per call on older compilers.
         private static readonly Action<MethodBase, MethodInfo, string> PatchOne = Patch;
+        private static bool _noSizes;   // the loaded PrismLib.UI (another mod's older copy) has no WindowSizes
 
         /// <param name="owner">The mod's name, as InputGate and FontFix record who installed them.</param>
         /// <param name="harmonyId">The Harmony id that owns the patches (unpatching that id removes them).</param>
@@ -26,7 +28,14 @@ namespace PrismLib.Bootstrap
             if (_harmony == null) _harmony = new HarmonyLib.Harmony(harmonyId);
             InputGate.EnsureInstalled(owner, PatchOne);
             FontFix.EnsureInstalled(owner, PatchOne);
+            if (!_noSizes) try { InstallSizes(owner); } catch (Exception) { _noSizes = true; }
         }
+
+        // Named only here: in Tick itself, a copy without the type would take the other two down with it.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void InstallSizes(string owner) { WindowSizes.EnsureInstalled(owner, PatchOne); }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void UninstallSizes(string owner) { WindowSizes.Uninstalled(owner); }
 
         // The patches go too: the next EnsureInstalled, from any mod, patches everything again, and Harmony
         // would run both sets. Per method, since Harmony and HarmonyX name their unpatch-all differently.
@@ -38,6 +47,7 @@ namespace PrismLib.Bootstrap
                     catch (Exception) { }   // one stubborn method must not stop the rest of a shutdown
             InputGate.Uninstalled(owner);
             FontFix.Uninstalled(owner);
+            if (!_noSizes) try { UninstallSizes(owner); } catch (Exception) { _noSizes = true; }
         }
 
         // PrismLib.UI says what to patch and how.
