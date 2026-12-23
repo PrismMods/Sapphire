@@ -214,7 +214,12 @@ namespace Sapphire
         [MethodImpl(MethodImplOptions.NoInlining)] private static string SmoothRaw() => PrismLib.Config.Get(PrismLib.Prism.SmoothKey);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void SetSmooth(bool on) => PrismLib.UI.Toolkit.Anim.SmoothScroll = on;
         // Null when never set, which WindowSizes reads as its default list.
-        [MethodImpl(MethodImplOptions.NoInlining)] private static void CopySizes() => PrismLib.UI.Toolkit.WindowSizes.List = PrismLib.Config.Get(PrismLib.Prism.WindowSizesKey);
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CopySizes()
+        {
+            PrismLib.UI.Toolkit.WindowSizes.List = PrismLib.Config.Get(PrismLib.Prism.WindowSizesKey);
+            PrismLib.UI.Toolkit.WindowSizes.Ratio = PrismLib.Config.Get(PrismLib.Prism.WindowRatioKey);
+        }
         // PrismLib's rule: off only for a trimmed "0" or "false" (any case); missing, empty or anything else is on,
         // so not Config.GetBool, which reads garbage as off.
         private static bool SmoothOn(string stored)
