@@ -87,6 +87,8 @@ namespace Sapphire.UI.Menu
 
             // Send in the page buttons' sunk accent, not the full one beside them.
             public override Facet.Theme ReportTheme { get { return Tiles(); } }
+            // And the slider bars: a page of them in the full accent glares as the tiles would.
+            public override Facet.Theme BarTheme { get { return Tiles(); } }
 
             // Made once for the process: Host.Named keeps the first host of a name.
             private static readonly Facet.Host _host = Facet.Host.Create("Sapphire", o =>
