@@ -29,7 +29,7 @@ The [install guide](https://prismmods.github.io/sapphire/docs/install/) has the 
 #### MelonLoader
 
 1. Install MelonLoader. On macOS and Linux, [Celestine Client](https://prismmods.github.io/celestine/) does it for you. UMMBridge is not needed.
-2. Close the game. In Steam, right-click **A Dance of Fire and Ice**, then **Manage**, **Browse local files**. The game folder opens.
+2. Start the game once, then close it: MelonLoader makes its `Mods` folder on that start. In Steam, right-click **A Dance of Fire and Ice**, then **Manage**, **Browse local files**. The game folder opens.
 3. Open the zip you downloaded, and open the `Mods` folder inside it. It holds `Sapphire.dll` and `SapphireFiles`.
 4. Copy those two into the `Mods` folder in the game folder. Copy the two items, not the zip's `Mods` folder: macOS would replace yours, with every mod in it.
 5. Start the game and open the level editor. The power button is in the top-right corner.
