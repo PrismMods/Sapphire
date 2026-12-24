@@ -107,15 +107,20 @@ namespace PrismLib.Bootstrap
             string path = Path.Combine(Data, SettingsFile), tmp = path + ".tmp";
             try
             {
-                using (var file = new FileStream(tmp, FileMode.Create))
-                using (var text = new StreamWriter(file))
+                var xml = new MemoryStream();
+                new XmlSerializer(typeof(T)).Serialize(new StreamWriter(xml), settings);
+                try
                 {
-                    new XmlSerializer(typeof(T)).Serialize(text, settings);
-                    text.Flush();
-                    file.Flush(true);
+                    using (var file = new FileStream(tmp, FileMode.Create)) { xml.WriteTo(file); file.Flush(true); }
+                    if (File.Exists(path)) File.Replace(tmp, path, null);
+                    else File.Move(tmp, path);
                 }
-                if (File.Exists(path)) File.Replace(tmp, path, null);
-                else File.Move(tmp, path);
+                catch (Exception)
+                {
+                    // Wine can refuse to replace a file that it still lets us write.
+                    File.WriteAllBytes(path, xml.ToArray());
+                    try { File.Delete(tmp); } catch { }
+                }
             }
             catch (Exception e) { Say(Warning, "Could not save " + path + ": " + e.Message); }
         }
