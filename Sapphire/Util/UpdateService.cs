@@ -85,7 +85,7 @@ namespace Sapphire
                 Set(UpdateStatus.Checking, "");
                 try
                 {
-                    UpdateInfo best = FetchLatest();
+                    UpdateInfo best = Newest(HttpGetString(ApiUrl));
                     if (best == null)
                     {
                         Available = null;
@@ -124,9 +124,9 @@ namespace Sapphire
             return ex.Message;
         }
 
-        private static UpdateInfo FetchLatest()
+        // The newest release in GitHub's list that has a zip for this build.
+        internal static UpdateInfo Newest(string json)
         {
-            string json = HttpGetString(ApiUrl);
             JArray releases = JArray.Parse(json);
             SemVer current = Current;
             bool allowPre = MainClass.Settings == null || MainClass.Settings.UpdateIncludePrerelease;
@@ -151,10 +151,10 @@ namespace Sapphire
                     foreach (JToken a in assets)
                     {
                         string name = (string)a["name"];
-                        // release.sh names the zip after the version (Sapphire-1.0.0-a2.zip), so
-                        // match the shape rather than a fixed filename.
+                        // release.sh names the zips after the version (Sapphire-1.0.0-a2.zip, ML-Sapphire-1.0.0-a2.zip),
+                        // so match the shape rather than a fixed filename.
                         if (string.IsNullOrEmpty(name)) continue;
-                        if (!name.StartsWith("Sapphire", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!name.StartsWith(MainClass.Host.AssetPrefix, StringComparison.OrdinalIgnoreCase)) continue;
                         if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
                         url = (string)a["browser_download_url"];
                         sha = ParseSha256((string)a["digest"]);
@@ -226,13 +226,6 @@ namespace Sapphire
 
         private static void DoInstall(UpdateInfo info)
         {
-            // release.sh builds the zip with a single "Sapphire/" folder at its root, so the
-            // extract root is the MODS directory (our own folder's parent), not our folder.
-            string modDir = MainClass.ModPath;
-            if (string.IsNullOrEmpty(modDir)) throw new Exception("mod path unknown");
-            string modsRoot = Path.GetDirectoryName(modDir.TrimEnd(Path.DirectorySeparatorChar));
-            if (string.IsNullOrEmpty(modsRoot)) throw new Exception("could not resolve the mods folder");
-
             string staging = Path.Combine(Path.GetTempPath(), "SapphireUpdate");
             if (Directory.Exists(staging)) Directory.Delete(staging, true);
             Directory.CreateDirectory(staging);
@@ -241,7 +234,7 @@ namespace Sapphire
             {
                 Download(info.AssetUrl, zip);
                 VerifyChecksum(zip, info);
-                ExtractOver(zip, modsRoot);
+                Unpack(zip);
             }
             finally
             {
@@ -263,6 +256,9 @@ namespace Sapphire
             if (!string.Equals(actual, info.AssetSha256, StringComparison.OrdinalIgnoreCase))
                 throw new Exception("checksum mismatch — download rejected");
         }
+
+        // The zip mirrors the folder it unpacks into: Sapphire/ in the mods folder for UMM, Mods/ in the game folder for MelonLoader.
+        internal static void Unpack(string zip) { ExtractOver(zip, MainClass.Host.InstallRoot); }
 
         private static void ExtractOver(string zipPath, string root)
         {
@@ -313,7 +309,7 @@ namespace Sapphire
         /* The running Sapphire.dll is one of the files being replaced. Mono on macOS/Linux lets
            you unlink a mapped file, so the delete usually succeeds; when it doesn't (Windows,
            or an AV holding a handle) fall back to renaming the live file aside so the move can
-           still land. The .old husk is harmless — UMM loads by name from Info.json. */
+           still land. The .old husk is harmless: UMM loads by name from Info.json, MelonLoader only *.dll. */
         private static void ReplaceFile(string src, string dest)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(dest));
