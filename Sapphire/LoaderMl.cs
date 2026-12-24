@@ -18,17 +18,21 @@ namespace Sapphire
        ResolvePayload can find them. */
     public sealed class LoaderMl : MelonMod
     {
-        public override void OnInitializeMelon()
+        private PrismModHost _host;
+
+        // Early: UMMBridge lists the UMM mods before OnInitializeMelon, so a copy retired there would still run.
+        public override void OnEarlyInitializeMelon()
         {
-            var host = PrismModHost.Melon("Sapphire", Info.Version, Path.GetDirectoryName(MelonEnvironment.ModsDirectory));
+            var host = _host = PrismModHost.Melon("Sapphire", Info.Version, Path.GetDirectoryName(MelonEnvironment.ModsDirectory));
             host.Log = LoggerInstance.Msg;
             host.Warning = LoggerInstance.Warning;
             host.ResolvePayload();
             PrismBootstrap.SyncUi();   // before anything names a PrismLib.UI type, as in Startup.cs
             host.ImportUserFiles();
             host.RetireUmmCopy();
-            Run(host);
         }
+
+        public override void OnInitializeMelon() => Run(_host);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void Run(PrismModHost host)
