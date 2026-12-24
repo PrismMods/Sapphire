@@ -15,4 +15,4 @@ if [ ! -f "$OUT/RefCheck.exe" ] || [ "$HERE/RefCheck.cs" -nt "$OUT/RefCheck.exe"
 fi
 G="${2:-$HOME/Library/Application Support/Steam/steamapps/common/A Dance of Fire and Ice}"
 MAN="$G/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed"; [ -d "$MAN" ] || MAN="$G/ADanceOfFireAndIce_Data/Managed"
-mono "$OUT/RefCheck.exe" "$1" "$MAN" "$G/UserLibs" "$G/MelonLoader/net35" "$G/UMMMods/PrismLib" "$G/Mods/PrismLib"
+mono "$OUT/RefCheck.exe" "$1" "$MAN" "$G/celestine" "$G/UserLibs" "$G/MelonLoader/net35" "$G/UMMMods/PrismLib" "$G/Mods/PrismLib"
