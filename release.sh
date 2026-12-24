@@ -24,12 +24,13 @@ if [ "$1" = modlist ]; then
         *-b*) BRANCH=beta ;;
         *) BRANCH=main ;;
     esac
-    for u in "$URL" "$ML_URL"; do
-        curl -fsLI -o /dev/null "$u" || { echo "$u does not download yet: publish the GitHub release first." >&2; exit 1; }
-    done
+    downloads() { curl -fsLI -o /dev/null "$1"; }
+    downloads "$URL" || { echo "$URL does not download yet: publish the GitHub release first." >&2; exit 1; }
+    FILES=(--file "umm=$URL")
+    if downloads "$ML_URL"; then FILES+=(--file "melonloader=$ML_URL"); else echo "v$VERSION has no MelonLoader zip: listing the UMM one alone." >&2; fi
     NOTES=$(gh release view "v$VERSION" -R PrismMods/Sapphire --json body -q .body)
     modlist version create "sapphire@$VERSION" --branch "$BRANCH" --game-version "3.3.0+" \
-        --file "umm=$URL" --file "melonloader=$ML_URL" --changelog-file - <<< "$NOTES"
+        "${FILES[@]}" --changelog-file - <<< "$NOTES"
     exit
 fi
 
@@ -84,7 +85,8 @@ for T in ML UMM; do
 done
 
 # A zip with the wrong DLL in it would not load at all, and the updater goes by MelonInfo's version.
-has() { LC_ALL=C grep -aqE "$2" "$1"; }
+# A 10-character version is stored behind a length byte that is a newline, which grep would stop at.
+has() { LC_ALL=C tr '\n' '.' < "$1" | LC_ALL=C grep -aqE "$2"; }
 UMM_DLL=Sapphire/bin/Release/Sapphire.dll ML_DLL=Sapphire/bin/ml/Release/Sapphire.dll
 has $UMM_DLL UnityModManager && ! has $UMM_DLL MelonLoader || { echo "FAIL: $UMM_DLL is not the UMM build" >&2; exit 1; }
 has $ML_DLL MelonLoader && ! has $ML_DLL UnityModManager || { echo "FAIL: $ML_DLL is not the MelonLoader build" >&2; exit 1; }
