@@ -13,8 +13,9 @@ namespace PrismLib.Bootstrap
 
        UMM gives a mod one folder for everything. A MelonLoader build is a flat <game>/Mods/<Id>.dll,
        so its files are split: shipped ones in Mods/<Id>Files/, which updates replace, and the player's
-       in UserData/<Id>/, which no zip contains. Not UserLibs/ for the DLLs: every mod would share one
-       copy there, and a mod manager that removes one mod removes it for the others.
+       in UserData/<Id>/, which no zip contains. PrismLib.UI and Facet are in Mods/<Id>Files/<Libs>,
+       with a manifest.json in Mods/<Id>Files/ (see Libs). Not in the game's UserLibs/: every mod would
+       share one copy there, and a mod manager that removes one mod removes it for the others.
 
        Nothing here throws once the host exists: a failed import or rename is a warning, and the mod
        still starts. */
@@ -37,6 +38,13 @@ namespace PrismLib.Bootstrap
         public Action<string> Log, Warning;
         public Func<string> Reload;                   // null: this loader cannot reload
         public Func<IEnumerable<string>> OtherMods;   // ids of the other loaded mods
+
+        /* Every part of this path counts. MelonLoader looks at each type of a mod before any of the mod's
+           code runs, so types deriving from PrismLib.UI must resolve by then: below a folder with a
+           manifest.json, it loads what is in a folder named UserLibs first, the newest copy of all mods.
+           <mod>/Runtime/versions/<any name>/ is where PrismBootstrap.SyncUi keeps copies level.
+           PrismLib's tools/check-mlzip.sh tests a zip for this. */
+        private const string Libs = "Runtime/versions/UserLibs";
 
         private string _game;
         private bool _melon, _resolving;
@@ -166,7 +174,8 @@ namespace PrismLib.Bootstrap
             }
         }
 
-        /* PrismBootstrap.Resolve looks beside the DLL, which for a MelonLoader mod is Mods/ itself.
+        /* For a loader that did not load Libs itself: Celestine's stand-in MelonLoader, or a real one set
+           to skip subfolders. PrismBootstrap.Resolve looks beside the DLL, which here is Mods/ itself.
            Call it before PrismBootstrap.SyncUi and before any method that names a PrismLib.UI or
            Facet type is JITted. */
         public void ResolvePayload()
@@ -186,7 +195,7 @@ namespace PrismLib.Bootstrap
                 // gives the same answer by itself; this does not depend on it.
                 foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
                     if (a.GetName().Name == want) return a;
-                string path = Path.Combine(Payload, want + ".dll");
+                string path = Path.Combine(Path.Combine(Payload, Libs), want + ".dll");
                 return File.Exists(path) ? Assembly.LoadFrom(path) : null;
             }
             catch { return null; }

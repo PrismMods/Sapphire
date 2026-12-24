@@ -12,4 +12,13 @@ stage_files() {
 
 # stage_umm <mods root>, stage_ml <game folder>
 stage_umm() { stage_files "$1/Sapphire"; cp Sapphire/bin/Release/Sapphire.dll Info.json "$1/Sapphire/"; }
-stage_ml() { stage_files "$1/Mods/SapphireFiles"; cp Sapphire/bin/ml/Release/Sapphire.dll "$1/Mods/"; }
+# MelonLoader and PrismLib's SyncUi find PrismLib.UI and Facet only in this exact folder, below a
+# manifest.json: see Libs in PrismModHost.cs. PrismLib's tools/check-mlzip.sh tests a zip for it.
+stage_ml() {
+    local files="$1/Mods/SapphireFiles" libs="$1/Mods/SapphireFiles/Runtime/versions/UserLibs"
+    stage_files "$files"
+    mkdir -p "$libs"
+    mv "$files"/*.dll "$libs/"
+    echo '{ "name": "Sapphire" }' > "$files/manifest.json"
+    cp Sapphire/bin/ml/Release/Sapphire.dll "$1/Mods/"
+}
