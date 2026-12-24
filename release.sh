@@ -32,7 +32,7 @@ fi
 # ../PrismLib beside this repo; skipped when that checkout is absent).
 PRISMLIB_ROOT="${PRISMLIB_ROOT:-$(dirname "$0")/../PrismLib}"
 if [ -x "$PRISMLIB_ROOT/tools/check-vendored.sh" ]; then
-    "$PRISMLIB_ROOT/tools/check-vendored.sh" "$(dirname "$0")"/Sapphire/Util/{PrismBootstrap,PrismGate,PrismSettingRows}.cs \
+    "$PRISMLIB_ROOT/tools/check-vendored.sh" "$(dirname "$0")"/Sapphire/Util/{PrismBootstrap,PrismGate,PrismSettingRows,PrismModHost}.cs \
         || { echo "FAIL: copy $PRISMLIB_ROOT/bootstrap/ over the STALE Sapphire/Util files" >&2; exit 1; }
 fi
 

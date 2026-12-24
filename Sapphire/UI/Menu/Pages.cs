@@ -387,7 +387,8 @@ namespace Sapphire.UI.Menu
             var dev = C.When(c, () => S.DebugMode);
             C.Action(dev, "Reload Sapphire", "Reload", () =>
             {
-                _reloadNote = ModReload.Request(MainClass.Entry);
+                var reload = MainClass.Host.Reload;
+                _reloadNote = reload != null ? reload() : PrismLib.Bootstrap.PrismModHost.NoReload;
                 if (_reloadNote == null && SapphireMenu.Visible) SapphireMenu.Toggle();
             }, o => o.Tooltip = "Loads Sapphire again from its files, so a new version runs without restarting the game.");
             C.Live(dev, () => _reloadNote ?? "", q => { if (!string.IsNullOrEmpty(_reloadNote)) Note(q, _reloadNote); });

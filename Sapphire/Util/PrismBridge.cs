@@ -33,12 +33,11 @@ namespace Sapphire
             try { UseWords(); } catch { }   // Words is new in PrismLib.UI 0.3.12: an older copy stays English
             try
             {
-                // Paths from UMM, not guessed from where the code loaded: under UMMBridge the guess
+                // Paths from the loader, not guessed from where the code loaded: under UMMBridge the guess
                 // put PrismLib in steamapps/. The bundle is the PrismLib.dll release.sh ships.
-                string mod = (MainClass.ModPath ?? "").TrimEnd('/', '\\');
-                if (!PrismLib.Bootstrap.PrismBootstrap.Ensure(SapphireLog.Log, new Version(0, 3, 9),
-                        mod.Length > 0 ? System.IO.Path.GetDirectoryName(mod) : null,
-                        mod.Length > 0 ? System.IO.Path.Combine(mod, PrismLib.Bootstrap.PrismBootstrap.BundleName) : null)) return;
+                var host = MainClass.Host;
+                if (!PrismLib.Bootstrap.PrismBootstrap.Ensure(SapphireLog.Log, new Version(0, 3, 9), host.ModsRoot,
+                        System.IO.Path.Combine(host.Payload, PrismLib.Bootstrap.PrismBootstrap.BundleName))) return;
                 Wire();
                 Available = true;
             }

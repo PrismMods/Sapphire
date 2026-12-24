@@ -210,10 +210,11 @@ namespace Sapphire
             }
         }
 
-        public static List<FontEntry> ScanFonts(string modPath)
+        // [dataDir] holds the player's own fonts, [payloadDir] the ones we ship; under UMM they are one folder.
+        public static List<FontEntry> ScanFonts(string dataDir, string payloadDir)
         {
             var result = new List<FontEntry>();
-            string resourcesDir = Path.Combine(modPath, "Resources");
+            string resourcesDir = Path.Combine(payloadDir, "Resources");
             string suffix = PlatformBundleSuffix();
             RetireLegacyBundle(resourcesDir);   // before the bundle scan, or it loads one last time
 
@@ -232,8 +233,8 @@ namespace Sapphire
                 }
             }
 
-            // Loose custom fonts (user-droppable .ttf/.otf) from <mod>/Fonts and <mod>/Resources.
-            ScanLooseFonts(Path.Combine(modPath, "Fonts"), result);
+            // Loose custom fonts (user-droppable .ttf/.otf) from Fonts and Resources.
+            ScanLooseFonts(Path.Combine(dataDir, "Fonts"), result);
             ScanLooseFonts(resourcesDir, result);
 
             LinkFamilies(result);

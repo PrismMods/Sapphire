@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using PrismLib.Bootstrap;
 using UnityEngine;
 using UnityModManagerNet;
 
@@ -11,12 +12,9 @@ namespace Sapphire
        click's handler returns: it tears down the menu the click came from. */
     internal static class ModReload
     {
-        internal const string Unsupported = "This loader can't reload mods. Restart the game instead.";
-
         // Null when a reload is on its way; otherwise why not, for the menu to show.
         internal static string Request(UnityModManager.ModEntry entry)
         {
-            if (entry == null) return Unsupported;
             try
             {
                 var celestine = CelestineMenu();
@@ -25,7 +23,7 @@ namespace Sapphire
                 // Native UMM: its own (internal) Reload, run from a frame of its own.
                 var reload = typeof(UnityModManager.ModEntry).GetMethod("Reload",
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
-                if (reload == null) return Unsupported;
+                if (reload == null) return PrismModHost.NoReload;
                 if (!entry.CanReload) return "Can't reload: UMM reloads only mods marked [EnableReloading]";
                 new GameObject("ModReload").AddComponent<Runner>().Go = () => reload.Invoke(entry, null);
                 return null;
@@ -51,7 +49,7 @@ namespace Sapphire
             var run = menuType.GetMethod("RunReload", F, null, Type.EmptyTypes, null);
             var session = menu != null ? menuType.GetField("_session", F)?.GetValue(menu) : null;
             var why = session?.GetType().GetMethod("WhyNotReloadable", new[] { typeof(string) });
-            if (menu == null || pending == null || run == null || why == null) return Unsupported;
+            if (menu == null || pending == null || run == null || why == null) return PrismModHost.NoReload;
             if (why.Invoke(session, new object[] { id }) is string reason) return reason;
             pending.SetValue(menu, id);
             new GameObject("ModReload").AddComponent<Runner>().Go = () =>

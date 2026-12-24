@@ -4,14 +4,12 @@ using System.Reflection;
 using Sapphire.UI;
 using Sapphire.UI.Pages;
 using HarmonyLib;
+using PrismLib.Bootstrap;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using UnityModManagerNet;
 
 namespace Sapphire
 {
-    // Both UMM and Celestine reload only a mod that carries this (the menu's Reload button).
-    [EnableReloading]
     public static class MainClass
     {
         public static bool IsEnabled { get; private set; }
@@ -35,78 +33,60 @@ namespace Sapphire
                 return Settings != null && Settings.InvertScroll ? -w : w;
             }
         }
-        public static UnityModManager.ModEntry.ModLogger Logger { get; private set; }
-        public static string ModPath { get; private set; }
-        // Info.json's Version, read by the updater to decide what counts as newer.
-        public static string ModVersion { get; private set; }
+        // What the loader gives us; its entry file (Startup.cs) fills it in.
+        internal static PrismModHost Host { get; private set; }
+        internal static PrismModHost Logger => Host;
+        // The player's files: settings, logs, backups. Shipped files are in Host.Payload.
+        public static string ModPath => Host?.Data;
+        // Read by the updater to decide what counts as newer.
+        public static string ModVersion => Host?.Version ?? "";
 
         private static Harmony harmony;
         private static List<FontLoader.FontEntry> availableFonts = new List<FontLoader.FontEntry>();
-        private static UnityModManager.ModEntry _modEntry;
-        internal static UnityModManager.ModEntry Entry => _modEntry;
         // Retry init on first scene load when koren UMM loaded us before game statics were ready.
         private static bool _deferredApplyPending;
         private static GameObject _tickerGo;
         // A MonoBehaviour any module can hang a coroutine on (audio decode, for one).
         internal static MonoBehaviour Runner;
 
-        internal static void Setup(UnityModManager.ModEntry modEntry)
+        internal static void Setup(PrismModHost host)
         {
-            Logger = modEntry.Logger;
-            ModPath = modEntry.Path;
-            try { ModVersion = modEntry.Info.Version; } catch { ModVersion = ""; }
+            Host = host;
             // 7th Beat Games' modding rules: the game's own log must say it is modded.
             Debug.Log("This game is modded (Sapphire " + ModVersion + ").");
-            Settings = Settings.Load<Settings>(modEntry);
+            Settings = host.LoadSettings<Settings>();
             Settings.NormalizeModes();   // EDIT or PLAY, never neither
             Settings.EnsureDefaults();
-            modEntry.OnToggle = OnToggle;
-            modEntry.OnGUI = OnGUI;
-            modEntry.OnSaveGUI = OnSaveGUI;
-            // Reload (see [EnableReloading]) tears down through this.
-            modEntry.OnUnload = OnUnload;
         }
 
-        private static bool OnToggle(UnityModManager.ModEntry modEntry, bool value)
+        internal static void SetEnabled(bool on)
         {
-            IsEnabled = value;
-            if (value) StartMod(modEntry);
-            else StopMod(modEntry);
-            return true;
+            IsEnabled = on;
+            if (on) StartMod();
+            else StopMod();
         }
-
-        private static void OnGUI(UnityModManager.ModEntry modEntry)
-        {
-            GUILayout.Label("Settings live in the in-game menu (Alt+E).");
-            if (GUILayout.Button("Open Settings", GUILayout.ExpandWidth(false)))
-                PrismBridge.ToggleMenu();
-        }
-
-        private static void OnSaveGUI(UnityModManager.ModEntry modEntry) => Settings.Save(modEntry);
 
         // Persist Settings on demand (custom shapes / categories change outside the UMM menu).
         internal static void SaveSettings()
         {
-            try { if (Settings != null && _modEntry != null) Settings.Save(_modEntry); } catch { }
+            if (Settings != null) Host.SaveSettings(Settings);
         }
 
-        private static bool OnUnload(UnityModManager.ModEntry modEntry)
+        internal static void Unload()
         {
-            OnSaveGUI(modEntry);
-            if (IsEnabled) StopMod(modEntry);
-            return true;
+            SaveSettings();
+            if (IsEnabled) StopMod();
         }
 
         private static bool _gateRegistered;
 
-        private static void StartMod(UnityModManager.ModEntry modEntry)
+        private static void StartMod()
         {
-            _modEntry = modEntry;
             SapphireLog.Init();
             // Before anything claims state or reads a hotkey. Installs PrismLib if it isn't there;
             // everything downstream checks PrismBridge.Available and runs standalone without it.
             PrismBridge.Init();
-            harmony = new Harmony(modEntry.Info.Id);
+            harmony = new Harmony(Host.Id);
             PatchAllResilient(harmony, Assembly.GetExecutingAssembly());
             if (!_gateRegistered)
             {
@@ -158,7 +138,7 @@ namespace Sapphire
         {
             try
             {
-                availableFonts = FontLoader.ScanFonts(_modEntry.Path);
+                availableFonts = FontLoader.ScanFonts(Host.Data, Host.Payload);
                 UICore.Initialize(Settings, () => { }, availableFonts);
                 EnsureTicker();
                 return true;
@@ -569,7 +549,7 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("Unpatch failed: " + ex); }
         }
 
-        private static void StopMod(UnityModManager.ModEntry modEntry)
+        private static void StopMod()
         {
             try { EditorIdle.Restore(); } catch { }
             try { DecorationPreload.DiscardPending(); } catch { }

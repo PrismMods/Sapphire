@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using UnityModManagerNet;
 
 namespace Sapphire
 {
@@ -44,7 +43,7 @@ namespace Sapphire
        combo / judgement / game-HUD model that came across in the July 2026 split (~170 fields
        and five DTO classes, nothing read them) was stripped on Sept 8 2026. Old settings files
        still load: XmlSerializer ignores elements it has no member for. */
-    public class Settings : UnityModManager.ModSettings
+    public class Settings
     {
         // Inspector-tool event presets (user-named bundles of events applied per tile).
         public List<EventPreset> EventPresets = new List<EventPreset>();
@@ -229,11 +228,6 @@ namespace Sapphire
                 && System.Math.Abs(UiAccentG - 0.404f) < 0.005f
                 && System.Math.Abs(UiAccentB - 0.427f) < 0.005f)
             { UiAccentR = 0.231f; UiAccentG = 0.451f; UiAccentB = 0.949f; }
-        }
-
-        public override void Save(UnityModManager.ModEntry modEntry)
-        {
-            Save(this, modEntry);
         }
     }
 }
