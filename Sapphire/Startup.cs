@@ -17,6 +17,7 @@ namespace Sapphire
             host.Log = modEntry.Logger.Log;
             host.Warning = modEntry.Logger.Warning;
             host.Reload = () => ModReload.Request(modEntry);
+            host.ImportUserFiles();
             MainClass.Setup(host);
             modEntry.OnToggle = (_, on) => { MainClass.SetEnabled(on); return true; };
             modEntry.OnGUI = _ =>
