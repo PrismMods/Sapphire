@@ -7,7 +7,7 @@ using Mono.Cecil;
 
 class RefCheck
 {
-    static readonly HashSet<string> Skip = new HashSet<string> { "mscorlib", "System", "System.Core", "netstandard", "0Harmony", "UnityModManager", "PrismLib", "PrismLib.UI" };
+    static readonly HashSet<string> Skip = new HashSet<string> { "mscorlib", "System", "System.Core", "netstandard", "0Harmony", "UnityModManager", "MelonLoader", "PrismLib", "PrismLib.UI" };
 
     static int Main(string[] a)
     {

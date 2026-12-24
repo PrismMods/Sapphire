@@ -436,6 +436,7 @@ RELEASE_NOTES.md
 
 # tester zips
 Sapphire-*.zip
+ML-Sapphire-*.zip
 
 # harness virtualenv and generated data
 tools/tempo-harness/.venv/
