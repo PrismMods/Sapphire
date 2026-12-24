@@ -15,6 +15,29 @@
 
 Needs ADOFAI 3.3 or later. On ADOFAI 2.9.8, use [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11).
 
+### Install
+
+Two builds, on the [releases page](https://github.com/PrismMods/Sapphire/releases). Install one, not both.
+
+| Your mod loader | Download |
+|---|---|
+| Unity Mod Manager, or Celestine | `Sapphire-<version>.zip` |
+| MelonLoader | `ML-Sapphire-<version>.zip` |
+
+The [install guide](https://prismmods.github.io/sapphire/docs/install/) has the Unity Mod Manager steps.
+
+#### MelonLoader
+
+1. Install MelonLoader. On macOS and Linux, [Celestine Client](https://prismmods.github.io/celestine/) does it for you. UMMBridge is not needed.
+2. Close the game. In Steam, right-click **A Dance of Fire and Ice**, then **Manage**, **Browse local files**. The game folder opens.
+3. Open the zip you downloaded, and open the `Mods` folder inside it. It holds `Sapphire.dll` and `SapphireFiles`.
+4. Copy those two into the `Mods` folder in the game folder. Copy the two items, not the zip's `Mods` folder: macOS would replace yours, with every mod in it.
+5. Start the game and open the level editor. The power button is in the top-right corner.
+
+Your settings are in `UserData/Sapphire`, which no update touches. On its first start, this build copies the settings of a Unity Mod Manager Sapphire and turns that copy off in `UMMMods`.
+
+To go back, close the game, delete `Sapphire.dll` and `SapphireFiles` from `Mods`, and install `Sapphire-<version>.zip` again. It keeps the settings it had before; changes made in the MelonLoader build stay in `UserData/Sapphire`.
+
 ### Notes
 
 - **Unofficial.** Sapphire isn't made by or affiliated with 7th Beat Games.

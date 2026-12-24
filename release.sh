@@ -1,30 +1,35 @@
 #!/bin/bash
-# Build a shareable zip for testers (drop into UMMMods/ or install via UnityModManager).
+# Build the shareable zips: Sapphire-*.zip for UnityModManager (drop into UMMMods/ or install through it)
+# and ML-Sapphire-*.zip for MelonLoader (unpack into the game folder).
 #
 # Usage:
-#   ./release.sh              dev build: Sapphire-<version>-dev-<githash>.zip, no version bump
-#   ./release.sh <version>    bump Info.json + VERSION.txt, build Sapphire-<version>.zip
+#   ./release.sh              dev build: both zips named <version>-dev-<githash>, no version bump
+#   ./release.sh <version>    bump Info.json, VERSION.txt and LoaderMl.cs, build both zips
 #   ./release.sh modlist [version]   list the published release on modlist.org
 #
 # The repo is private, so there's no updater pipeline — send the zip directly.
 
 set -e
+source "$(dirname "$0")/tools/payload.sh"
 
 # modlist.org stores a link to the GitHub zip, so listing a version is a step of its own, run once
 # the release is up. Its changelog is the GitHub release's notes.
 if [ "$1" = modlist ]; then
     VERSION="${2:-$(cat VERSION.txt)}"
     URL="https://github.com/PrismMods/Sapphire/releases/download/v$VERSION/Sapphire-$VERSION.zip"
+    ML_URL="${URL%/*}/ML-${URL##*/}"
     command -v modlist > /dev/null || { echo "The modlist command is missing: cargo install modlist, then modlist auth login." >&2; exit 1; }
     case "$VERSION" in
         *-a*) BRANCH=alpha ;;
         *-b*) BRANCH=beta ;;
         *) BRANCH=main ;;
     esac
-    curl -fsLI -o /dev/null "$URL" || { echo "$URL does not download yet: publish the GitHub release first." >&2; exit 1; }
+    for u in "$URL" "$ML_URL"; do
+        curl -fsLI -o /dev/null "$u" || { echo "$u does not download yet: publish the GitHub release first." >&2; exit 1; }
+    done
     NOTES=$(gh release view "v$VERSION" -R PrismMods/Sapphire --json body -q .body)
     modlist version create "sapphire@$VERSION" --branch "$BRANCH" --game-version "3.3.0+" \
-        --file "umm=$URL" --changelog-file - <<< "$NOTES"
+        --file "umm=$URL" --file "melonloader=$ML_URL" --changelog-file - <<< "$NOTES"
     exit
 fi
 
@@ -46,6 +51,7 @@ if [ -n "$1" ]; then
     [ -f lib/Facet.0.2.dll ] || { echo "lib/Facet.0.2.dll is missing: the PrismLib feed has no Facet yet (on a dev machine PrismLib's ./dev.sh puts one here). Nothing was bumped." >&2; exit 1; }
     echo "$VERSION" > VERSION.txt
     jq --arg v "$VERSION" '.Version = $v' Info.json > Info.json.tmp && mv Info.json.tmp Info.json
+    sed -i.bak -E "s/(MelonInfo\(typeof\(Sapphire\.LoaderMl\), \"Sapphire\", )\"[^\"]*\"/\1\"$VERSION\"/" Sapphire/LoaderMl.cs && rm Sapphire/LoaderMl.cs.bak
     ZIP_NAME="Sapphire-$VERSION.zip"
     # Keep the UMM auto-update feed in sync. DownloadUrl assumes the release is published as
     # tag v<version> with the zip attached (see the publish steps below). raw.githubusercontent
@@ -56,7 +62,7 @@ if [ -n "$1" ]; then
         && mv repository.json.tmp repository.json
     echo "Updated repository.json -> $VERSION ($URL)"
     echo "Publish: git add -A && git commit && git push; git tag v$VERSION && git push origin v$VERSION;"
-    echo "         gh release create v$VERSION $ZIP_NAME --prerelease --title 'Sapphire $VERSION'"
+    echo "         gh release create v$VERSION $ZIP_NAME ML-$ZIP_NAME --prerelease --title 'Sapphire $VERSION'"
     echo "         ./release.sh modlist $VERSION"
 else
     VERSION=$(cat VERSION.txt)
@@ -69,29 +75,30 @@ fi
 # when set: an empty /p:AdofaiRoot= is still a global property, which the csproj cannot override, so
 # its autodetect never ran and no game reference resolved (TMPro, scnEditor "not found").
 BUILD_LOG="${TMPDIR:-/tmp}/sapphire-build.log"
-if ! dotnet build -c Release ${ADOFAI_ROOT:+"/p:AdofaiRoot=$ADOFAI_ROOT"} Sapphire.sln > "$BUILD_LOG" 2>&1; then
-    grep -E "error" "$BUILD_LOG" | sort -u >&2
-    echo "BUILD FAILED (full log: $BUILD_LOG)" >&2
-    exit 1
-fi
+for T in ML UMM; do
+    if ! dotnet build -c Release -p:LoaderTarget=$T ${ADOFAI_ROOT:+"/p:AdofaiRoot=$ADOFAI_ROOT"} Sapphire.sln > "$BUILD_LOG" 2>&1; then
+        grep -E "error" "$BUILD_LOG" | sort -u >&2
+        echo "$T BUILD FAILED (full log: $BUILD_LOG)" >&2
+        exit 1
+    fi
+done
 
-# Stage the UMM payload (single Sapphire/ folder at the zip root).
+# A zip with the wrong DLL in it would not load at all, and the updater goes by MelonInfo's version.
+has() { LC_ALL=C grep -aqE "$2" "$1"; }
+UMM_DLL=Sapphire/bin/Release/Sapphire.dll ML_DLL=Sapphire/bin/ml/Release/Sapphire.dll
+has $UMM_DLL UnityModManager && ! has $UMM_DLL MelonLoader || { echo "FAIL: $UMM_DLL is not the UMM build" >&2; exit 1; }
+has $ML_DLL MelonLoader && ! has $ML_DLL UnityModManager || { echo "FAIL: $ML_DLL is not the MelonLoader build" >&2; exit 1; }
+has $ML_DLL "Sapphire.${VERSION//./\\.}.PrismMods" || { echo "FAIL: LoaderMl.cs's MelonInfo does not say $VERSION" >&2; exit 1; }
+
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-mkdir -p "$STAGE/Sapphire/Resources"
-cp Sapphire/bin/Release/Sapphire.dll "$STAGE/Sapphire/"
-# Ships with the mod: PrismLib.UI is an ordinary dependency (the UI half needs no shared
-# instance). Leaving it out makes the released build fail to load its update toast.
-cp lib/PrismLib.UI.dll lib/Facet.0.2.dll "$STAGE/Sapphire/"
-# The shared half, under a name no loader picks up as a DLL. PrismBootstrap installs it when it is
-# newer than the shared copy, so a first launch needs no network.
-cp lib/PrismLib.dll "$STAGE/Sapphire/PrismLib.bundle"
-cp Info.json "$STAGE/Sapphire/"
-cp Sapphire/Resources/*.ttf "$STAGE/Sapphire/Resources/"
-cp Sapphire/Resources/*.txt "$STAGE/Sapphire/Resources/"
+mkdir "$STAGE/umm" "$STAGE/ml"
+stage_umm "$STAGE/umm"
+stage_ml "$STAGE/ml"
+rm -f "$ZIP_NAME" "ML-$ZIP_NAME"
+(cd "$STAGE/umm" && zip -qr ../umm.zip Sapphire)
+(cd "$STAGE/ml" && zip -qr ../ml.zip Mods)
+mv "$STAGE/umm.zip" "$ZIP_NAME"
+mv "$STAGE/ml.zip" "ML-$ZIP_NAME"
 
-rm -f "$ZIP_NAME"
-(cd "$STAGE" && zip -qr out.zip Sapphire)
-mv "$STAGE/out.zip" "$ZIP_NAME"
-
-echo "Built $ZIP_NAME"
+echo "Built $ZIP_NAME and ML-$ZIP_NAME"
