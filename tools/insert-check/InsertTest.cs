@@ -1,5 +1,5 @@
 // Offline check for the hit insert planner — no game needed:
-//   mcs -out:/tmp/ins.exe tools/insert-check/InsertTest.cs Sapphire/Editor/Charting/MultitrackInsert.cs Sapphire/Editor/Charting/MultitrackLayout.cs Sapphire/Editor/Charting/HoldLock.cs && mono /tmp/ins.exe
+//   mcs -out:/tmp/ins.exe tools/insert-check/InsertTest.cs Sapphire/Editor/Charting/MultitrackInsert.cs Sapphire/Editor/Charting/MultitrackLayout.cs Sapphire/Editor/Charting/HoldLock.cs Sapphire/Editor/Charting/HoldLine.cs && mono /tmp/ins.exe
 // Prints ALL PASS or each failure.
 using System; using System.Collections.Generic; using Sapphire;
 static class T {
@@ -260,6 +260,32 @@ static class T {
     Check(MultitrackInsert.ClearRun(10, 4, true, 14, out cb) == 3 && cb == 13, "chord of 4: its last piece (the main hit) shows, colour back there");
     Check(MultitrackInsert.ClearRun(10, 5, false, -1, out cb) == 5 && cb == -1, "track ends with the run: nothing to restore");
     Check(MultitrackInsert.ClearRun(10, 2, false, 12, out cb) == 2 && cb == -1, "two floors: just-this-tile each, no restore");
+
+    // The line drawn under a hold whose hits would break the game's rainbow (it comes round every 180 degrees).
+    Check(!HoldLine.Seams(new double[] { 180, 360.5, 900 }), "line: hits on the beat leave no seam");
+    Check(HoldLine.Seams(new double[] { 90, 180 }) && HoldLine.Seams(new double[] { 180, 300 }), "line: a hit off the beat does");
+    var hp = MultitrackInsert.Plan(new List<MainTile> {
+        new MainTile { Facing = 0, Tail = 180, Sec = 0, Spb = 1 },
+        new MainTile { Facing = 0, Tail = 180, Sec = 1, Spb = 1, Hold = true, HoldTurns = 3, HoldEndSec = 8 },
+        new MainTile { Facing = 0, Tail = 180, Sec = 8, Spb = 1 } }, new List<double> { 1.5, 3, 7 }, holdKind: InsertKind.InHold);
+    Check(hp.Count == 1 && Seq(hp[0].Cuts, 90, 360, 1080), "line: the plan tells where a hold is cut");
+    var ln = HoldLine.For(new double[] { 90, 360, 1080 }, 1260, 180, false, 7, 0, 1, 1);
+    double bx, by, bw, bh; ln.Bounds(out bx, out by, out bw, out bh);
+    Check(Near(bx, 3.5, 0.01) && Near(by, 0, 0.01) && bw > 9 && bw < 9.5 && bh > 2 && bh < 2.5, "line: the picture sits around the path");
+    for (double d = 0; d <= 1260; d += 45) Check(Near(ln.Phase(d), d), "line: on the beat the rainbow runs as in the game, at " + d);
+    var od = HoldLine.For(new double[] { 90, 1125 }, 1260, 180, false, 7, 0, 1, 1);
+    Check(Near(od.Phase(20), 20) && Near((od.Phase(1250) - 125) % 180, 0), "line: off the beat it still meets the first and the last piece");
+    for (double d = 1; d <= 1260; d++) Check(od.Phase(d) > od.Phase(d - 1) && od.Phase(d) - od.Phase(d - 1) < 1.5, "line: and never jumps, at " + d);
+    var upward = HoldLine.For(new double[] { 90 }, 1260, 270, false, 0, 7, 1, 1); var mirrored = HoldLine.For(new double[] { 90 }, 1260, 180, true, 7, 0, 1, 1);
+    Check(Near(upward.Turned, 90) && !upward.Flip && Near(upward.Tail, 180) && mirrored.Flip && Near(mirrored.Tail, 180) && Near(mirrored.Turned, 0), "line: one picture serves every heading and spin");
+    Check(upward.Name == mirrored.Name && upward.Name != ln.Name && upward.Name.EndsWith(".png"), "line: named after its shape");
+    int pw, ph; var pic = ln.Paint(100, out pw, out ph);
+    Func<double, int, double, int> dot = (d, k, r) => { double a = (180 - d) * Math.PI / 180;
+      return pic[4 * ((int)((r * Math.Sin(a) - by + bh / 2) * 100) * pw + (int)((7 * d / 1260 + r * Math.Cos(a) - bx + bw / 2) * 100)) + k]; };
+    Check(pic.Length == 4 * pw * ph && dot(200, 3, 1) > 240 && dot(200, 0, 1) > 200 && dot(700, 3, 1) > 240, "line: white and solid along the path");
+    Check(dot(700, 3, 1.05) > 90 && dot(3, 3, 1.05) < 30 && dot(1257, 3, 1.05) < 30, "line: its glow is gone at both ends, where the game's own pieces show");
+    var fade = HoldLine.For(new double[] { 90, 360, 1080 }, 1260, 180, false, 7, 0, 1, 0.5); double fx, fy, fw, fh; fade.Bounds(out fx, out fy, out fw, out fh);
+    Check(fw < bw && fade.Name != ln.Name, "line: a small track's line is thinner");
 
     Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
     Environment.Exit(fails == 0 ? 0 : 1);

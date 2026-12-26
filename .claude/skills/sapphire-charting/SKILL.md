@@ -145,6 +145,13 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
     stand-in sits at depth -1 with the arrow; `scrObjectDecoration.SetFloorIcon` postfix re-applies
     its stored trackIconAngle (mesh icons turn by -_IconAngle; the decoration adds its rotation);
     a last piece of whole turns is nudged 0.5° (it could carry no distance).
+    The bar's rainbow starts over on every hold tile and comes round every 180° (read off a screenshot,
+    2026-12-26), so a hold cut by taps shows a seam unless each piece is a multiple of 180°. No level event
+    recolours it. Its alpha at each end is the `opacity` of the same two floors (`_StartAlpha`/`_EndAlpha`),
+    so PositionTrack opacity 0 on the pieces hides it and MoveTrack opacity brings it back. The insert does
+    that where `HoldLine.Seams` says so, over a picture of the whole line (`HoldLine.Paint`, a decoration at
+    depth 0). The user liked the hand-made version (`자작맵/Holdtap/holdtap-lines.adofai`, 2026-12-26).
+    A hold tile's own floor is the headFloor of the NEXT hold's bar: never hide it.
   - PlaySound `hitsound` is a STRING (custom sound names allowed). `scnGame.ReloadCustomSounds`
     reads it with `GetString` on Play; a `HitSound` enum value there reads as null, throws in
     `Enum.IsDefined`, and the level never starts (silently — mods disable exception capture).

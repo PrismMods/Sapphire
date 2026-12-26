@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using ADOFAI;
 using UnityEngine;
 
@@ -24,7 +25,9 @@ namespace Sapphire
        last floor (the tile itself, half a degree off) is left showing. A split hold (marker adds
        "g=3 hold=<turns> dist=<distanceMultiplier>", the head's own Hold before it was cut down to
        the first piece, and "fg=<fingers>" when it starts as a chord that HoldLock keeps down) adds a Hold per piece and AutoPlayTiles on/off around each third midspin;
-       its last piece keeps its colour (only shrunk) so its hold bar, drawn to the next tile, shows. */
+       its last piece keeps its colour (only shrunk) so its hold bar, drawn to the next tile, shows.
+       Where the cuts would break the bar's rainbow, a HoldLine picture (a decoration with our tag)
+       shows instead, and the pieces fade in by MoveTracks with our eventTag. */
     internal static class MultitrackInsertWriter
     {
         internal const string Token = "sapphire-mtins";
@@ -70,12 +73,14 @@ namespace Sapphire
                 var standIns = new List<LevelEvent>();
                 var reach = new List<Vector2>();   // head to the next tile, in tiles, before the split
                 var before = new List<Vector2>();  // head to the tile before
+                var looks = new List<Vector2>();   // opacity and scale of a hold and both its neighbours, zero when they differ
                 float ts = 1.5f;
                 ts = GameCompat.TileSize;
                 foreach (var o in ops)
                     if (o.Facings != null && o.Kind != InsertKind.Chord)
                     {
                         standIns.Add(StandIn(floors[o.Tile], main[o.Tile]));
+                        looks.Add(o.Kind == InsertKind.InHold ? Look(floors, o.Tile) : Vector2.zero);
                         reach.Add(o.Tile + 1 < floors.Count
                             ? (Vector2)(floors[o.Tile + 1].transform.position - floors[o.Tile].transform.position) / ts
                             : Vector2.zero);
@@ -218,6 +223,23 @@ namespace Sapphire
                             ed.events.Add(Sticky(nextFloor));
                             mark["comment"] = (string)mark["comment"] + " stk=1";
                             glides.Add(new Glide { Head = h, Next = nextFloor, Way = spot, Pieces = pieces });
+                            var line = Line(ed, o, main[o.Tile], h, spot, looks[si], ts);
+                            if (line != null)
+                            {
+                                // All but the last: the next tile's own hold line hangs on it.
+                                foreach (var p in pieces)
+                                    if (p.floor < h + n - 1) { p["opacity"] = 0f; EditorQuickChart.Enable(p, "opacity"); }
+                                // A piece's line has the opacity of the tiles before and after its own.
+                                double at = 0;
+                                for (int j = 0; j < n; j += 4)
+                                {
+                                    double to = j / 4 < o.Cuts.Length ? o.Cuts[j / 4] : MultitrackInsert.Sweep(main[o.Tile]);
+                                    if (j > 0) ed.events.Add(FadeIn(h + j, -1, (to - at) / 180, looks[si].x));
+                                    if (j + 1 < n) ed.events.Add(FadeIn(h + j, 1, (to - at) / 180, looks[si].x));
+                                    at = to;
+                                }
+                                ed.AddDecoration(line, -1);
+                            }
                         }
                         // The hidden floor's own appear/disappear animation (the level's, at this tile) runs on its stand-in.
                         foreach (var a in MultitrackLayout.StandInMoves(MultitrackBake.MainAnim(ed, h), o.Tile > 0 ? V(before[si]) : null,
@@ -395,6 +417,7 @@ namespace Sapphire
         {
             var t = e.eventType;
             if (t == LevelEventType.MoveDecorations && (Str(e, "tag") ?? "").StartsWith(Token, StringComparison.Ordinal)) return true;
+            if (t == LevelEventType.MoveTrack && Str(e, "eventTag") == Token) return true;
             if (added.Contains(e.floor))
                 return t == LevelEventType.Twirl || t == LevelEventType.Hide || t == LevelEventType.ColorTrack
                     || t == LevelEventType.PositionTrack || t == LevelEventType.Hold || t == LevelEventType.AutoPlayTiles
@@ -606,6 +629,84 @@ namespace Sapphire
             for (int i = 0; i + 1 < kv.Length; i += 2) { e[(string)kv[i]] = kv[i + 1]; on.Add((string)kv[i]); }
             if (e.disabled != null)
                 foreach (var key in new List<string>(e.disabled.Keys)) e.disabled[key] = !on.Contains(key);
+            return e;
+        }
+
+        // ── a cut hold's line ───────────────────────────────────────────
+
+        private static readonly System.Reflection.FieldInfo OpacityVal = HarmonyLib.AccessTools.Field(typeof(scrFloor), "opacityVal");
+
+        // The level's opacity: a paused editor shows a hidden floor at a tenth.
+        private static float Opacity(scrFloor f) => OpacityVal != null ? (float)OpacityVal.GetValue(f) : f.opacity;
+
+        private static Vector2 Look(List<scrFloor> floors, int i)
+        {
+            if (i < 1 || i + 1 >= floors.Count) return Vector2.zero;
+            var v = new Vector2(Opacity(floors[i]), floors[i].floorRenderer.transform.localScale.x);
+            foreach (int k in new[] { i - 1, i + 1 })
+                if (Mathf.Abs(Opacity(floors[k]) - v.x) > 0.01f || Mathf.Abs(floors[k].floorRenderer.transform.localScale.x - v.y) > 0.01f) return Vector2.zero;
+            return v;
+        }
+
+        /* The HoldLine decoration, or null where the game's own lines stay: no seam, a hidden or uneven
+           track, or an unsaved level (no folder for the picture).
+           ponytail: also null on a track that animates in or out, the picture would stand there alone. */
+        private static LevelEvent Line(scnEditor ed, InsertOp o, MainTile t, int head, Vector2 way, Vector2 look, float tileSize)
+        {
+            if (look.x < 0.01f || look.y < 0.01f || !HoldLine.Seams(o.Cuts)) return null;
+            var anim = MultitrackBake.MainAnim(ed, head);
+            if (anim.In != 0 || anim.Out != 0) return null;
+            var l = HoldLine.For(o.Cuts, MultitrackInsert.Sweep(t), t.Tail, t.Ccw, way.x, way.y, RadiusAt(ed, head) / 100.0, look.y);
+            double x, y, w, h;
+            l.Bounds(out x, out y, out w, out h);
+            double perTile = Math.Min(300, 4000 / Math.Max(w, h));
+            if (!Save(l, perTile)) return null;
+            if (l.Flip) y = -y;
+            double a = l.Turned * Math.PI / 180;
+            float s = (float)(tileSize * 100 / perTile * 100);   // sprites are 100 pixels per unit
+            var d = new LevelEvent(head, LevelEventType.AddDecoration);
+            d["decorationImage"] = l.Name;
+            d["tag"] = Token + " " + Token + "-line";
+            d["relativeTo"] = DecPlacementType.Tile;
+            d["position"] = new Vector2((float)(x * Math.Cos(a) - y * Math.Sin(a)), (float)(x * Math.Sin(a) + y * Math.Cos(a)));
+            d["rotation"] = (float)l.Turned;
+            d["scale"] = new Vector2(s, l.Flip ? -s : s);
+            d["opacity"] = look.x * 100;
+            d["depth"] = 0;   // right behind the track
+            return d;
+        }
+
+        // Beside the level; the name says the shape, so a file already there is this picture.
+        private static bool Save(HoldLine l, double perTile)
+        {
+            Texture2D tex = null;
+            try
+            {
+                string dir = Path.GetDirectoryName(ADOBase.levelPath);
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+                string path = Path.Combine(dir, l.Name);
+                if (File.Exists(path)) return true;
+                int w, h;
+                var px = l.Paint(perTile, out w, out h);
+                tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                tex.LoadRawTextureData(px);
+                File.WriteAllBytes(path, tex.EncodeToPNG());
+                return true;
+            }
+            catch (Exception ex) { SapphireLog.Log("Multitrack: hold line: " + ex.Message); return false; }
+            finally { if (tex != null) UnityEngine.Object.Destroy(tex); }
+        }
+
+        private static LevelEvent FadeIn(int floor, int tile, double beats, float opacity)
+        {
+            var e = new LevelEvent(floor, LevelEventType.MoveTrack);
+            foreach (var key in new List<string>(e.disabled.Keys)) e.disabled[key] = key != "opacity";
+            e["startTile"] = Tuple.Create(tile, TileRelativeTo.ThisTile);
+            e["endTile"] = Tuple.Create(tile, TileRelativeTo.ThisTile);
+            e["duration"] = (float)beats;
+            e["opacity"] = opacity * 100;
+            e["ease"] = DG.Tweening.Ease.InQuad;
+            e["eventTag"] = Token;
             return e;
         }
 

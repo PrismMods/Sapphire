@@ -29,6 +29,7 @@ namespace Sapphire
         public double OrigFacing;
         public int Hits, Chords;
         public int[] Turns;
+        public double[] Cuts;   // a hold: degrees of its sweep at each hit
         public int Tight;
         public int Fingers;   // a hold started as this many keys, all of them to stay down (HoldLock)
     }
@@ -257,7 +258,7 @@ namespace Sapphire
             ops.Add(new InsertOp
             {
                 Tile = tile, Sec = sec, Kind = InsertKind.InHold, Facings = fac.ToArray(),
-                Turns = turns.ToArray(), OrigFacing = t.Facing, Hits = xs.Count, Chords = chords, Tight = tight,
+                Turns = turns.ToArray(), Cuts = xs.ToArray(), OrigFacing = t.Facing, Hits = xs.Count, Chords = chords, Tight = tight,
             });
         }
 

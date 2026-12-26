@@ -1088,6 +1088,10 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
   SetSpeed's rabbit/snail), and slides over the hold to one radius short of the next tile, the planets
   sliding with it, and **Mute hold sounds in tapped holds** (palette, on by default) silences the hold sounds of
   every piece from the first tap to the last, so only the hold's own start and end are heard.
+  A tap off the beat would break the rainbow of the hold's line, so there Sapphire hides the pieces' lines behind one
+  drawn line, and each piece's own line fades in as the planet crosses it. The drawn line is a picture saved beside the
+  level (`sapphire-hold-….png`): share it with the level. An unsaved level, or a track that is hidden or animates in or
+  out, keeps the game's lines.
   **Fingers per tapped hold** (palette, 1–10, 1 by default) starts every hold the track taps as a chord of that many
   keys, half a degree apart with the hold's own press last, so the player holds with that many fingers, on either hand,
   and plays the hits with the rest. Letting any of those fingers go before the hold ends is a death, also at a hit in the hold. Sapphire
