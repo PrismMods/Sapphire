@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Sapphire
@@ -12,7 +13,8 @@ namespace Sapphire
        Used by the decoration inspector and the event panel's settings page.
        Staged (the event panel): edits go to a Draft, a copy of the lead, and nothing reaches the
        level until ApplyDraft. A number setting that differs across them can then take an
-       operation (+5, -5, *2, /2) worked on each one's own value instead of overriding it. */
+       operation (+5, -5, *2, /2) worked on each one's own value instead of overriding it, and a
+       number, position or colour a step: each event the amount more than the one before. */
     internal sealed class MultiEdit
     {
         internal ADOFAI.LevelEvent Lead;
@@ -21,16 +23,26 @@ namespace Sapphire
         private readonly Dictionary<string, object> _before = new Dictionary<string, object>();
         private readonly Dictionary<string, bool> _beforeOff = new Dictionary<string, bool>();
         private readonly HashSet<string> _mixed = new HashSet<string>();
+        private readonly List<ADOFAI.LevelEvent> _order = new List<ADOFAI.LevelEvent>();   // Lead and Rest as handed in
 
         internal void Set(ADOFAI.LevelEvent lead, IEnumerable<ADOFAI.LevelEvent> others)
         {
             Lead = lead;
-            Rest.Clear();
+            Rest.Clear(); _order.Clear();
             if (others != null)
-                foreach (var e in others) if (e != null && e != lead) Rest.Add(e);
+                foreach (var e in others)
+                {
+                    if (e == null) continue;
+                    if (e != lead) Rest.Add(e);
+                    _order.Add(e);
+                }
+            if (lead != null && !_order.Contains(lead)) _order.Insert(0, lead);
         }
 
-        internal void Clear() { Lead = null; Rest.Clear(); _mixed.Clear(); Unstage(); }
+        internal void Clear() { Lead = null; Rest.Clear(); _order.Clear(); _mixed.Clear(); Unstage(); }
+
+        // The order a step counts in: by tile, then as handed in (the panel's order, or the level's).
+        private List<ADOFAI.LevelEvent> InOrder() => _order.OrderBy(e => e.floor).ToList();
 
         // ── staged: a draft, applied in one go ──
 
@@ -38,6 +50,7 @@ namespace Sapphire
         private readonly HashSet<ADOFAI.LevelEvent> _draftFor = new HashSet<ADOFAI.LevelEvent>();
         private readonly HashSet<string> _opMode = new HashSet<string>();   // settings in Operation mode
         private readonly Dictionary<string, string> _ops = new Dictionary<string, string>();   // by formula key: "*2"
+        private readonly Dictionary<string, string> _step = new Dictionary<string, string>();  // settings in Step mode: the amount typed
         private static readonly string[] Sfx = { "", ".x", ".y" };       // a setting's formula keys
 
         // After Set: a draft for Lead + Rest, kept while they stay the same events.
@@ -55,28 +68,84 @@ namespace Sapphire
             _draftFor.UnionWith(Rest);
         }
 
-        internal void Unstage() { Draft = null; _draftFor.Clear(); _opMode.Clear(); _ops.Clear(); }
+        internal void Unstage() { Draft = null; _draftFor.Clear(); _opMode.Clear(); _ops.Clear(); _step.Clear(); }
 
-        // null: no choice (one value, or not a number); else whether it takes an operation
+        private bool CanOp(string key, object v) => _mixed.Contains(key) && Numeric(v);
+        private bool CanStep(object v) => Rest.Count > 0 && EditorPatterns.Steppable(v);
+
+        // null: no choice (nothing to work on or step); else whether it takes an operation
         internal bool? OpMode(string key)
         {
-            if (Draft == null || !_mixed.Contains(key)) return null;
+            if (Draft == null) return null;
             var d = EditorEvents.EventData(Lead);
             object v;
-            if (d == null || !d.TryGetValue(key, out v) || !Numeric(v)) return null;
+            if (d == null || !d.TryGetValue(key, out v) || !(CanOp(key, v) || CanStep(v))) return null;
             return _opMode.Contains(key);
         }
 
-        // Either way the draft goes back to the lead's value; an operation starts empty.
+        // null: not in Step mode; else the amount typed
+        internal string StepOf(string key) { string t; return _step.TryGetValue(key, out t) ? t : null; }
+        internal void SetStep(string key, string text) { if (_step.ContainsKey(key)) _step[key] = (text ?? "").Trim(); }
+
+        /* Override, Operation (a number that differs), Step, and round again. The draft goes back to
+           the lead's value, or in Step to the first event's, where the step starts; an operation or
+           an amount starts empty. */
         internal void ToggleOp(string key)
         {
             var d = Lead != null ? EditorEvents.EventData(Lead) : null;
             object lv;
             if (Draft == null || d == null || !d.TryGetValue(key, out lv)) return;
-            if (!_opMode.Add(key)) _opMode.Remove(key);
+            if (_step.Remove(key)) { }
+            else if (_opMode.Remove(key)) { if (CanStep(lv)) _step[key] = ""; }
+            else if (CanOp(key, lv)) _opMode.Add(key);
+            else if (CanStep(lv)) _step[key] = "";
             foreach (var s in Sfx) _ops.Remove(key + s);
             Draft[key] = lv;
             CopyFormulas(Lead, Draft, key);
+            if (!_step.ContainsKey(key)) return;
+            Draft[key] = First(key, lv);
+            foreach (var s in Sfx) LevelVars.SetFormula(Draft, key + s, null);
+        }
+
+        // The setting on the first event in step order that holds it as `like` does.
+        private object First(string key, object like)
+        {
+            foreach (var e in InOrder())
+            {
+                var d = EditorEvents.EventData(e);
+                object v;
+                if (d != null && d.TryGetValue(key, out v) && v != null && like != null && v.GetType() == like.GetType()) return v;
+            }
+            return like;
+        }
+
+        /* Step: the i-th event's value, `start` moved i times by the amount (Ramp's Step reads it).
+           An axis of a position with nothing to add holds the start typed for it (it differs from
+           `untyped`), or else stays the event's own. Null: the amount doesn't read. */
+        internal static object Stepped(object start, object untyped, string amount, int i, object theirs)
+        {
+            object v = EditorPatterns.Stepped(start, amount, i);
+            if (!(v is Vector2 s) || !(start is Vector2 a) || !(theirs is Vector2 t)) return v;
+            var one = (Vector2)EditorPatterns.Stepped(start, amount, 1);
+            var u = untyped is Vector2 uv ? uv : a;
+            if (one.x.Equals(a.x)) s.x = a.x.Equals(u.x) ? t.x : a.x;
+            if (one.y.Equals(a.y)) s.y = a.y.Equals(u.y) ? t.y : a.y;
+            return s;
+        }
+
+        // The first Step amount that can't be read, as the message to show; null when all can.
+        internal string StepError()
+        {
+            var dd = Draft != null ? EditorEvents.EventData(Draft) : null;
+            if (dd == null) return null;
+            foreach (var kv in _step)
+            {
+                object start;
+                if (kv.Value.Length == 0 || !dd.TryGetValue(kv.Key, out start)) continue;
+                string err = EditorPatterns.StepError(start, kv.Value, EditorPatterns.FieldName(Draft, kv.Key));
+                if (err != null) return err;
+            }
+            return null;
         }
 
         // bind: key, or key.x / key.y for one axis of a Vector2
@@ -121,7 +190,9 @@ namespace Sapphire
             {
                 object lv;
                 if (!ld.TryGetValue(kv.Key, out lv)) continue;
-                bool changed = _opMode.Contains(kv.Key)
+                string amount = StepOf(kv.Key);   // in Step only an amount writes: blank leaves the setting alone
+                bool changed = amount != null ? amount.Length > 0
+                    : _opMode.Contains(kv.Key)
                     ? Live(OpOf(kv.Key)) || Live(OpOf(kv.Key + ".x")) || Live(OpOf(kv.Key + ".y"))
                     : !Same(kv.Value, lv) || FormulaChanged(kv.Key);
                 if (changed || Off(Draft, kv.Key) != Off(Lead, kv.Key)) r.Add(kv.Key);
@@ -131,15 +202,14 @@ namespace Sapphire
 
         /* Writes the draft's changes into Lead and Rest as one undo step and drops the draft.
            Override sets the changed part (one axis, one half of a pair) and its formula; an
-           operation works on each one's own value, which then stands as a plain number. Returns the
-           settings written; count: the events. */
+           operation works on each one's own value, which then stands as a plain number, as a
+           stepped one does. Returns the settings written; count: the events. */
         internal List<string> ApplyDraft(scnEditor ed, out int count)
         {
             count = 0;
             var keys = Changes();
             if (keys.Count == 0) return keys;
-            var members = new List<ADOFAI.LevelEvent> { Lead };
-            members.AddRange(Rest);
+            var members = InOrder();
             var ld = EditorEvents.EventData(Lead);
             var dd = EditorEvents.EventData(Draft);
             using (new SaveStateScope(ed))
@@ -149,6 +219,8 @@ namespace Sapphire
                     object old, nv;
                     if (!ld.TryGetValue(k, out old) || !dd.TryGetValue(k, out nv)) continue;
                     bool opMode = _opMode.Contains(k), off = Off(Draft, k), offChanged = off != Off(Lead, k);
+                    string amount = StepOf(k);
+                    object first = amount != null ? First(k, nv) : null;
                     var fx = new string[Sfx.Length];
                     var fc = new bool[Sfx.Length];
                     for (int i = 0; i < Sfx.Length; i++)
@@ -156,14 +228,25 @@ namespace Sapphire
                         fx[i] = LevelVars.FormulaOf(Draft, k + Sfx[i]);
                         fc[i] = fx[i] != LevelVars.FormulaOf(Lead, k + Sfx[i]);
                     }
-                    foreach (var g in members)
+                    for (int i = 0; i < members.Count; i++)
                     {
+                        var g = members[i];
                         var gd = EditorEvents.EventData(g);
                         object theirs;
                         if (gd == null || !gd.TryGetValue(k, out theirs)) continue;
                         try
                         {
-                            if (opMode)
+                            if (amount != null)
+                            {
+                                object v = amount.Length > 0 && nv != null && (theirs == null || theirs.GetType() == nv.GetType())
+                                    ? Stepped(nv, first, amount, i, theirs) : null;
+                                if (v != null)
+                                {
+                                    g[k] = v;
+                                    foreach (var s in Sfx) LevelVars.SetFormula(g, k + s, null);
+                                }
+                            }
+                            else if (opMode)
                             {
                                 if (theirs is Vector2 tv)
                                 {

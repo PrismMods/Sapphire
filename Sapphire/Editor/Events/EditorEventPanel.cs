@@ -1197,6 +1197,8 @@ namespace Sapphire
             if (ed == null || multi.Draft == null) return false;
             List<string> keys;
             int n;
+            string unread = multi.StepError();   // a Step amount that doesn't read: say so, write nothing
+            if (unread != null) { try { ed.ShowNotification(unread, null, 3f); } catch { } return false; }
             var edited = new List<ADOFAI.LevelEvent>(multi.Rest) { lead };
             try { keys = multi.ApplyDraft(ed, out n); }
             catch (Exception ex) { SapphireLog.Log("Bulk edit: apply failed: " + ex.Message); return false; }
@@ -1612,6 +1614,8 @@ namespace Sapphire
             ToggleOpMode = key => _multi.ToggleOp(key),
             OpOf = bind => _multi.OpOf(bind),
             SetOp = (bind, text) => _multi.SetOp(bind, text),
+            StepOf = key => _multi.StepOf(key),
+            SetStep = (key, text) => _multi.SetStep(key, text),
             LabelBeside = true,
         };
 

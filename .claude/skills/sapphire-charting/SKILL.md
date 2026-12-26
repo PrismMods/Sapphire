@@ -188,6 +188,14 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
     release and a press in one frame miscount (a wrong death, or a finger let go unseen).
     `Die` itself
     returns at once while the next tile is auto, so a mod has to remember the release and kill later.
+- **Turned tiles (IL, 3.4.0, `ApplyEventsToFloors`).** PositionTrack `rotation` turns a floor about
+  its own centre (`rotationOffset`, euler z, so + is anticlockwise) and carries to later floors, like
+  `scale`, `opacity` and `stickToFloors`, unless `justThisTile`. It never moves the next floor. With
+  `stickToFloor` the planets leave along the turned floor (`Update_RefreshAngles` subtracts
+  `rotation.z − startRot.z`). A floor's place = `startPos` (one tileSize along the previous exit)
+  + carried `positionOffset`s + `(radiusScale − 1)` along the entry line; the step INTO a floor is as
+  long as that floor's own radius, and `cosmeticRadius` lerps to the next floor's. So a turned run
+  stays in one piece when each step is turned by the floor it leaves (`GroupOffsets`).
 - **Camera-placed decorations (IL, 3.4.0).** `relativeTo` Camera/CameraAspect: position is screen
   units, `(pos + pivotOffset)/20 + 0.5` of the screen (scrDecoration.UpdateScreenClamp → scrParallax
   `clampToScreen`), i.e. one unit = ortho/10 world (ortho 5 at zoom 100); plain Camera takes x as a

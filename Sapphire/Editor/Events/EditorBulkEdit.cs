@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 using Sapphire.UI;
@@ -20,6 +21,10 @@ namespace Sapphire
        type. "Touched" is inferred from that diff rather than tracked per-keystroke, so setting a
        field back to its own default is not a bulk edit — see the ponytail note on Changed().
 
+       STEP: a number, position or colour can step instead (the Override / Step chip on its row):
+       the first target, in tile order, gets the template's value and each one after it the amount
+       typed under it more. MultiEdit.Stepped works it out, as it does on the event panel's page.
+
        Targets = events of that type on the selected tiles, plus any selected decorations of it,
        narrowed by an optional tag query (TagQuery: words match `tag` or `eventTag`, AND / OR /
        NOT combine them). The tiles holding targets get a ring while the panel is open, since the
@@ -38,6 +43,7 @@ namespace Sapphire
         private static int _type = -1;
         private static ADOFAI.LevelEvent _template, _defaults;
         private static string _tagFilter = "";
+        private static readonly Dictionary<string, string> _step = new Dictionary<string, string>();   // fields in Step mode: the amount typed
         private static long _sig;
         private static long _targetSig = long.MinValue;
         private static int _scanCd;
@@ -54,6 +60,7 @@ namespace Sapphire
             _template = NewEvent(eventType);
             _defaults = NewEvent(eventType);
             _tagFilter = "";
+            _step.Clear();
             _scroll = 0f;
             _open = _template != null && _defaults != null;
             _rebuilt = false;
@@ -127,7 +134,7 @@ namespace Sapphire
                         outp.Add(d);
             }
             catch { }
-            return outp;
+            return outp.OrderBy(e => e.floor).ToList();   // tile order, then the level's: the order a step counts in
         }
 
         // Selection + how many of our type it holds. Counting is O(events) but runs on a
@@ -205,6 +212,8 @@ namespace Sapphire
                 if (t == null || d == null) return keys;
                 foreach (var kv in t)
                 {
+                    string amount;   // in Step only an amount writes: blank leaves the field alone
+                    if (_step.TryGetValue(kv.Key, out amount)) { if (amount.Length > 0) keys.Add(kv.Key); continue; }
                     object dv;
                     if (!d.TryGetValue(kv.Key, out dv)) { keys.Add(kv.Key); continue; }
                     if (!ValueEq(kv.Value, dv)) keys.Add(kv.Key);
@@ -234,13 +243,18 @@ namespace Sapphire
             {
                 using (new SaveStateScope(ed))
                 {
-                    foreach (var e in targets)
+                    for (int i = 0; i < targets.Count; i++)
                     {
+                        var e = targets[i];
                         foreach (var k in keys)
                         {
                             try
                             {
-                                e[k] = _template[k];
+                                string amount;
+                                object v = _step.TryGetValue(k, out amount)
+                                    ? MultiEdit.Stepped(_template[k], _defaults[k], amount, i, e[k]) : _template[k];
+                                if (v == null && amount != null) continue;   // AskApply turned an unreadable amount away already
+                                e[k] = v;
                                 // carry the per-property enable state with the value, or a field the
                                 // template disabled would apply as an active value
                                 if (_template.disabled != null && _template.disabled.TryGetValue(k, out bool dv)
@@ -283,6 +297,11 @@ namespace Sapphire
             PanelW = PanelW,
             MarkDirty = () => _sig = 0,
             Scratch = true,     // the template is not in the chart — no undo states, no game refresh
+            // the chip: Override / Step
+            OpMode = key => _template != null && EditorPatterns.Steppable(_template[key]) ? (bool?)false : null,
+            ToggleOpMode = key => { if (!_step.Remove(key)) _step[key] = ""; },
+            StepOf = key => { string t; return _step.TryGetValue(key, out t) ? t : null; },
+            SetStep = (key, text) => { if (_step.ContainsKey(key)) _step[key] = (text ?? "").Trim(); },
         };
 
         private static void BuildShell()
@@ -342,7 +361,7 @@ namespace Sapphire
                     return y - RowH - Gap;
                 },
                 Apply = () => AskApply(ed),
-                Reset = () => { _template = NewEvent(_type); _sig = 0; },
+                Reset = () => { _template = NewEvent(_type); _step.Clear(); _sig = 0; },
             });
             _content.sizeDelta = new Vector2(0f, h);
             ClampScroll();
@@ -357,6 +376,12 @@ namespace Sapphire
                 ConfirmBox.Ask(Loc.T("Nothing to apply — change a field first, or widen the tag filter."),
                     Loc.T("OK"), null, false);
                 return;
+            }
+            foreach (var kv in _step)   // a Step amount that doesn't read: say so, write nothing
+            {
+                string unread = kv.Value.Length == 0 ? null
+                    : EditorPatterns.StepError(_template[kv.Key], kv.Value, EditorPatterns.FieldName(_template, kv.Key));
+                if (unread != null) { ConfirmBox.Ask(unread, Loc.T("OK"), null, false); return; }
             }
             string fields = string.Join(", ", keys.ToArray());
             ConfirmBox.Ask(Loc.T("Bulk edit") + "\n\n" + Title(_type) + " · " + targets.Count + " "

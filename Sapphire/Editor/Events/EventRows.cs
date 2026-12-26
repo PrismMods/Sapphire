@@ -37,6 +37,10 @@ namespace Sapphire
             public Action<string> ToggleOpMode;
             public Func<string, string> OpOf;
             public Action<string, string> SetOp;
+            // Step, the chip's third state: the amount each event adds to the one before it, in a
+            // row of its own under the value (null: the setting isn't in Step).
+            public Func<string, string> StepOf;
+            public Action<string, string> SetStep;
         }
 
         /* Fields the game hides (ControlType.Hidden) that no editor anywhere sets: the crop size and
@@ -101,11 +105,30 @@ namespace Sapphire
             var f = InputRow(content, x, y, w, text, sv => { c.SetOp?.Invoke(bind, sv); c.MarkDirty?.Invoke(); });
             Placeholder(f, "+5  -5  *2  /2");
             char op; double n;
-            if (text.Length > 0 && !MultiEdit.ParseOp(text, out op, out n))
-            {
-                var bg = f.GetComponent<RoundedRectGraphic>();
-                if (bg != null) bg.color = new Color(Theme.DangerText.r, Theme.DangerText.g, Theme.DangerText.b, 0.25f);
-            }
+            if (text.Length > 0 && !MultiEdit.ParseOp(text, out op, out n)) TintBad(f);
+        }
+
+        private static void TintBad(TMP_InputField f)
+        {
+            var bg = f.GetComponent<RoundedRectGraphic>();
+            if (bg != null) bg.color = new Color(Theme.DangerText.r, Theme.DangerText.g, Theme.DangerText.b, 0.25f);
+        }
+
+        // Step's amount, under the row of the value it starts from; tinted red while it doesn't read.
+        private static float StepRow(Ctx c, string key, object val, string amount, float y)
+        {
+            float w = c.PanelW - Pad * 2f, lw = Mathf.Clamp(w * 0.4f, 100f, 170f);
+            Label(c.Content, Loc.T("Added per event"), Pad, y, lw, RowH, Theme.TextMuted);
+            var f = InputRow(c.Content, Pad + lw + Gap, y, w - lw - Gap, amount, sv => { c.SetStep?.Invoke(key, sv); c.MarkDirty?.Invoke(); });
+            Placeholder(f, val is Vector2 ? "10, -5" : val is string ? "101010  -101010" : "10  -5");
+            if (amount.Length > 0 && EditorPatterns.StepError(val, amount, "") != null) TintBad(f);
+            return y - (RowH + Gap);
+        }
+
+        private static bool IsColor(ADOFAI.PropertyInfo pi)
+        {
+            try { return pi.controlType.ToString().IndexOf("Color", StringComparison.OrdinalIgnoreCase) >= 0; }
+            catch { return false; }
         }
 
         // Grey text in an empty field.
@@ -211,6 +234,14 @@ namespace Sapphire
         internal static float PropertyRow(Ctx c, scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi,
             string key, object val, float y)
         {
+            y = ValueRow(c, ed, evt, pi, key, val, y);
+            string amount = c.StepOf?.Invoke(key);
+            return amount == null || PatternEngine.IsOff(evt, key) ? y : StepRow(c, key, val, amount, y);
+        }
+
+        private static float ValueRow(Ctx c, scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi,
+            string key, object val, float y)
+        {
             var content = c.Content;
             float panelW = c.PanelW;
             string lbl = LabelOf(evt, pi, key);
@@ -259,8 +290,11 @@ namespace Sapphire
                fields needs more) keep the label above. */
             // one label column for the page, a row's radio inside it, so every field starts at one x
             float lw = Mathf.Clamp((panelW - Pad * 2f) * 0.4f, 100f, 170f) - (x - Pad);
-            bool? opMode = c.OpMode != null && (val is int || val is long || val is float || val is double || val is Vector2)
+            // a string only where it is a colour: a six-letter tag is hex too
+            bool? opMode = c.OpMode != null && (val is int || val is long || val is float || val is double || val is Vector2
+                                                || val is Tuple<int, TileRelativeTo> || (val is string && IsColor(pi)))
                 ? c.OpMode(key) : null;
+            bool stepping = opMode != null && c.StepOf?.Invoke(key) != null;
             float chipW = opMode != null ? ModeW + Gap : 0f;
             bool beside = c.LabelBeside && !longText && !(val is bool)
                 && !(val is Tuple<float, float>) && !(val is Tuple<Vector2, Vector2>)
@@ -286,13 +320,13 @@ namespace Sapphire
             {
                 if (opMode == null) return;
                 bool on = opMode.Value;
-                var chip = Cell(content, Loc.T(on ? "Operation" : "Override"), x + w - ModeW, y, ModeW, RowH, () =>
+                var chip = Cell(content, Loc.T(stepping ? "Step" : on ? "Operation" : "Override"), x + w - ModeW, y, ModeW, RowH, () =>
                 {
                     c.ToggleOpMode?.Invoke(key);
                     c.MarkDirty?.Invoke();
                 }, true);
-                chip.color = PanelKit.Tint(on);
-                UI.HoverTip.Attach(chip.gameObject, Loc.T("Override: every selected event gets this value. Operation: +5, -5, *2 or /2 is worked on each one's own value. Click to switch."));
+                chip.color = PanelKit.Tint(on || stepping);
+                UI.HoverTip.Attach(chip.gameObject, Loc.T("Override: every selected event gets this value. Operation: +5, -5, *2 or /2 is worked on each one's own value. Step: the first event gets this value and each one after it, in tile order, the amount below more. Click to switch."));
                 w -= ModeW + Gap;
             }
             if (opMode == true)
@@ -436,9 +470,7 @@ namespace Sapphire
             if (EventRowsParticle.IsGradient(val))
                 return EventRowsParticle.GradientRow(c, ed, e2, p2, k, val, lbl, lblCol, x, w, y);
 
-            bool isColor = false;
-            try { isColor = pi.controlType.ToString().IndexOf("Color", StringComparison.OrdinalIgnoreCase) >= 0; }
-            catch { }
+            bool isColor = IsColor(pi);
             // pi.type, not controlType: AddParticle's decorationImage is "control": "Hidden"
             // (the game edits it in its own particle panel), so the controlType test skipped the
             // browse button on exactly the field that most needs one.

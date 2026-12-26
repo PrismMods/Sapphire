@@ -833,7 +833,14 @@ right sidebar works the same way; it just starts with no tabs on it.
   change goes in only where it was made (a position's X leaves every Y). A number setting marked
   `· mixed` has an **Override / Operation** switch beside its field: Override gives every event
   the value typed; Operation works what is typed on each event's own value — `+10` or `10` adds
-  10, `-5` takes 5 off, `*2` doubles, `/2` halves (a position: per box). The page's trash deletes the
+  10, `-5` takes 5 off, `*2` doubles, `/2` halves (a position: per box). A number, position or
+  colour has **Step** on that switch too, mixed or not: the first event, in tile order, gets the
+  value in the field and each one after it the amount typed under it more, so rotation `0` with
+  `15` gives 0, 15, 30… (`-` to go down). A position takes `10, -5` for X and Y (`-, 5` moves Y
+  alone, and a box with no amount keeps each event's own value); a colour takes a signed hex, e.g.
+  `-101010`. A blank amount changes nothing; one that cannot be read shows a notice and nothing is
+  written. The copy panel's `Bulk edit` has the same switch as **Override / Step**, and so do the
+  **Edit** pages of Select events and of an event group. The page's trash deletes the
   whole selection. On every settings page here a field sits beside its label, not under it.
 - **Tag autocomplete** — tag fields (a decoration's tag, `eventTag`, the tags RepeatEvents and
   conditional events point at), the bulk-edit filter and the decoration search suggest matching
@@ -982,6 +989,18 @@ Everything below writes ordinary game events, one undo per write.
     subdivisions and magic shapes keep the spacing, a real tempo change re-derives it.
   - **Ramp** — copies of one captured event with fields moving start → end through an ease;
     one per tile, or all on its own tile (a cascade, e.g. MoveTrack angle offsets stepping by 25).
+    **Step** instead takes a *group* of tiles and repeats its events on the groups after it, adding
+    the same amount to a field each time: any number, position or colour, `-` to go down (a colour
+    takes a signed hex, e.g. `-101010`). A tile that already has the event (same type, tag,
+    angle offset and tile range) gets its values changed,
+    so writing again after a tweak never doubles anything.
+    With a PositionTrack in the group, **Keep each group in one piece** works out the position
+    offsets from the rotation and radius, so turned groups hold their shape and the planets land on
+    every tile (it switches Stick to Floors on where needed). **Gap between groups** is the
+    distance into the next group in tiles: 1 touches, 1.6 leaves space.
+    Example, steps curling along an arc: rotation 157.5 and scale 200 on the first tile of a
+    3-tile group plus a ScaleRadius of 200, 8 groups, -22.5 per group for rotation, -14 for both
+    scales, gap 1.6. Tiles after the last group keep its rotation and scale until the next event.
   - **Camera** — zoom punch / rotation sway pulses (a set plus a tween back) every N beats.
   - **Retime** — one BPM SetSpeed per tile so a free-angle run keeps an even rhythm: uniform 1/N
     beat, or *Fit run* (keeps the run's length). The tile after the range gets its old speed back;

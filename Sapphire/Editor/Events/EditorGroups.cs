@@ -33,6 +33,8 @@ namespace Sapphire
             ToggleOpMode = key => _multi.ToggleOp(key),
             OpOf = bind => _multi.OpOf(bind),
             SetOp = (bind, text) => _multi.SetOp(bind, text),
+            StepOf = key => _multi.StepOf(key),
+            SetStep = (key, text) => _multi.SetStep(key, text),
             LabelBeside = true,
         };
 
@@ -171,6 +173,7 @@ namespace Sapphire
                 if (picked.Exists(g.Events.Contains) && !g.Events.TrueForAll(picked.Contains))
                     row("Take the picked events out", () => EventGroups.Drop(ed, g.Id, picked));
             }
+            if (EditorPatterns.TabAvailable()) row("Use in Ramp's Step", () => EditorPatterns.StepFrom(g.Events));
             row("Ungroup", () => EventGroups.Ungroup(ed, g.Id));
             row("Delete with its events", () => ConfirmBox.Ask(
                 Loc.T("Delete this event group?") + "\n" + g.Name + " · " + g.Events.Count, Loc.T("Delete"), () => EventGroups.Delete(ed, g.Id)));

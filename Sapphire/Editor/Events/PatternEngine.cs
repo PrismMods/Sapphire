@@ -123,7 +123,7 @@ namespace Sapphire
             {
                 int ca = Convert.ToInt32(a.Substring(i * 2, 2), 16);
                 int cb = i * 2 + 2 <= b.Length ? Convert.ToInt32(b.Substring(i * 2, 2), 16) : 255;
-                sb.Append(((int)Math.Round(ca + (cb - ca) * t)).ToString("x2"));
+                sb.Append(Math.Min(255, Math.Max(0, (int)Math.Round(ca + (cb - ca) * t))).ToString("x2"));
             }
             return sb.ToString();
         }
@@ -237,6 +237,172 @@ namespace Sapphire
                 Rebuild(ed);
             }
             return count;
+        }
+
+        // One captured event of a repeating group: its tile within the group, and the values its
+        // stepped fields have one repeat later.
+        internal sealed class StepEvent
+        {
+            public ADOFAI.LevelEvent Event;
+            public int Tile;
+            public Dictionary<string, object> Next;
+        }
+
+        /* Steps: the group of tiles at `first` repeated over the tiles after it, repeat g with every
+           stepped field moved g times. The same event already there (Same) is changed instead of
+           doubled, so writing again after a tweak is safe. onePiece works out PositionTrack offsets
+           from the rotation and radius the game ends up with (GroupOffsets). */
+        internal static int ApplySteps(scnEditor ed, IList<StepEvent> events, int first, int group, int groups,
+                                       bool onePiece, double gap)
+        {
+            var floors = ADOBase.lm != null ? ADOBase.lm.listFloors : null;
+            if (floors == null || group < 1 || first < 0 || first >= floors.Count) return 0;
+            int end = (int)Math.Min(floors.Count, first + (long)group * groups), n = 0;
+            using (new SaveStateScope(ed))
+            {
+                var on = new Dictionary<int, List<ADOFAI.LevelEvent>>();
+                foreach (var e in ed.events)
+                    if (e != null && e.active && e.floor >= first && e.floor < end) EventsAt(on, e.floor).Add(e);
+                for (int g = 0; g < groups; g++)
+                {
+                    var used = new HashSet<ADOFAI.LevelEvent>();
+                    foreach (var t in events)
+                    {
+                        int floor = first + g * group + t.Tile;
+                        if (floor >= end) continue;
+                        var c = EventsAt(on, floor).Find(e => !used.Contains(e) && Same(t, e));
+                        // The first group is the original: whatever was edited since the capture stays.
+                        if (c == null && g == 0) c = EventsAt(on, floor).Find(e => !used.Contains(e) && e.eventType == t.Event.eventType);
+                        if (c != null) { if (g > 0) CopyFields(t.Event, c); }
+                        else
+                        {
+                            c = t.Event.Copy();
+                            c.floor = floor;
+                            ed.events.Add(c);
+                            EventsAt(on, floor).Add(c);
+                        }
+                        used.Add(c);
+                        foreach (var kv in t.Next)
+                        {
+                            c[kv.Key] = Lerp(t.Event[kv.Key], kv.Value, g);
+                            EditorQuickChart.Enable(c, kv.Key);
+                        }
+                        n++;
+                    }
+                }
+                if (onePiece)
+                {
+                    Rebuild(ed);
+                    n += KeepInOnePiece(ed, on, first, end, group, gap);
+                }
+                Rebuild(ed);
+                // The inspector still shows the old values of the events just changed. Selecting is an undo
+                // step of its own outside the scope.
+                try
+                {
+                    ed.DeselectFloors();
+                    if (group > 1 && first + group <= ed.floors.Count) ed.MultiSelectFloors(ed.floors[first], ed.floors[first + group - 1], true);
+                    else ed.SelectFloor(ed.floors[first]);
+                }
+                catch { }
+            }
+            return n;
+        }
+
+        // What tells two events of a type on one tile apart: another tag, moment or tile range is another event.
+        private static readonly string[] Identity = { "tag", "eventTag", "angleOffset", "filter", "startTile", "endTile" };
+
+        // `e` is the event step `t` writes: the game or this tool keeps one of its type per tile, or nothing that
+        // tells it apart differs (a stepped field does by design).
+        private static bool Same(StepEvent t, ADOFAI.LevelEvent e)
+        {
+            var type = t.Event.eventType;
+            if (e.eventType != type) return false;
+            if (type == ADOFAI.LevelEventType.PositionTrack || ADOFAI.EditorConstants.soloTypes.Contains(type)) return true;
+            return Array.TrueForAll(Identity, k => t.Next.ContainsKey(k) || Text(t.Event, k) == Text(e, k));
+        }
+
+        private static string Text(ADOFAI.LevelEvent e, string key) =>
+            e.Data().TryGetValue(key, out var v) ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : "";
+
+        private static List<ADOFAI.LevelEvent> EventsAt(Dictionary<int, List<ADOFAI.LevelEvent>> on, int floor)
+        {
+            if (!on.TryGetValue(floor, out var list)) on[floor] = list = new List<ADOFAI.LevelEvent>();
+            return list;
+        }
+
+        // The fields `from` has switched on; the rest stay the target's own.
+        private static void CopyFields(ADOFAI.LevelEvent from, ADOFAI.LevelEvent to)
+        {
+            if (from == to) return;
+            foreach (var kv in new List<KeyValuePair<string, object>>(from.Data()))
+            {
+                if (kv.Key == "floor" || kv.Key == "eventType" || IsOff(from, kv.Key)) continue;
+                to[kv.Key] = kv.Value;
+                EditorQuickChart.Enable(to, kv.Key);
+            }
+        }
+
+        internal static bool IsOff(ADOFAI.LevelEvent e, string key)
+            => e.disabled != null && e.disabled.TryGetValue(key, out bool off) && off;
+
+        // Returns how many PositionTracks it had to add.
+        // ponytail: a first tile that is both "just this tile" and relative to another tile is read
+        // as relative to itself; solve from offsetPos if a chart ever needs it.
+        private static int KeepInOnePiece(scnEditor ed, Dictionary<int, List<ADOFAI.LevelEvent>> on,
+                                          int first, int end, int group, double gap)
+        {
+            var fl = ADOBase.lm.listFloors;
+            int count = end - first, added = 0;
+            double[] sx = new double[count], sy = new double[count], turn = new double[count];
+            double[] ox = new double[count], oy = new double[count];
+            var just = new bool[count];
+            var track = new ADOFAI.LevelEvent[count];
+            double tile = GameCompat.TileSize;
+            for (int i = 0; i < count; i++)
+            {
+                var f = fl[first + i];
+                turn[i] = f.rotationOffset;
+                track[i] = EventsAt(on, first + i).Find(e => e.eventType == ADOFAI.LevelEventType.PositionTrack);
+                just[i] = track[i] != null && track[i].HasKey("justThisTile") && Convert.ToBoolean(track[i]["justThisTile"]);
+                if (i == 0) continue;
+                var prev = fl[first + i - 1];
+                // MakeLevel spaces floors one tile apart; ApplyEventsToFloors then adds the radius
+                // (back along the entry) and a hold's length (along the previous exit).
+                double r = f.radiusScale - 1.0, hold = prev.holdLength > -1 ? prev.holdDistance : 0.0;
+                sx[i] = (f.startPos.x - prev.startPos.x) / tile - r * Math.Sin(f.entryangle) + hold * Math.Sin(prev.exitangle);
+                sy[i] = (f.startPos.y - prev.startPos.y) / tile - r * Math.Cos(f.entryangle) + hold * Math.Cos(prev.exitangle);
+            }
+            if (track[0] != null && !IsOff(track[0], "positionOffset") && track[0]["positionOffset"] is Vector2 own)
+            {
+                ox[0] = float.IsNaN(own.x) ? 0 : own.x;
+                oy[0] = float.IsNaN(own.y) ? 0 : own.y;
+            }
+            GroupOffsets.Solve(sx, sy, turn, just, group, gap, ox, oy);
+            for (int i = 0; i < count; i++)
+            {
+                var e = track[i];
+                if (i > 0)
+                {
+                    if (e == null)
+                    {
+                        if (Math.Abs(ox[i]) + Math.Abs(oy[i]) < 1e-4) continue;
+                        e = new ADOFAI.LevelEvent(first + i, ADOFAI.LevelEventType.PositionTrack);
+                        ed.events.Add(e);
+                        added++;
+                    }
+                    e["positionOffset"] = new Vector2((float)ox[i], (float)oy[i]);
+                    EditorQuickChart.Enable(e, "positionOffset");
+                    if (e.HasKey("relativeTo")) e["relativeTo"] = Tuple.Create(0, TileRelativeTo.ThisTile);
+                }
+                // Without it the planets leave a turned tile along its unturned path.
+                if (e != null && !fl[first + i].stickToFloor && Math.Abs(turn[i]) > 1e-3 && e.HasKey("stickToFloors"))
+                {
+                    e["stickToFloors"] = true;
+                    EditorQuickChart.Enable(e, "stickToFloors");
+                }
+            }
+            return added;
         }
 
         /* Camera pulse: a set (duration 0) and a tween back, the shape behind 29k floors in the
@@ -402,6 +568,10 @@ namespace Sapphire
             ok((string)Lerp("00000000", "ffffffff", 0.5) == "80808080", "lerp hex alpha");
             var tup = Lerp(Tuple.Create(8, "ThisTile"), Tuple.Create(34, "ThisTile"), 0.5) as Tuple<int, string>;
             ok(tup != null && tup.Item1 == 21 && tup.Item2 == "ThisTile", "lerp tile ref");
+
+            // 6. Step values: the same, run past the end.
+            ok(Math.Abs((float)Lerp(157.5f, 135.0, 7) - 0f) < 1e-4, "step float");
+            ok((string)Lerp("f0f0f0", "ffd0f0", 7) == "ff10f0", "step hex clamps");
 
             SapphireLog.Log("PatternEngine.SelfCheck: " + (fails.Count == 0 ? "PASS" : "FAIL " + string.Join(", ", fails.ToArray())));
             return fails.Count == 0;

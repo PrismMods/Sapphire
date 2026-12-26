@@ -752,11 +752,20 @@ Writes repeated events as one pattern instead of one at a time. Everything it wr
 <b>Tabs</b>
 Train — the captured events every N beats across a tile range. Beats are musical: subdivisions and magic shapes don't change the spacing, a real tempo change does.
 Ramp — copies of one captured event with fields moving from start to end through an ease, one per tile or all on its own tile (a cascade).
+Ramp ▸ Step — the events of a group of tiles repeated on the next groups, adding the same amount to a field each time (- to go down).
 Camera — zoom punch / rotation sway pulses: a set plus a tween back, every N beats.
 Retime — one BPM SetSpeed per tile so a free-angle run keeps an even rhythm (1/N beat, or the run's own length). The tile after the range gets its old speed back.
 
 <b>How to use</b>
 Build the events on a tile with the game's inspector, select that tile, Capture. Set the range (Sel = selection), then write. One write = one undo.
+
+<b>Turning groups along a curve</b>
+1. Put a PositionTrack with a rotation on the first tile of the first group. To shrink the group too, set its scale and add a ScaleRadius.
+2. Select every tile of that group. In Ramp ▸ Step, press Capture selected tiles.
+3. Set Groups, then type the amount for rotation (and for each scale).
+4. Leave Keep each group in one piece on: the position offsets are worked out for you, and the planets follow the turned tiles. Gap between groups 1 = touching.
+5. Write steps. Writing again changes the same events instead of adding more.
+Tiles after the last group keep its rotation and scale until the next PositionTrack or ScaleRadius.
 
 <b>Note</b>
 Needs Experimental tools on (Features tab). The tile menu adds Hide / show tile and Place track segment.");
