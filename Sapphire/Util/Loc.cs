@@ -1133,6 +1133,8 @@ namespace Sapphire
             // this card's header means "shortcuts" and the two must not share a Loc entry.
             ["On-screen key hints"] = "화면 단축키 도움말",
             ["Sapphire settings"] = "Sapphire 설정",
+            ["Sapphire menu"] = "Sapphire 메뉴",
+            ["The keys that open and close this menu. Click, then press a key together with Ctrl, Alt or Cmd, or one of F1 to F15."] = "이 메뉴를 열고 닫는 키입니다. 클릭한 다음 Ctrl, Alt, Cmd와 다른 키를 함께 누르거나 F1~F15 중 하나를 누르십시오.",
             ["Sapphire settings · all keys"] = "Sapphire 설정 · 모든 단축키",
             ["Hold Alt"] = "Alt 누른 채로",
             ["Back up .adofai only"] = ".adofai만 백업",

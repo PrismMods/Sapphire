@@ -18,7 +18,7 @@ namespace Sapphire
 
        A row leaves the card once its key has been used LearnUses times in a session (kept in
        Settings.KeyHintsLearned): the card shrinks to what the user hasn't picked up yet. The
-       Alt+E row never goes, since the full list lives there.
+       menu's own row never goes, since the full list lives there.
 
        Keys that belong to a button live on that button instead: toolbar cells show theirs in
        the hover line under the bar, and the Quickchart cell's hover card lists QuickKeys. The
@@ -45,14 +45,14 @@ namespace Sapphire
 
         private static string KeyColumn(Hint h)
         {
-            if (!h.Key.HasValue) return h.Keys;
+            if (!h.Key.HasValue) return h.Keys ?? PrismBridge.MenuKey.Shown.Replace(" + ", "+");
             string a = Keybinds.Label(h.Key.Value);
             return h.Key2.HasValue ? a + " / " + Keybinds.Label(h.Key2.Value) : a;
         }
 
         private static readonly Hint[] Table =
         {
-            new Hint(Always, "Alt+E",  "Sapphire settings · all keys"),
+            new Hint(Always, null,     "Sapphire settings · all keys"),
             // Tweaks.PanEligible bails once anything is selected, so this is NoSel.
             new Hint(NoSel,  "WASD",     "Pan camera"),
             new Hint(Sel,    "1-9",      "Pick an event, again to add it", learn: "EventDigits"),
@@ -180,7 +180,7 @@ namespace Sapphire
             // Fold the keybind revision into the signature: a rebind changes the key column
             // without changing the context, and the card would otherwise keep the stale text.
             int ctx = Context(ed, s);
-            int sig = unchecked((ctx | (Keybinds.Revision << 8)) * 31 + _learnRev);
+            int sig = unchecked((ctx | (Keybinds.Revision << 8)) * 31 + _learnRev + PrismBridge.MenuKey.Text.GetHashCode());
             if (sig != _sig) { _sig = sig; Compose(ctx); }
             Place();
         }

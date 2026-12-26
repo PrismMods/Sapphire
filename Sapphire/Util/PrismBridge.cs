@@ -56,6 +56,10 @@ namespace Sapphire
             // So the other mods' scroll-zoom and click handling can stand down over our panels.
             me.ReportPointerOverUi(() => UI.PanelKit.AnyPanelHovered());
             RegisterKeys(me);
+            me.DescribeSettings(new[] { new PrismLib.SettingEntry {
+                Id = MenuSlot, Kind = PrismLib.SettingKind.Shortcut, Label = "Sapphire menu", Page = "Shortcuts", Tooltip = MenuKeyTip,
+                Keywords = new[] { "shortcut", "hotkey", "key", "keybind" }, Get = () => MenuKey.Text, Set = v => ChooseMenuKey((string)v),
+            } });
 
             // What this mod contributes to the shared debug window. Pulled, never pushed: the
             // delegates only run while someone is looking at that tab.
@@ -63,6 +67,23 @@ namespace Sapphire
             me.AddLog("log", () => SapphireLog.ReadTail().Split('\n'), SapphireLog.LogPath, SapphireLog.Clear);
             me.AddFields("Editor", EditorFields);
         }
+
+        // ── shortcuts ────────────────────────────────────────────────────────
+
+        private const string MenuSlot = "keys.Sapphire.SettingsPanel";
+        internal const string MenuKeyLabel = "Sapphire settings", MenuKeyTip = "The keys that open and close this menu. Click, then press a key together with Ctrl, Alt or Cmd, or one of F1 to F15.";
+        internal static readonly PrismLib.Bootstrap.PrismShortcut MenuKey = Shortcut("Alt+E", MenuSlot);
+        private static readonly PrismLib.Bootstrap.PrismShortcut SettingsKey = Shortcut("Alt+P", "keys.SettingsPanelPrism"), DebugKey = Shortcut("Alt+D", "keys.DebugPanel");
+        private static PrismLib.Bootstrap.PrismShortcut Shortcut(string preset, string slot)
+            => new PrismLib.Bootstrap.PrismShortcut(preset, () => Available ? Chosen(slot) : null);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static string Chosen(string slot) => PrismLib.Config.Get(slot);
+
+        // Keys.Choose is newer than a PrismLib another mod may have loaded: there the shortcut stays as it is.
+        internal static void ChooseMenuKey(string chord)
+        {
+            if (Available) try { Choose(MenuSlot, chord); } catch (Exception e) { SapphireLog.Log("[prism] shortcut not changed: " + e.Message); }
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void Choose(string slot, string chord) => PrismLib.Keys.Choose(slot, chord);
 
         /// Register the EFFECTIVE binds (Keybinds.Def carries defaults, the user rebinds them), so
         /// a conflict report is about the keys actually live.
@@ -84,7 +105,7 @@ namespace Sapphire
                     if (Keybinds.Alt(d.Id)) m |= PrismLib.KeyMods.Alt;
                     me.BindKey(d.Id.ToString(), (int)key, m, Loc.T(d.Label));
                 }
-                // Not in the Bind table: the menu's own toggle, hardcoded in UICore.
+                // Not in the Bind table. PrismLib puts the player's own choice in place of any of these.
                 me.BindKey("SettingsPanel", (int)KeyCode.E, PrismLib.KeyMods.Alt, "Open the settings panel");
                 me.BindKey("DebugPanel", (int)KeyCode.D, PrismLib.KeyMods.Alt, "Open the debug panel");
                 me.BindKey("SettingsPanelPrism", (int)KeyCode.P, PrismLib.KeyMods.Alt, "Open the Prism settings panel");
@@ -240,12 +261,12 @@ namespace Sapphire
             PrismLib.UI.Toolkit.FpsCounter.Tick(Available && FpsShown());
             TickAnim();
 
-            /* Alt+D (debug) and Alt+P (Prism settings), the same in every Prism mod. Alt is the Prism
-               modifier: the game and its editor use Ctrl chords (Ctrl+S saves the level), never Alt.
-               Read before any early return: on macOS the letter's edge comes from KeyDown's
-               per-frame poll, because Unity drops letters while Option is held. */
-            bool alt = KeyHeld(KeyCode.LeftAlt) || KeyHeld(KeyCode.RightAlt) || Input.GetKey(KeyCode.AltGr);
-            bool pDown = KeyDown(KeyCode.P), dDown = KeyDown(KeyCode.D);
+            /* Alt+D (debug) and Alt+P (Prism settings) until the player chooses others, the same in
+               every Prism mod. Alt is the Prism modifier: the game and its editor use Ctrl chords
+               (Ctrl+S saves the level), never Alt. Read before any early return: on macOS the
+               letter's edge comes from a per-frame poll, because Unity drops letters while Option
+               is held. */
+            bool settings = SettingsKey.Pressed(), debug = DebugKey.Pressed();
             PrismLib.Bootstrap.PrismSettingRows.Tick();
             TickStore();
             // The wheel has to be polled: this game's input module does not forward it to UI
@@ -283,11 +304,12 @@ namespace Sapphire
             // by another door. Staggered so the two builds never land on the same frame.
             else if (_settings == null && Available && Time.frameCount > 420) BuildSettings();
             // Alt+P: every Prism mod's settings, drawn from the schema they describe.
-            if (alt && pDown && !MenuCapturing) ToggleSettings();
-            if (_settings != null) _settings.Tick();
             // A capture in progress owns the keyboard: do not also open a window with it.
-            if (PrismLib.Bootstrap.PrismSettingRows.Capturing || MenuCapturing) return;
-            if (alt && dDown && !UI.FieldNav.Typing) ToggleDebug();
+            bool capturing = PrismLib.Bootstrap.PrismSettingRows.Capturing || MenuCapturing;
+            if (settings && !capturing) ToggleSettings();
+            if (_settings != null) _settings.Tick();
+            if (capturing) return;
+            if (debug && !UI.FieldNav.Typing) ToggleDebug();
             if (_debug != null) _debug.Tick();
         }
 
@@ -686,6 +708,7 @@ namespace Sapphire
                 _hud = null; _debugClaim = null; _ownsDebug = false;
                 PrismLib.Claims.ReleaseAll("Sapphire");
                 PrismLib.Keys.Unregister("Sapphire");
+                PrismLib.Settings.Unregister("Sapphire");
                 PrismLib.Diagnostics.ToggleRequested -= ToggleDebug;
                 PrismLib.Diagnostics.Unregister("Sapphire");
             }

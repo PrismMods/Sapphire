@@ -215,9 +215,18 @@ namespace Sapphire.UI.Menu
             Toggle(bar, "Toolbar shortcuts", () => !S.RemoveToolbarShortcuts, v => S.RemoveToolbarShortcuts = !v,
                 "With nothing selected, digits 1-0 switch the active toolbar tool. Off by default, so a stray keypress mid-chart cannot swap tools under you. With a tile selected they always pick dock events.");
 
+            // PrismLib keeps the choice; without it the shortcut is Alt+E.
+            if (PrismBridge.Available)
+                C.Key(C.Card(p, null), PrismBridge.MenuKeyLabel, Bind(() => PrismBridge.MenuKey.Shown, _ => { }), o =>
+                {
+                    o.Tooltip = PrismBridge.MenuKeyTip;
+                    o.Capture = PrismLib.Bootstrap.PrismSettingRows.Capturer(() => PrismBridge.MenuKey.Shown, v => PrismBridge.ChooseMenuKey((string)v), true);
+                    o.CancelCapture = PrismLib.Bootstrap.PrismSettingRows.Cancel;
+                });
+
             // Not rebindable, and listed so the map is complete.
             var f = C.Card(p, "Fixed keys");
-            Fixed(f, "Sapphire settings", "Alt+E");
+            if (!PrismBridge.Available) Fixed(f, PrismBridge.MenuKeyLabel, PrismBridge.MenuKey.Shown);
             Fixed(f, "Close panel / disarm tool", "ESC");
             Fixed(C.When(f, () => !S.RemoveToolbarShortcuts), "Select tool", "1-0");
             Fixed(f, "Pick dock event", "1-0");

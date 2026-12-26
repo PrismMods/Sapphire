@@ -22,7 +22,7 @@ namespace Sapphire
             modEntry.OnToggle = (_, on) => { MainClass.SetEnabled(on); return true; };
             modEntry.OnGUI = _ =>
             {
-                GUILayout.Label("Settings live in the in-game menu (Alt+E).");
+                GUILayout.Label("Settings live in the in-game menu (" + PrismBridge.MenuKey.Shown + ").");
                 if (GUILayout.Button("Open Settings", GUILayout.ExpandWidth(false)))
                     PrismBridge.ToggleMenu();
             };

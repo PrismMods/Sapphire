@@ -136,7 +136,7 @@ namespace Sapphire.UI.Menu
             // The same switch as the one in the editor's top right corner.
             public override Facet.Bind<bool> Master => Facet.Bind.To(() => S.EditorSuiteOn, v => S.EditorSuiteOn = v);
             public override string MasterLabel => "Editor features";
-            public override string HotkeyText => "Alt+E";
+            public override string HotkeyText => PrismBridge.MenuKey.Shown;
 
             public override IList<SuiteCategory> Categories() => _categories ?? (_categories = new List<SuiteCategory>
             {
