@@ -89,10 +89,21 @@ namespace Sapphire
         // Any live height drag: the marker texture must not be reallocated per frame.
         private static bool HeightDragging => StripHeightGrip.Dragging || _laneDragging;
 
-        private static int LaneKey(int i) =>
-            TlMode >= 2 ? -1000 - i - _strHueOff : (i >= 0 && i < _lanes.Count ? (int)_lanes[i] : -1);
+        private static int LaneKey(int i)
+        {
+            int k = TlMode >= 2 ? -1000 - i - _strHueOff : (i >= 0 && i < _lanes.Count ? (int)_lanes[i] : -1);
+            return Soloed ? k + SoloKeys : k;   // the one-lane view keeps its own lane heights
+        }
 
         internal static float LaneHOf(int i)
+        {
+            float h = LaneFullH(i);
+            // Open (EVENTS): the row is the name and its arrow, and the tracks take the rest of the height.
+            return TracksOf(i) != null ? Mathf.Min(h, OpenRowH) : h;
+        }
+
+        // The height the lane is set to: its own row when closed, row and tracks together when open.
+        private static float LaneFullH(int i)
         {
             float e;
             return Mathf.Max(12f, LaneHEff + (_laneExtra.TryGetValue(LaneKey(i), out e) ? e : 0f));
@@ -102,8 +113,7 @@ namespace Sapphire
         private static float LaneTop(int i)
         {
             float y = 0f;
-            for (int k = 0; k < i && k < _lanes.Count; k++) y += LaneHOf(k);
-            if (CamMode && _expandedLane >= 0 && i > _expandedLane) y += SubRowH;
+            for (int k = 0; k < i && k < _lanes.Count; k++) y += LaneHOf(k) + SubH(k);
             return y;
         }
 
@@ -111,7 +121,9 @@ namespace Sapphire
         {
             float y = 0f;
             for (int k = 0; k < _lanes.Count; k++) y += LaneHOf(k);
-            return Mathf.Max(y, LaneHEff);   // an empty lane list still needs one lane of room
+            /* An empty lane list still needs one lane of room. Only then: as a floor under any list
+               it left that much empty strip below a lone open lane, whose own row is short. */
+            return _lanes.Count == 0 ? LaneHEff : y;
         }
 
         private static int TexRowsOf(int i) => Mathf.Max(12, Mathf.RoundToInt(LaneHOf(i)));
@@ -119,8 +131,7 @@ namespace Sapphire
         private static int TexLaneTop(int i)
         {
             int y = 0;
-            for (int k = 0; k < i && k < _lanes.Count; k++) y += TexRowsOf(k);
-            if (CamMode && _expandedLane >= 0 && i > _expandedLane) y += (int)SubRowH;
+            for (int k = 0; k < i && k < _lanes.Count; k++) y += TexRowsOf(k) + (int)SubH(k);
             return y;
         }
 
@@ -128,7 +139,7 @@ namespace Sapphire
         {
             int y = 0;
             for (int k = 0; k < _lanes.Count; k++) y += TexRowsOf(k);
-            return Mathf.Max(y, TexLaneHEff);
+            return _lanes.Count == 0 ? TexLaneHEff : y;
         }
 
         /* Which lane is at `yFromTop` in the lane column. A scan, not a division: heights differ
@@ -143,10 +154,11 @@ namespace Sapphire
                 float h = LaneHOf(i);
                 if (yFromTop < y + h) return i;
                 y += h;
-                if (CamMode && _expandedLane == i)
+                float sub = SubH(i);
+                if (sub > 0f)
                 {
-                    if (yFromTop < y + SubRowH) { inSubRow = true; return i; }
-                    y += SubRowH;
+                    if (yFromTop < y + sub) { inSubRow = true; return i; }
+                    y += sub;
                 }
             }
             return -1;
@@ -897,7 +909,7 @@ namespace Sapphire
                 return;
             }
             SlideStrip(want);
-            if (want) TickZoomKeys();
+            if (want) { TickZoomKeys(); TickLaneKeys(); }
 
             bool wantTransport = false;
             try
@@ -1148,7 +1160,9 @@ namespace Sapphire
             bool inTracks = inSubRow && !CamMode;   // an open lane's tracks (EVENTS)
             if (!CamMode) inSubRow = false;
             LevelEvent hit = null;
-            if (inSubRow)
+            if (inTracks)
+                hit = TrackHit(lane, yFromTop - LaneTop(lane) - LaneHOf(lane), frac, 6f / (Mathf.Max(1f, rect.width) * _zoom));
+            else if (inSubRow)
             {
                 // diamonds live at fanned PADDED-texture positions — map mouse → visible frac →
                 // padded texture x to match _subKf's stored cx (texture is wider than the view now)
@@ -1162,7 +1176,7 @@ namespace Sapphire
                     if (d < best) { best = d; hit = kf.Value; }
                 }
             }
-            else if (lane >= 0 && lane < _laneEvents.Length)
+            else if (lane >= 0 && lane < _laneEvents.Length && TracksOf(lane) == null)
             {
                 float tol = 6f / (Mathf.Max(1f, rect.width) * _zoom);
                 hit = KeyframeMode
@@ -1829,7 +1843,7 @@ namespace Sapphire
         private static float LaneRoom()
         {
             float canvasH = _canvasRect != null ? _canvasRect.rect.height : 1080f;
-            float subH = CamMode && _expandedLane >= 0 ? SubRowH : 0f;
+            float subH = SubTotalH();
             return canvasH * MaxStripShare - StripPad - StripPadBottom - subH - _lastTransH - _lastInspH;
         }
 
@@ -1839,7 +1853,7 @@ namespace Sapphire
             // Past the cap (a smaller window, a mode with more lanes, a height kept from before): shrink every lane to fit.
             float over = LanesTotalH() - LaneRoom();
             if (over > 0.5f) _laneHExtra = Mathf.Max(KeyframeMode ? -18f : -6f, _laneHExtra - over / Mathf.Max(1, laneCount));
-            float subH = CamMode && _expandedLane >= 0 ? SubRowH : 0f;
+            float subH = SubTotalH();
             _stripRect.sizeDelta = new Vector2(0f,
                 Mathf.Max(66f, StripPad + StripPadBottom + LanesTotalH() + subH + transH) + inspH);
             if (_markerArea != null)
@@ -1942,7 +1956,7 @@ namespace Sapphire
                 if (d.gameObject.activeSelf != on) { d.gameObject.SetActive(on); d.Line.gameObject.SetActive(on); }
                 if (!on) continue;
                 d.Key = LaneKey(i);
-                float y = top - LaneTop(i) - LaneHOf(i);
+                float y = top - LaneTop(i) - LaneHOf(i) - (CamMode ? 0f : SubH(i));   // under an open lane's tracks
                 var r = (RectTransform)d.transform;
                 if (!Mathf.Approximately(r.anchoredPosition.y, y)) r.anchoredPosition = new Vector2(4f, y);
                 if (!Mathf.Approximately(r.sizeDelta.x, HeaderW - 5f)) r.sizeDelta = new Vector2(HeaderW - 5f, 9f);
@@ -2117,32 +2131,36 @@ namespace Sapphire
                 if (other) _lanes.Add((LevelEventCategory)(-1));
             }
             ApplySolo();
+            SyncViewHeights();
             int laneCount = Mathf.Max(1, _lanes.Count);
 
             // Min height: the 2-line transport cluster clips on 1-lane charts otherwise.
             float inspH = CamMode && _camSel != null ? CamInspH : 0f;
             if (!CamMode) _expandedLane = -1;
+            BuildTracks(events, len, (_canvasRect != null ? _canvasRect.rect.height : 1080f) * MaxStripShare
+                - StripPad - StripPadBottom - GroupBandH() - inspH - _lanes.Count * LaneH);
             /* After a mode switch the shared lane height is refit so the strip keeps the height
                the user set. It used to carry over as-is, so DECO's many tag lanes at EVENTS'
                lane height shot the strip up to the top of the screen. */
             if (_keepStripH)
             {
                 _keepStripH = false;
-                float subH = CamMode && _expandedLane >= 0 ? SubRowH : 0f;
-                float lanesH = _userStripH - inspH - StripPad - StripPadBottom - subH;
-                float baseH = KeyframeMode ? 44f : LaneH, fixedH = 0f;
-                for (int k = 0; k < _lanes.Count; k++)
+                /* The shared lane height at which lanes, sub-rows and open tracks add up to the kept
+                   strip height. Searched, not solved: an open lane's tracks stop shrinking at their
+                   own minimum, so the total is not linear in it. */
+                float lanesH = _userStripH - inspH - StripPad - StripPadBottom - GroupBandH();
+                float lo = KeyframeMode ? -18f : -6f, hi = 400f;
+                for (int it = 0; it < 20; it++)
                 {
-                    float ex;
-                    fixedH += baseH + (_laneExtra.TryGetValue(LaneKey(k), out ex) ? ex : 0f);
+                    _laneHExtra = (lo + hi) * 0.5f;
+                    if (LanesTotalH() + SubTotalH() > lanesH) hi = _laneHExtra; else lo = _laneHExtra;
                 }
-                if (_lanes.Count == 0) fixedH = baseH;
-                _laneHExtra = Mathf.Clamp((lanesH - fixedH) / laneCount, KeyframeMode ? -18f : -6f, 400f);
+                _laneHExtra = lo;
             }
             // The band over the lanes: the event groups' bars.
             ApplyStripGeometry(laneCount, GroupBandH(), inspH);
 
-            int texH = TexLanesTotal() + (CamMode && _expandedLane >= 0 ? (int)SubRowH : 0);
+            int texH = TexLanesTotal() + (int)SubTotalH();
             if ((_markerTex == null || _markerTex.height != texH)
                 && !(HeightDragging && _markerTex != null))
             {
@@ -2280,6 +2298,7 @@ namespace Sapphire
                     t.fontSize = 13;
                 }
                 else t.text = CategoryLabel(_lanes[i]);
+                if (TlMode == 0) BuildLaneTracksUi(go, i);
                 if (CamMode)
                 {
                     // Left-aligned label with the chevron RIGHT AFTER the text — the
@@ -2352,7 +2371,7 @@ namespace Sapphire
                 t.ForceMeshUpdate();
                 float pw = t.GetPreferredValues(t.text).x;
                 if (pw < t.text.Length * t.fontSize * 0.25f) { _laneFitPending = true; return; }
-                w = Mathf.Max(w, pw + (CamMode ? 20f : 0f));   // CAM: the expand chevron
+                w = Mathf.Max(w, pw + (CamMode ? 20f : TlMode == 0 && !Soloed ? TwistyW : 0f));   // CAM, EVENTS: the expand chevron
             }
             float want = Mathf.Clamp(Mathf.Ceil(w) + LabelPad * 2f + 5f, 72f, 240f);
             if (Mathf.Abs(want - _headerW) < 0.5f) return;
@@ -2424,7 +2443,7 @@ namespace Sapphire
             _tipEvent = null; // markers repaint on edits/pans → force the hover tooltip to refresh
             int laneCount = _laneEvents.Length;
             int subH = CamMode && _expandedLane >= 0 ? (int)SubRowH : 0;
-            int texH = TexLanesTotal() + subH;
+            int texH = TexLanesTotal() + (int)SubTotalH();
             /* ~1 MB per repaint at the default lane height (4.3 MB with the height grip
                maxed), and this runs every frame while wheel-panning or drag-scrubbing —
                Boehm puts anything over 8 KB in the large-object area, so allocating fresh
@@ -2497,6 +2516,7 @@ namespace Sapphire
                 var cat = lane < _lanes.Count ? _lanes[lane] : (LevelEventCategory)(-1);
                 var c = TlMode >= 2 ? StrLaneColor(lane) : CategoryColor(cat);
                 var list = _laneEvents[lane];
+                if (TracksOf(lane) != null) continue;   // open: its events are on the tracks
                 // texture row 0 = bottom; lanes at/above the expanded one sit above its sub-row
                 int tlh = TexRowsOf(lane);
                 int y0 = texH - TexLaneTop(lane) - tlh + 1;
@@ -2557,6 +2577,7 @@ namespace Sapphire
             // Expanded property sub-row: one diamond per keyframe, pairs fanned apart so
             // duration-0 partners stay individually clickable. This row is where retiming
             // happens; the cache feeds its hit-testing.
+            PaintTracks(px, texH, vs, invSpan, viewEnd);
             _subKf.Clear();
             if (subH > 0 && _expandedLane < laneCount)
             {
@@ -3114,6 +3135,7 @@ namespace Sapphire
             BuildSelectButton(vr);
             MakeZoomButton(vr, UI.IconGraphic.Kind.Minus, "Zoom out", () => Zoom(1f / 1.5f));
             MakeZoomButton(vr, UI.IconGraphic.Kind.Plus, "Zoom in", () => Zoom(1.5f));
+            BuildLaneResetButton(vr);
             BuildGraphButton(vr);
             BuildTransport(stripGo.transform);
             BuildModeCluster();

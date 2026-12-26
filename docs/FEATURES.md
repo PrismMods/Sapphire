@@ -202,10 +202,27 @@ strip; the plain wheel pans when zoomed in), transport controls, and a mode clus
 - **Lanes** — drag the thin line under a lane's name to change that lane's height; the strip keeps
   the height you set when you switch modes. Click a lane's name to show only that lane (it fills the
   strip and its name stays lit); click it again to bring every lane back. Each mode (EVENTS / DECO /
-  FILTER) remembers its own solo lane until the game closes.
+  FILTER) remembers its own solo lane until the game closes. The one-lane view keeps its own
+  heights: making the strip or the lane taller there leaves the all-lanes view as it was, and coming
+  back to one lane brings that height back. The **☰** button beside the zoom buttons (or `Alt+L`,
+  rebindable) puts every lane of the current view back to the default height, so they are all equal
+  again.
 - **Event chips** — the selected tile's events show as chips above the level, under the angle
   readout. Hover a chip to read that event's properties; click it to open that event in the event
   settings.
+- **Lane tracks (EVENTS)** — click the small arrow left of a lane's name to open that lane into
+  tracks under it; click it again to close them. While open, the lane's own row shrinks to its name
+  and arrow and draws no marks, and the tracks share the height the lane had. Each event type in the lane gets its own named
+  track, and every event is drawn as a bar as long as it lasts: it starts at the tile plus the
+  event's angle offset and runs for its duration. Events of one type that overlap in time get extra
+  tracks, so no bar covers another. An event with no duration is a thin tick; Hold, Pause and Free
+  Roam span their whole tile. Click a bar to select its tile and open that event, as clicking a mark
+  does; in **Select events** a click picks that one event and the box picks every bar it touches.
+  Twirls stay hidden, as in the lane itself. Lanes stay open until the game closes. A lane shown
+  alone (click its name) is always open and has no arrow; bringing every lane back returns each
+  lane to how you left it. Dragging the
+  line under an open lane makes its tracks taller or shorter. With very many tracks open they get
+  thinner so the strip still fits its share of the screen.
 
 - **Transport / mode cluster** — play/scrub; the timeline's mode tabs (**EVENTS / CAM / DECO /
   FILTER**) stay reachable with the strip folded away or in quick chart. Clicking one while the strip
@@ -1223,6 +1240,7 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
 | `digits` | tile selected | Nth event of the dock category: switches to it if it isn't the picked one, else inserts it; `Enter` stamps |
 | `/` | editor | Find an event: type its name, and `Enter` adds the top result to the selected tile |
 | `G` | editor | Select events on / off; in it, `Ctrl/Cmd+G` groups the picked events |
+| `Alt+L` | editor, timeline open | Reset the timeline's lane heights to the default |
 | `[` / `]` | tile selected | Previous / next event category (`Shift` = first / last) |
 | `Alt+Backspace` | tile selected | Delete every event on the selected tile(s) |
 | `Alt+H` | editor | Hitsounds on / off |

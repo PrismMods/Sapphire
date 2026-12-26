@@ -27,6 +27,7 @@ namespace Sapphire
         ModeToggle,
         EventSearch,
         SelectEvents,
+        LaneHeights,
     }
 
     /* Sapphire's rebindable keys.
@@ -101,6 +102,8 @@ namespace Sapphire
             new Def(Bind.EventSearch,    "Events",       "Find an event",           KeyCode.Slash, false),
             // G: not a tile key, and the editor binds it to nothing.
             new Def(Bind.SelectEvents,   "Events",       "Select events",           KeyCode.G, false),
+            // Alt+L: free in the game (it binds Alt+A/B/F/N) and in the other Prism mods; Option+L is no macOS dead key.
+            new Def(Bind.LaneHeights,    "Events",       "Reset timeline lane heights", KeyCode.L, false, true),
         };
 
         // Bumped on every change. Per-frame consumers (the key-hint card) fold this into their

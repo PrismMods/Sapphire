@@ -91,6 +91,7 @@ namespace Sapphire
             for (int i = 0; i < _laneEvents.Length && i < _lanes.Count; i++)
             {
                 float top = LaneTop(i);
+                if (BoxTracks(i, f0, f1, y0, y1, evs)) continue;
                 if (top > y1 || top + LaneHOf(i) < y0) continue;
                 foreach (var kv in _laneEvents[i])
                 {
