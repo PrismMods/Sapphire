@@ -1205,20 +1205,26 @@ namespace Sapphire
             if (_showEvt != null && --_showDelay <= 0)
             {
                 var evt = _showEvt; _showEvt = null;
-                try
-                {
-                    // index of this instance among same-type events on its floor
-                    int idx = 0;
-                    foreach (var e in ed.events)
-                    {
-                        if (e == null || e.floor != evt.floor || e.eventType != evt.eventType) continue;
-                        if (ReferenceEquals(e, evt)) break;
-                        idx++;
-                    }
-                    ed.levelEventsPanel.ShowPanel(evt.eventType, idx);
-                }
-                catch { }
+                ShowEvent(ed, evt);
             }
+        }
+
+        // Opens that event in the event settings. Its tile must be the selected one.
+        private static void ShowEvent(scnEditor ed, LevelEvent evt)
+        {
+            try
+            {
+                // index of this instance among same-type events on its floor
+                int idx = 0;
+                foreach (var e in ed.events)
+                {
+                    if (e == null || e.floor != evt.floor || e.eventType != evt.eventType) continue;
+                    if (ReferenceEquals(e, evt)) break;
+                    idx++;
+                }
+                EditorEventPanel.ShowPanel(ed, evt.eventType, idx);
+            }
+            catch { }
         }
 
         private static LevelEvent _showEvt;   // marker-click → open this exact event

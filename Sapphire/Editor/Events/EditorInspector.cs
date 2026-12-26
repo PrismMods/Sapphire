@@ -324,7 +324,7 @@ namespace Sapphire
             if (_instGo != null) UnityEngine.Object.Destroy(_instGo);
             _instRect = UI.Theme.Panels.Chips(_railRect, InstanceLabels(type, count), n =>
             {
-                try { scnEditor.instance.levelEventsPanel.ShowPanel(type, n); }
+                try { EditorEventPanel.ShowPanel(scnEditor.instance, type, n); }
                 catch (System.Exception ex) { SapphireLog.Log("Inspector: pick instance failed: " + ex.Message); }
             }, _instBgs);
             _instGo = _instRect.gameObject;

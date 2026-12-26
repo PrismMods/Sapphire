@@ -335,7 +335,7 @@ namespace Sapphire
                 if (ReferenceEquals(e, evt)) break;
                 idx++;
             }
-            ed.levelEventsPanel.ShowPanel(evt.eventType, idx);
+            EditorEventPanel.ShowPanel(ed, evt.eventType, idx);
         }
 
         private static void Close()

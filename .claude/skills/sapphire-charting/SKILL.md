@@ -206,5 +206,7 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
   midspin: `(999f,'!',false,true)`; Twirl: `ed.events.Add(new ADOFAI.LevelEvent(seq, ADOFAI.LevelEventType.Twirl))`.
   One undo: `using (new SaveStateScope(ed))` (nests). Rebuild once at the end: `RemakePath(true,true)`.
   Batch mutation: process seqIDs HIGH→LOW so inserts/replaces don't shift unprocessed lower tiles.
+- **The game's inspector and undo.** `InspectorPanel.ShowPanel` opens its own `SaveStateScope`, which
+  adds an empty undo step after an edit: go through `EditorEventPanel.ShowPanel`.
 - **IL research (mac path).** The DLL lives at
   `…/A Dance of Fire and Ice/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed/Assembly-CSharp.dll`.

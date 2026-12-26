@@ -29,7 +29,9 @@ namespace Sapphire
         {
             private static bool Prefix(bool clearRedo, bool dataHasChanged)
             {
-                if (!clearRedo || dataHasChanged) return true;
+                if (dataHasChanged) return true;
+                if (EditorEventPanel.ShowingPanel) return false;
+                if (!clearRedo) return true;
                 var s = MainClass.Settings;
                 return s == null || !s.UndoSkipSelection || !MainClass.EditorSuiteOn;
             }
@@ -637,7 +639,7 @@ namespace Sapphire
                 {
                     if (eventType != ADOFAI.LevelEventType.SetSpeed || !__instance.SelectionIsSingle()) return true;
                     if (__instance.GetSelectedFloorEvents(eventType).Count == 0) return true;
-                    __instance.levelEventsPanel.ShowPanel(eventType, 0);
+                    EditorEventPanel.ShowPanel(__instance, eventType, 0);
                     return false;
                 }
                 catch { return true; }

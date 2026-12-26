@@ -1596,6 +1596,16 @@ namespace Sapphire
             LabelBeside = true,
         };
 
+        /* The game's ShowPanel records an undo step of its own (SaveStateScope with nothing changed), so
+           each edit took two undos. Its steps are skipped while Sapphire is the one calling. */
+        internal static bool ShowingPanel;
+        internal static void ShowPanel(scnEditor ed, ADOFAI.LevelEventType type, int index)
+        {
+            ShowingPanel = true;
+            try { ed.levelEventsPanel.ShowPanel(type, index); }
+            finally { ShowingPanel = false; }
+        }
+
         internal static void EventAfterCommit(scnEditor ed, ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi)
         {
             bool path = false, floors = false;
@@ -1616,7 +1626,7 @@ namespace Sapphire
                     if (ReferenceEquals(e, evt)) break;
                     idx++;
                 }
-                ed.levelEventsPanel.ShowPanel(evt.eventType, idx);
+                ShowPanel(ed, evt.eventType, idx);
             }
             catch { }
         }
