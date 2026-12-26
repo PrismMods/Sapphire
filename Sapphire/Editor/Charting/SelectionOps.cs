@@ -24,6 +24,7 @@ namespace Sapphire
            tiles that move up into the gap, so a re-drawn path picks them back up. */
         internal enum Part { Both, Tiles, Events }
 
+        internal static void ForgetEventsCopy() => _eventsClip = 0;   // something newer was copied
         private static int _eventsClip;       // the clipboard's stamp while it is an events-only copy
         internal static bool Explicit;        // a menu paste runs the game's action: the paste patches stand down
 

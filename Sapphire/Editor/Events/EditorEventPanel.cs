@@ -143,11 +143,18 @@ namespace Sapphire
         {
             bool inSel = false;
             foreach (var e in row) if (_sel.Contains(e)) { inSel = true; break; }
-            if (!inSel || _sel.Count <= 1) return row;
+            if (EventSelect.On || !inSel || _sel.Count <= 1) return row;
             var all = new List<ADOFAI.LevelEvent>();
             foreach (var e in _flat) if (_sel.Contains(e)) all.Add(e);
             return all;
         }
+
+        // In Select events the picks are the selection, here and on every other tile.
+        private static bool IsSel(ADOFAI.LevelEvent e) => EventSelect.On ? EventSelect.Has(e) : _sel.Contains(e);
+
+        // The rows picked here, in display order.
+        internal static List<ADOFAI.LevelEvent> Selected() =>
+            Time.frameCount - _shownFrame <= 1 ? _flat.FindAll(_sel.Contains) : new List<ADOFAI.LevelEvent>();
 
         // Values changed under the panel (a variable edit): redraw so formula fields show them.
         internal static void Refresh() => _sig = 0;
@@ -449,6 +456,7 @@ namespace Sapphire
         {
             long h = 17;
             h = h * 31 + floor;
+            h = h * 31 + (EventSelect.On ? EventSelect.Version + 1 : 0);
             foreach (var t in _expandedTypes) h += (t + 1) * 733;   // commutative — set order varies
             h = h * 31 + (_icons ? 1 : 0); h = h * 31 + _vtype; h = h * 31 + _vfolder; h = h * 31 + _search.GetHashCode(); h = h * 31 + _histAt; h = h * 31 + _hist.Count;
             if (_detail != null) h += 7919L * (System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_detail) + 1L);
@@ -575,8 +583,9 @@ namespace Sapphire
             _tile = events;
             _layout = EventFolders.Read(events);
             if (_detail != null && !events.Contains(_detail)) _detail = null;
+            if (EventSelect.On) _detail = null;   // rows to pick from, not a page
             // a tile with a single event shows its settings straight away, until the user goes up
-            if (_detail == null && !_loneLeft && _search.Length == 0)
+            if (_detail == null && !_loneLeft && !EventSelect.On && _search.Length == 0)
             {
                 var real = events.FindAll(e => !EventFolders.IsMarker(e));
                 if (real.Count == 1)
@@ -622,7 +631,7 @@ namespace Sapphire
             else
             {
                 _multi.Unstage();   // leaving the bulk page drops what wasn't applied
-                y = TopBar(ed, events, y);
+                if (!EventSelect.On) y = TopBar(ed, events, y);   // Select events has its own bar
                 y = NavBar(y, true);
                 if (_vtype < 0) y = SearchRow(y);
                 if (_vfolder >= 0 && _vtype < 0 && !searching) y = FolderBar(ed, y);
@@ -707,7 +716,7 @@ namespace Sapphire
                 sub.gameObject.AddComponent<EventDragSource>().Events = () => DragSet(one);
                 DropBefore(sub.gameObject, evt, EventTitle(evt) + " " + label);
                 WhatItChanges(sub.gameObject, one, label);
-                sub.color = Theme.Panels.EventTint(_sel.Contains(evt), false, false);
+                sub.color = Theme.Panels.EventTint(IsSel(evt), false, false);
                 RowBadge(sub, one);
                 UI.HoverTip.Attach(EventRows.TrashCell(_content, pw - Pad - DelW, y, DelW, RowH, () => DeleteEvent(ed, evt)).gameObject,
                     Loc.T("Delete event"));
@@ -786,7 +795,7 @@ namespace Sapphire
         }
 
         private static Color RowTint(List<ADOFAI.LevelEvent> list, bool open, bool group)
-            => Theme.Panels.EventTint(list.Exists(_sel.Contains), open, group);
+            => Theme.Panels.EventTint(list.Exists(IsSel), open, group);
 
         // ── browsing: places, the path bar, the icon grid, the rectangle ─────
 
@@ -914,7 +923,7 @@ namespace Sapphire
             string name, bool stack, Action open)
         {
             int n = 0;
-            foreach (var e in events) if (_sel.Contains(e)) n++;
+            foreach (var e in events) if (IsSel(e)) n++;
             var pos = FileBrowserKit.CellPos(grid, k, Pad, y0);
             var c = FileBrowserKit.IconCell(_content, grid, pos, name, n == 0 ? 0 : n == events.Count ? 2 : 1);
             int type = (int)events[0].eventType;
@@ -948,7 +957,7 @@ namespace Sapphire
         // Shift / Ctrl / Cmd adds to the selection held when it began. Not on a page.
         private static void BeginMarquee()
         {
-            if (_detail != null || _content == null) return;
+            if (_detail != null || _content == null || EventSelect.On) return;
             _mqBase.Clear();
             if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
                 || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
@@ -983,6 +992,7 @@ namespace Sapphire
         private static void SelectRow(List<ADOFAI.LevelEvent> rowEvents, long key, Action open)
         {
             _cursorKey = key;
+            if (EventSelect.On) { EventSelect.Flip(rowEvents); return; }
             if (SelectClick(rowEvents)) return;
             _rowAnchorKey = key;
             bool kept = rowEvents.Count > 1 && rowEvents.TrueForAll(_sel.Contains);
@@ -1179,25 +1189,33 @@ namespace Sapphire
             => Theme.Panels.ApplyEdits(_content, w + Pad * 2f, y, changes, () => ApplyBulk(ed));
 
         // The bulk page's draft into every selected event, a notice of what changed, back up a level.
-        private static void ApplyBulk(scnEditor ed)
+        private static void ApplyBulk(scnEditor ed) { if (ApplyDraft(ed, _multi, _detail)) CloseDetail(); }
+
+        // False when the draft changed nothing. Also the Groups window's Edit page.
+        internal static bool ApplyDraft(scnEditor ed, MultiEdit multi, ADOFAI.LevelEvent lead)
         {
-            if (ed == null || _multi.Draft == null) return;
+            if (ed == null || multi.Draft == null) return false;
             List<string> keys;
             int n;
-            try { keys = _multi.ApplyDraft(ed, out n); }
-            catch (Exception ex) { SapphireLog.Log("Bulk edit: apply failed: " + ex.Message); return; }
-            if (keys.Count == 0) return;
+            var edited = new List<ADOFAI.LevelEvent>(multi.Rest) { lead };
+            try { keys = multi.ApplyDraft(ed, out n); }
+            catch (Exception ex) { SapphireLog.Log("Bulk edit: apply failed: " + ex.Message); return false; }
+            if (keys.Count == 0) return false;
             bool path = false;
-            var info = InfoOf(_detail);
-            foreach (var k in keys)
+            foreach (var e in edited)   // mixed types: a shared field can move the path on one of them alone
             {
-                ADOFAI.PropertyInfo pi;
-                try { if (info != null && info.propertiesInfo.TryGetValue(k, out pi) && GameCompat.AffectsPath(pi)) path = true; } catch { }
+                if (path) break;
+                var info = InfoOf(e);
+                foreach (var k in keys)
+                {
+                    ADOFAI.PropertyInfo pi;
+                    try { if (info != null && info.propertiesInfo.TryGetValue(k, out pi) && GameCompat.AffectsPath(pi)) path = true; } catch { }
+                }
             }
             // Decorations stand on tiles, so only a moved path needs them rebuilt.
             try { if (path) { ed.RemakePath(true, true); ed.UpdateDecorationObjects(); } else ed.ApplyEventsToFloors(); } catch { }
             try { ed.ShowNotification(string.Format(Loc.T("Edited {0} settings on {1} events"), keys.Count, n), null, 2f); } catch { }
-            CloseDetail();
+            return true;
         }
 
         /* Tile-wide actions + the batch bar for the current selection. Both always show, so the
@@ -1304,18 +1322,20 @@ namespace Sapphire
             EventRows.InputRow(_content, Pad, y, w - bw - Gap, f.Name, v =>
             {
                 if ((v ?? "").Trim() == f.Name) return;
+                if (f.Group != null) { EventGroups.Rename(ed, f.Group, v); return; }   // every piece of it
                 try { using (new SaveStateScope(ed)) EventFolders.Rename(f, v); } catch { }
                 _sig = 0;
             });
-            var del = EventRows.Cell(_content, Loc.T("Delete folder"), Pad + w - bw, y, bw, RowH, () =>
+            var del = EventRows.Cell(_content, Loc.T(f.Group != null ? "Ungroup here" : "Delete folder"), Pad + w - bw, y, bw, RowH, () =>
             {
                 try { using (new SaveStateScope(ed)) { EventFolders.Remove(ed, f); ed.ApplyEventsToFloors(); } } catch { }
                 GoTo(f.Parent, -1, null);
+                EventGroups.Dirty();
             }, true);
             del.color = Theme.DangerHover;
             var t = del.GetComponentInChildren<TMP_Text>();
             if (t != null) t.color = Theme.DangerText;
-            UI.HoverTip.Attach(del.gameObject, Loc.T("Its events stay, one level up"));
+            UI.HoverTip.Attach(del.gameObject, Loc.T(f.Group != null ? "Takes this tile's events out of the group; they stay on the tile" : "Its events stay, one level up"));
             return y - RowH - Gap;
         }
 
@@ -1356,7 +1376,7 @@ namespace Sapphire
             var bg = EventRows.Cell(_content, "", Pad, y, w, RowH, () => FolderClick(f.Id), false, TextAnchor.MiddleLeft);
             bg.color = Theme.Panels.EventTint(false, false, true);
             FileBrowserKit.FolderShape(FileBrowserKit.Box(bg.transform, new Vector2(0f, 0.5f), new Vector2(15f, 0f), 18f));
-            EventRows.Label(_content, f.Name + "   (" + f.Count + ")", Pad + 30f, y, w - 34f, RowH, Theme.Text);
+            EventRows.Label(_content, f.Name + "   (" + f.Count + ")", Pad + 30f, y, w - 34f, RowH, f.Group != null ? EventGroups.ColorOf(f.Group) : Theme.Text);
             FolderDrag(bg.gameObject, f);
             return y - RowH - Gap;
         }
@@ -1375,17 +1395,16 @@ namespace Sapphire
             var src = _hits[0].gameObject.GetComponentInParent<EventDragSource>();
             var evs = src != null && src.Events != null ? src.Events() : null;
             if (evs == null || evs.Count == 0) return;
-            if (_detail == null && !evs.TrueForAll(_sel.Contains))
+            if (!EventSelect.On && _detail == null && !evs.TrueForAll(_sel.Contains))
             {
                 _sel.Clear(); _sel.UnionWith(evs);
                 _anchor = evs[evs.Count - 1]; _gameSel = evs[0]; _sig = 0;
             }
             bool off = evs.Exists(e => e.active);   // any on: switch them all off
-            EditorTileMenu.Open(Input.mousePosition, new List<KeyValuePair<string, Action>>
-            {
-                new KeyValuePair<string, Action>(Loc.T(off ? "Disable" : "Enable"), () => SetActive(ed, evs, !off)),
-                new KeyValuePair<string, Action>(Loc.T("Edit settings"), () => Open(evs[0])),
-            });
+            var menu = new List<KeyValuePair<string, Action>>
+                { new KeyValuePair<string, Action>(Loc.T(off ? "Disable" : "Enable"), () => SetActive(ed, evs, !off)) };
+            if (!EventSelect.On) menu.Add(new KeyValuePair<string, Action>(Loc.T("Edit settings"), () => Open(evs[0])));   // rows pick there
+            EditorTileMenu.Open(Input.mousePosition, menu);
         }
 
         // The game's own switch (scnEditor.EnableEvent: active + floors), as one undo step.
@@ -1650,6 +1669,7 @@ namespace Sapphire
                 using (new SaveStateScope(ed))
                 {
                     ed.events.Remove(evt);
+                    EventGroups.DropEmpty(ed);
                     ed.RemakePath(true, true);
                 }
             }
@@ -1682,6 +1702,7 @@ namespace Sapphire
                 {
                     var set = new HashSet<ADOFAI.LevelEvent>(list);
                     ed.events.RemoveAll(e => set.Contains(e));
+                    EventGroups.DropEmpty(ed);
                     ed.RemakePath(true, true);
                 }
             }

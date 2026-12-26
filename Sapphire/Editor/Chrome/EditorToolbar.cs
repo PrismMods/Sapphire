@@ -1259,6 +1259,7 @@ namespace Sapphire
             LoadInspectorBuffer(buf);
             _evClip = buf.Count > 0;
             _evClipStamp = GameClipStamp(scnEditor.instance);
+            if (_evClip) SelectionOps.ForgetEventsCopy();
             return buf.Count;
         }
 
@@ -1282,6 +1283,7 @@ namespace Sapphire
             if (GameClipStamp(ed) != _evClipStamp) { _evClip = false; return false; }
             var seqs = ed.playMode ? new System.Collections.Generic.List<int>() : EditorPicks.Targets(ed);
             if (seqs.Count == 0) return false;
+            if (EventSelect.OwnsClip) { EventSelect.Paste(ed, new System.Collections.Generic.List<ADOFAI.LevelEvent>(_inspEvents), seqs); return true; }
             PasteEventsOnto(ed, _inspEvents, seqs, replace);
             return true;
         }

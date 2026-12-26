@@ -99,6 +99,22 @@ Other QoL tools:
   time, and its tab reopens it after `×`.
 - **One SetSpeed per tile** — adding a second one selects the existing one instead, a paste keeps
   the pasted one, and Sapphire's tools fold their speed change into the tile's own.
+- **Select events** (`G`, or **Select** in the timeline's header) — clicks add events to a selection
+  or take them out, on any number of tiles. A tile stands for all its events (`Shift`+click takes
+  everything up to that tile), a timeline mark or an event panel row for that event, and dragging
+  over empty timeline boxes marks. The bar counts what is picked and has **All types** (limits what a
+  click takes), **Group**, **Edit** (the settings the picked events share), **Copy**, **Delete** and
+  **Done** (`Esc`). Pasting such a copy onto a tile keeps the distances between the events. While the
+  mode is on, the game neither selects a second tile nor drags tiles, and the keys that place tiles
+  do nothing.
+- **Event groups** — `Ctrl/Cmd+G` in Select events makes the picked events a named group. Groups are
+  listed in the **Event groups** tab on the right rail and drawn as named bars above the timeline's
+  lanes; clicking either picks the whole group (`Shift` adds it). The list turns a group's events on or
+  off, edits their shared settings, renames, adds or takes out the picked events, ungroups, deletes,
+  and hands the group to the Ramp's **Step** mode. A pasted copy joins its group. On each tile a group
+  is a folder in the event panel: a run of events between two editor comments carrying the group's id,
+  so it saves with the level, the level opens without Sapphire, and no event changes its place. Groups
+  can nest and overlap.
 - **Filter manager** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable list
   with a category menu, plus the tile's filter events, with their settings in a second panel. It
   belongs to the timeline's FILTER mode: entering FILTER pins the manager to the left sidebar and
@@ -1187,6 +1203,7 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
 | `digits` | no tool/selection | Pick toolbar tool |
 | `digits` | tile selected | Nth event of the dock category: switches to it if it isn't the picked one, else inserts it; `Enter` stamps |
 | `/` | editor | Find an event: type its name, and `Enter` adds the top result to the selected tile |
+| `G` | editor | Select events on / off; in it, `Ctrl/Cmd+G` groups the picked events |
 | `[` / `]` | tile selected | Previous / next event category (`Shift` = first / last) |
 | `Alt+Backspace` | tile selected | Delete every event on the selected tile(s) |
 | `Alt+H` | editor | Hitsounds on / off |

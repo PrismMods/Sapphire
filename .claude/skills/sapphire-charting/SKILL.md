@@ -244,7 +244,17 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
   midspin: `(999f,'!',false,true)`; Twirl: `ed.events.Add(new ADOFAI.LevelEvent(seq, ADOFAI.LevelEventType.Twirl))`.
   One undo: `using (new SaveStateScope(ed))` (nests). Rebuild once at the end: `RemakePath(true,true)`.
   Batch mutation: process seqIDs HIGH→LOW so inserts/replaces don't shift unprocessed lower tiles.
+- **Event groups (Sapphire).** A group is a folder (`EventFolders`) whose start comment has a third
+  line, the group's id; one such run per stretch of its events on each tile (`GroupRuns`), so event
+  order never changes. Undo copies every event: hold picks by ordinal, never by reference across it.
+  Its comments are written with `active = false`: an active comment tints its tile purple
+  (`UpdateCommentGlow`) and can become its icon; inactive events reach neither.
 - **The game's inspector and undo.** `InspectorPanel.ShowPanel` opens its own `SaveStateScope`, which
   adds an empty undo step after an edit: go through `EditorEventPanel.ShowPanel`.
+- **Tile keys delete too.** `CreateFloorWithCharOrAngleEditorAction` with the key back the way the
+  track came removes the selected tile. A mode with its own keys must block the `Create…Floor` /
+  `Create…gon` actions, not only the delete and cut ones.
+- **Hiding with `UiAnim.Step`.** It only fades: when it returns false, `SetActive(false)` the object
+  yourself, or it keeps taking the mouse while invisible.
 - **IL research (mac path).** The DLL lives at
   `…/A Dance of Fire and Ice/ADanceOfFireAndIce.app/Contents/Resources/Data/Managed/Assembly-CSharp.dll`.

@@ -8,7 +8,7 @@ namespace Sapphire.UI
     internal static class EscKey
     {
         // Lowest first; the highest one open takes the press. None = the game's (deselect all).
-        internal enum Layer { None, Graph, Window, Tool, Page, Field, QuickEdit, Mode, Popup, Confirm }
+        internal enum Layer { None, Graph, Window, Tool, Select, Page, Field, QuickEdit, Mode, Popup, Confirm }
 
         private static int _frame = -1, _playFrame = -10;
         private static Layer _owner;
@@ -46,7 +46,8 @@ namespace Sapphire.UI
                 || EditorCameraPreview.Active || EditorVfxPreview.IsOn || EditorQuickChart.OwnsEsc) return Layer.Mode;
             if (EditorQuickEdit.SwallowsEsc) return Layer.QuickEdit;
             if (FieldNav.Typing) return Layer.Field;
-            if (EditorEventPanel.SwallowsEsc) return Layer.Page;
+            if (EditorEventPanel.SwallowsEsc || EditorGroups.OwnsEsc) return Layer.Page;
+            if (EventSelect.On) return Layer.Select;
             if (EditorToolbar.EscDisarmsSomething) return Layer.Tool;
             if (PanelKit.TopEscWindow() != null) return Layer.Window;
             if (EditorGraph.IsOpen) return Layer.Graph;

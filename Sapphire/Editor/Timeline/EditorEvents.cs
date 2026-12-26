@@ -24,7 +24,7 @@ namespace Sapphire
        The zoom buttons and the strip background are the only raycast targets (the strip
        swallows clicks under it like a toolbar); chips, markers and the tooltip are plain
        rect-math hover, so editor input elsewhere is never blocked. */
-    internal static class EditorEvents
+    internal static partial class EditorEvents
     {
         private static GameObject _canvasGo;
         private static RectTransform _canvasRect;
@@ -608,6 +608,11 @@ namespace Sapphire
                 var wantCol = EditorGraph.IsOpen ? ChipLit : UI.Theme.ButtonBg;
                 if (_graphBtnBg.color != wantCol) _graphBtnBg.color = wantCol;
             }
+            if (_selectBtnBg != null)
+            {
+                var wantCol = EventSelect.On ? ChipLit : UI.Theme.ButtonBg;
+                if (_selectBtnBg.color != wantCol) _selectBtnBg.color = wantCol;
+            }
 
             // The mode chips are state toggles, not timeline furniture — they follow the fold
             // arrow's gate, so folding the strip away leaves them (and it) on screen.
@@ -666,6 +671,7 @@ namespace Sapphire
             if (_markerTex != null) Object.Destroy(_markerTex);
             _canvasGo = null; _canvasRect = null; _canvas = null; _chipsRow = null;
             _stripRect = null; _stripAnim = 1f; _markerArea = null; _markerImage = null; _markerTex = null; _graphBtnGo = null; _graphBtnBg = null; _dragGhostGo = null;
+            _selectBtnBg = null; DisposeGroupBars();
             _tabBar = null; _headRect = null; _headBg = null; _headLine = null; _playSlim = false; _viewGo = null; _viewOn = false; _viewItems.Clear();
             _headContent = null; _headScale = 1f; _fits.Clear(); _fitsPending = false; System.Array.Clear(_tabBg, 0, 4); System.Array.Clear(_tabLbl, 0, 4); System.Array.Clear(_tabInd, 0, 4);
             _playhead = null; _laneLabelHost = null; _laneDivs.Clear(); _laneRows.Clear(); _laneNames.Clear(); _colDiv = null; _laneFitPending = false; _emptyHint = null;
@@ -752,7 +758,7 @@ namespace Sapphire
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
-                if (e == null || e.floor != seq) continue;
+                if (e == null || e.floor != seq || EventFolders.IsMarker(e)) continue;
                 counts[e.eventType] = counts.TryGetValue(e.eventType, out int n) ? n + 1 : 1;
             }
             int made = 0, skipped = 0;
@@ -782,7 +788,7 @@ namespace Sapphire
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
-                if (e == null || e.floor != seq) continue;
+                if (e == null || e.floor != seq || EventFolders.IsMarker(e)) continue;
                 bool stack = counts[e.eventType] > 3;
                 if (stack && stacked.Contains(e.eventType)) continue;
                 if (made >= MaxChips) { skipped++; continue; }
@@ -909,6 +915,7 @@ namespace Sapphire
             {
                 _scanCooldown = 15;
                 int sig = events.Count * 397 ^ floors.Count;
+                sig = sig * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(events);   // undo swaps in copies
                 int stride = Mathf.Max(1, events.Count / 64);
                 for (int i = 0; i < events.Count; i += stride)
                 {
@@ -1027,7 +1034,9 @@ namespace Sapphire
                     float headX = rct.xMin + (selFrac - _viewStart) * _zoom * rct.width;
                     // Keyframe modes: the playhead is only grabbable by its top KNOB —
                     // claiming the whole column made keyframes under the marker unclickable.
-                    bool inGrabZone = KeyframeMode ? lp.y > rct.yMax - 14f : true;
+                    // Select events: marks beside the line are there to be clicked, too.
+                    bool inGrabZone = KeyframeMode || EventSelect.On ? lp.y > rct.yMax - 14f : true;
+                    if (_lastTransH > 0f && lp.y > rct.yMax) inGrabZone = false;   // the groups' bars
                     if (inGrabZone && Mathf.Abs(lp.x - headX) <= 8f) _draggingHead = true;
                 }
             }
@@ -1097,7 +1106,10 @@ namespace Sapphire
             if (showHead && !Mathf.Approximately(_playhead.anchoredPosition.x, px))
                 _playhead.anchoredPosition = new Vector2(px, 0f);
 
+            TickGroupBars(ed);
             TickCamDrag(ed, floors, mouse);
+            if (TickBox(ed, floors, mouse, playing)) return;
+            if (UI.EditorDropdown.IsOpen || UI.ConfirmBox.IsOpen) return;   // drawn over the strip: the press is theirs
 
             /* Cam-mode lane-label expand — MANUAL hit test like every other strip
                interaction. EventSystem clicks on the labels kept dying: pointer-down and
@@ -1133,6 +1145,7 @@ namespace Sapphire
             float yFromTop = rect.yMax - local.y;
             bool inSubRow;
             int lane = LaneAtY(yFromTop, out inSubRow);
+            bool inTracks = inSubRow && !CamMode;   // an open lane's tracks (EVENTS)
             if (!CamMode) inSubRow = false;
             LevelEvent hit = null;
             if (inSubRow)
@@ -1181,7 +1194,8 @@ namespace Sapphire
                 CreateCamKeyframe(ed, floors, lane, frac);
                 return;
             }
-            if (!playing && Input.GetMouseButtonDown(0))
+            if (!playing && EventSelect.On && Input.GetMouseButtonDown(0)) PressSelecting(ed, floors, hit, lane, frac, yFromTop, inTracks);
+            else if (!playing && Input.GetMouseButtonDown(0))
             {
                 if (CamMode && hit != null)
                 {
@@ -2094,7 +2108,7 @@ namespace Sapphire
                 for (int i = 0; i < events.Count; i++)
                 {
                     var ev = events[i];
-                    if (ev == null || ev.eventType == LevelEventType.Twirl) continue;
+                    if (ev == null || ev.eventType == LevelEventType.Twirl || EventFolders.IsMarker(ev)) continue;
                     var c = PrimaryCategory(ev);
                     if ((int)c < 0) other = true; else present.Add(c);
                 }
@@ -2125,8 +2139,8 @@ namespace Sapphire
                 if (_lanes.Count == 0) fixedH = baseH;
                 _laneHExtra = Mathf.Clamp((lanesH - fixedH) / laneCount, KeyframeMode ? -18f : -6f, 400f);
             }
-            // The transport lives in the header band, so the strip keeps no band of its own for it.
-            ApplyStripGeometry(laneCount, 0f, inspH);
+            // The band over the lanes: the event groups' bars.
+            ApplyStripGeometry(laneCount, GroupBandH(), inspH);
 
             int texH = TexLanesTotal() + (CamMode && _expandedLane >= 0 ? (int)SubRowH : 0);
             if ((_markerTex == null || _markerTex.height != texH)
@@ -2177,7 +2191,7 @@ namespace Sapphire
                     continue;
                 }
                 // Twirls are on half the tiles of any decent chart — pure noise here.
-                if (e.eventType == LevelEventType.Twirl) continue;
+                if (e.eventType == LevelEventType.Twirl || EventFolders.IsMarker(e)) continue;
                 int lane;
                 if (!laneIndex.TryGetValue(PrimaryCategory(e), out lane)) continue;
                 _laneEvents[lane].Add(new KeyValuePair<float, LevelEvent>(FracOfFloor(e.floor), e));
@@ -2496,6 +2510,8 @@ namespace Sapphire
                         ? new Color32((byte)(c.r * 255), (byte)(c.g * 255), (byte)(c.b * 255), 255)
                         : new Color32((byte)(c.r * 255), (byte)(c.g * 255), (byte)(c.b * 255), 90);
                     int x0 = Mathf.Clamp((int)((frac - vs) * invSpan * (TexW - 4)), 0, TexW - 4);
+                    bool picked = EventSelect.Has(e);
+                    if (picked) col = new Color32(255, 255, 255, 255);
                     if (!KeyframeMode)
                     {
                         for (int y = y0; y < y0 + tlh - 3; y++)
@@ -2562,7 +2578,7 @@ namespace Sapphire
                     if (cx > TexW - 6) continue;
                     lastX = cx;
                     var e = list[i].Value;
-                    bool selK = ReferenceEquals(e, _camSel);
+                    bool selK = ReferenceEquals(e, _camSel) || EventSelect.Has(e);
                     var kc = selK ? new Color32(255, 255, 255, 255)
                         : new Color32(200, 220, 255, e.active ? (byte)230 : (byte)90);
                     int rad = selK ? 7 : 5;
@@ -3095,6 +3111,7 @@ namespace Sapphire
             vr.anchorMin = Vector2.zero; vr.anchorMax = Vector2.one;
             vr.offsetMin = vr.offsetMax = Vector2.zero;
             _viewGo.SetActive(_viewOn);
+            BuildSelectButton(vr);
             MakeZoomButton(vr, UI.IconGraphic.Kind.Minus, "Zoom out", () => Zoom(1f / 1.5f));
             MakeZoomButton(vr, UI.IconGraphic.Kind.Plus, "Zoom in", () => Zoom(1.5f));
             BuildGraphButton(vr);

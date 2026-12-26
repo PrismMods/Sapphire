@@ -29,6 +29,8 @@ namespace Sapphire
         private const int Always = 0, NoSel = 1, Sel = 2;
         // Event inspector open: its rows are what ctrl/shift-click act on.
         private const int EventPanel = 64;
+        // Select events is on: clicks and shortcuts are its own, so its rows stand alone.
+        private const int Picking = 128;
 
         /* A row's key column is either a literal (game keys we don't own) or one/two Bind ids,
            rendered live so a rebind shows up here instead of leaving the card lying. */
@@ -57,6 +59,12 @@ namespace Sapphire
             new Hint(NoSel,  "WASD",     "Pan camera"),
             new Hint(Sel,    "1-9",      "Pick an event, again to add it", learn: "EventDigits"),
             new Hint(Sel,    Bind.EventSearch, "Find an event"),
+            new Hint(Always, Bind.SelectEvents, "Select events", not: Picking),
+            new Hint(Picking, "Click",       "Add or take out events"),
+            new Hint(Picking, "Shift+click", "Everything up to that tile"),
+            new Hint(Picking, "Drag",        "Box on the timeline"),
+            new Hint(Picking, "Ctrl/Cmd+G",  "Group"),
+            new Hint(Picking, "Esc",         "Done"),
             new Hint(Sel,    "Enter",    "Add the picked event", learn: "EventEnter"),
             // No button to hover for these. They work with a tile selected too; the rows above matter more there.
             new Hint(NoSel,  Bind.ToolPrev,     "Previous tool"),
@@ -194,6 +202,7 @@ namespace Sapphire
 
         private static int Context(scnEditor ed, Settings s)
         {
+            if (EventSelect.On) return Picking;
             int ctx = 0;
             int sel = 0;
             try { sel = ed.selectedFloors != null ? ed.selectedFloors.Count : 0; } catch { }
@@ -278,7 +287,7 @@ namespace Sapphire
             float below = 0f;
             try { below = EditorEvents.BottomChromeTop; } catch { }
             // A gap above the timeline header: the header's top is flush, the hints are not.
-            float bottom = below > 0f ? below + 8f : 12f;
+            float bottom = (below > 0f ? below + 8f : 12f) + (EventSelect.On ? EventSelect.BarTop : 0f);
             // Its right edge lines up with the timeline header's last chip, and moves beside an open
             // right sidebar rather than over its last rows.
             float right = (EditorEvents.HeaderShown ? EditorEvents.HeadEndInset : Margin) + UI.PanelKit.DockedWidth(2);

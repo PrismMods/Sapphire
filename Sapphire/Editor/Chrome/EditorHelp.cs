@@ -813,6 +813,35 @@ It belongs to the timeline's FILTER mode: entering FILTER pins it to the left si
 <b>Keys</b>
 None: switch the timeline out of FILTER mode to close it.");
 
+            Add(d, "SapphireEventSelect", "Select events",
+@"<b>What it does</b>
+Picks events on any number of tiles, to group, edit, copy or delete them together.
+
+<b>How to use</b>
+1. Press Select in the timeline's header, or G.
+2. Click what you want. A second click takes it out again.
+   • A tile: all of its events. Shift+click a second tile for everything between the two.
+   • A mark in the timeline, or a row in the event panel: that event.
+   • Drag over empty timeline: every mark in the box.
+3. Use the bar: Group, Edit, Copy or Delete. All types limits clicks to the types you choose.
+4. Press Done or Esc to leave.
+
+<b>Pasting</b>
+Select the tile to start from and paste. The events keep their distances, and copies from a group join that group.
+
+<b>Keys</b>
+G on / off · Ctrl/Cmd+G group · Ctrl/Cmd+C copy · Ctrl/Cmd+X cut · Delete delete · Esc leave");
+
+            Add(d, "SapphireGroups", "Event groups",
+@"<b>What it does</b>
+Lists the level's event groups: named sets of events on any tiles. Each also has a bar above the timeline's lanes.
+
+<b>How to use</b>
+Turn on Select events, pick events and press Group. Click a group, here or its bar, to pick all of its events; Shift+click adds them to the ones picked. On / Off turns all of its events on or off. ▾ has the rest: edit the settings its events share, rename, add or take out the picked events, use it in Ramp's Step, ungroup, or delete it with its events.
+
+<b>Good to know</b>
+Groups save with the level and open without Sapphire, as editor comments around the events. The order of a tile's events never changes. An event can be in more than one group. On its tile, the event panel shows a group as a folder.");
+
             Add(d, "SapphirePopup", "Message box",
 @"<b>What it does</b>
 Sapphire-styled version of the editor's popups; buttons proxy the game's own.");

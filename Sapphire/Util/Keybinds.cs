@@ -26,6 +26,7 @@ namespace Sapphire
         MtSwap,
         ModeToggle,
         EventSearch,
+        SelectEvents,
     }
 
     /* Sapphire's rebindable keys.
@@ -98,6 +99,8 @@ namespace Sapphire
             new Def(Bind.ModeToggle,     "Playback",     "Edit / play mode",        KeyCode.M, false, true),
             // The game binds only Ctrl+/ (rotate 180).
             new Def(Bind.EventSearch,    "Events",       "Find an event",           KeyCode.Slash, false),
+            // G: not a tile key, and the editor binds it to nothing.
+            new Def(Bind.SelectEvents,   "Events",       "Select events",           KeyCode.G, false),
         };
 
         // Bumped on every change. Per-frame consumers (the key-hint card) fold this into their

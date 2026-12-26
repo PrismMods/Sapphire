@@ -114,7 +114,7 @@ namespace Sapphire
         {
             private static bool Prefix()
             {
-                try { return !(EditorQuickEdit.SwallowsEsc || EditorEventPanel.SwallowsEsc || UI.ConfirmBox.OwnsKeys || EditorChrome.OwnsEsc); }
+                try { return !(EditorQuickEdit.SwallowsEsc || EditorEventPanel.SwallowsEsc || UI.ConfirmBox.OwnsKeys || EditorChrome.OwnsEsc || EventSelect.OwnsEsc); }
                 catch { return true; }
             }
         }
@@ -886,7 +886,7 @@ namespace Sapphire
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.DeleteFloorsEditorAction), "Execute")]
         private static class MultitrackDeleteFloorsPatch
         {
-            private static bool Prefix() { try { return !EditorMultitrack.OnDelete(); } catch { return true; } }
+            private static bool Prefix() { try { return !EventSelect.TakesDelete() && !EditorMultitrack.OnDelete(); } catch { return true; } }
         }
 
         /* Backspace and Delete are each bound to BOTH DeleteFloorsEditorAction and
@@ -896,8 +896,67 @@ namespace Sapphire
         [HarmonyPatch(typeof(ADOFAI.Editor.Actions.DeleteDecorationsEditorAction), "Execute")]
         private static class MultitrackDeleteDecosPatch
         {
-            private static bool Prefix() { try { return !EditorMultitrack.Editing; } catch { return true; } }
+            private static bool Prefix() { try { return !EditorMultitrack.Editing && !EventSelect.On; } catch { return true; } }
         }
+
+        // Select events: a press on a tile picks its events, so the game must not select or drag the tile.
+        [HarmonyPatch(typeof(scnEditor), "HandleMouseActions")]
+        private static class SelectEventsMousePatch
+        {
+            private static bool Prefix(scnEditor __instance) { try { return !EventSelect.HoldsMouse(__instance); } catch { return true; } }
+        }
+
+        // Copy with Select events on takes the picked events, not the tile.
+        [HarmonyPatch(typeof(ADOFAI.Editor.Actions.CopyFloorEditorAction), "Execute")]
+        private static class SelectEventsCopyPatch
+        {
+            private static bool Prefix() { try { return !EventSelect.TakesCopy(); } catch { return true; } }
+        }
+
+        [HarmonyPatch(typeof(ADOFAI.Editor.Actions.CopyEventsEditorAction), "Execute")]
+        private static class SelectEventsCopyEventsPatch
+        {
+            private static bool Prefix() { try { return !EventSelect.TakesCopy(); } catch { return true; } }
+        }
+
+        // The last tile clicked is selected in the game: Cut and the tile deletes would take it.
+        [HarmonyPatch(typeof(ADOFAI.Editor.Actions.CutFloorEditorAction), "Execute")]
+        private static class SelectEventsCutPatch
+        {
+            private static bool Prefix() { try { return !EventSelect.TakesCut(); } catch { return true; } }
+        }
+
+        [HarmonyPatch(typeof(ADOFAI.Editor.Actions.CutEventsEditorAction), "Execute")]
+        private static class SelectEventsCutEventsPatch
+        {
+            private static bool Prefix() { try { return !EventSelect.TakesCut(); } catch { return true; } }
+        }
+
+        [HarmonyPatch(typeof(ADOFAI.Editor.Actions.DeletePrecedingFloorsEditorAction), "Execute")]
+        private static class SelectEventsDeleteBeforePatch { private static bool Prefix() => !EventSelect.On; }
+
+        [HarmonyPatch(typeof(ADOFAI.Editor.Actions.DeleteSubsequentFloorsEditorAction), "Execute")]
+        private static class SelectEventsDeleteAfterPatch { private static bool Prefix() => !EventSelect.On; }
+
+        // The keys that place a tile also delete one (the key back the way the track came).
+        [HarmonyPatch]
+        private static class SelectEventsTileKeysPatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                foreach (string name in new[] { "CreateFloorWithCharOrAngle", "CreateMidspinFloor", "Create360Floor",
+                    "CreatePentagon", "CreateHeptagon", "CreateUpsideDownPentagon", "CreateUpsideDownHeptagon" })
+                {
+                    var m = AccessTools.Method(AccessTools.TypeByName("ADOFAI.Editor.Actions." + name + "EditorAction"), "Execute");
+                    if (m != null) yield return m;
+                }
+            }
+            private static bool Prefix() => !EventSelect.On;
+        }
+
+        // Its ring of direction buttons lies over the tiles beside the selected one.
+        [HarmonyPatch(typeof(scnEditor), "UpdateFloorDirectionButtons")]
+        private static class SelectEventsRingPatch { private static void Prefix(ref bool active) { if (EventSelect.On) active = false; } }
 
         // With no real floor selected (always, in multitrack edit mode) N toggles No-Fail and A
         // toggles autoplay alongside placing a tile. Stand both down while the tile keys chart.

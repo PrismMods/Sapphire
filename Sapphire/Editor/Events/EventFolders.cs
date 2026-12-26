@@ -10,7 +10,8 @@ namespace Sapphire
        deletes, a copy-paste of the tile (the markers come along) and undo, and moving events in
        and out of a folder is reordering them. An event the game adds lands at the end, outside.
        An unmatched start runs to the tile's end; an unmatched end is ignored. A folder's id is
-       its start's place among the tile's starts. Callers own the SaveStateScope. */
+       its start's place among the tile's starts. A start with an id on a third line is one piece of a
+       group (EventGroups), which spans tiles. Callers own the SaveStateScope. */
     internal static class EventFolders
     {
         private const string StartText = "sapphire-folder v1", EndText = "sapphire-folder-end v1";
@@ -18,7 +19,7 @@ namespace Sapphire
         internal sealed class Folder
         {
             public int Id, Parent, Count;   // Count: the events in it, nested ones too
-            public string Name;
+            public string Name, Group;      // Group: the group's id; null for a plain folder
             public LevelEvent Open, Close;  // Close null: runs to the tile's end
         }
 
@@ -31,9 +32,9 @@ namespace Sapphire
         }
 
         // 1: a folder's start (name out), 2: its end, 0: an ordinary event.
-        private static int Kind(LevelEvent e, out string name)
+        internal static int Kind(LevelEvent e, out string name, out string group)
         {
-            name = null;
+            name = group = null;
             if (e == null || e.eventType != LevelEventType.EditorComment) return 0;
             string t = null;
             try { t = e["comment"] as string; } catch { }
@@ -41,10 +42,12 @@ namespace Sapphire
             if (t == EndText) return 2;
             if (!t.StartsWith(StartText, StringComparison.Ordinal)) return 0;
             name = t.Length > StartText.Length + 1 ? t.Substring(StartText.Length + 1) : "";
+            int nl = name.IndexOf('\n');
+            if (nl >= 0) { group = name.Substring(nl + 1).Trim(); name = name.Substring(0, nl); if (group.Length == 0) group = null; }
             return 1;
         }
 
-        internal static bool IsMarker(LevelEvent e) => Kind(e, out _) != 0;
+        internal static bool IsMarker(LevelEvent e) => Kind(e, out _, out _) != 0;
 
         // evs: one tile's events in level order.
         internal static Layout Read(List<LevelEvent> evs)
@@ -53,12 +56,12 @@ namespace Sapphire
             var open = new List<int>();
             foreach (var e in evs)
             {
-                string name;
-                int k = Kind(e, out name);
+                string name, group;
+                int k = Kind(e, out name, out group);
                 int cur = open.Count > 0 ? open[open.Count - 1] : -1;
                 if (k == 1)
                 {
-                    var f = new Folder { Id = l.Folders.Count, Parent = cur, Name = name, Open = e };
+                    var f = new Folder { Id = l.Folders.Count, Parent = cur, Name = name, Group = group, Open = e };
                     l.Folders.Add(f);
                     l.In[e] = cur;
                     open.Add(f.Id);
@@ -92,12 +95,17 @@ namespace Sapphire
         {
             var c = new LevelEvent(floor, LevelEventType.EditorComment);
             c["comment"] = text;
+            c.active = false;   // the game tints a tile purple, and gives it the comment icon, for a comment that is on
             return c;
         }
 
-        internal static void Rename(Folder f, string name) { f.Open["comment"] = StartText + "\n" + Clean(name); f.Name = Clean(name); }
+        internal static LevelEvent StartMarker(int floor, string name, string group) => Marker(floor, Text(name, group));
+        internal static LevelEvent EndMarker(int floor) => Marker(floor, EndText);
+        private static string Text(string name, string group) => StartText + "\n" + Clean(name) + (group != null ? "\n" + group : "");
 
-        private static string Clean(string name)
+        internal static void Rename(Folder f, string name) { f.Open["comment"] = Text(name, f.Group); f.Name = Clean(name); }
+
+        internal static string Clean(string name)
         {
             name = (name ?? "").Replace('\n', ' ').Replace('\r', ' ').Trim();
             return name.Length > 0 ? name : Loc.T("New folder");
@@ -116,7 +124,7 @@ namespace Sapphire
         internal static void Create(scnEditor ed, int floor, string name, List<LevelEvent> members, LevelEvent before, LevelEvent after)
         {
             var list = ed.events;
-            LevelEvent open = Marker(floor, StartText + "\n" + Clean(name)), close = Marker(floor, EndText);
+            LevelEvent open = StartMarker(floor, name, null), close = EndMarker(floor);
             if (members.Count > 0)
             {
                 list.Insert(list.IndexOf(members[0]), open);

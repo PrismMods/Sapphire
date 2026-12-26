@@ -207,6 +207,7 @@ namespace Sapphire
                 ("EditorPopups", EditorPopups.Tick),
                 ("EditorToolbar", EditorToolbar.Tick),
                 ("EditorTileMenu", EditorTileMenu.Tick),
+                ("EventSelect", EventSelect.Tick),
                 ("EditorCopyPanel", EditorCopyPanel.Tick),
                 ("EditorCameraPath", EditorCameraPath.Tick),
                 ("EditorPitch", EditorPitch.Tick),
@@ -231,6 +232,7 @@ namespace Sapphire
                 ("EditorTrackTools", EditorTrackTools.Tick),
                 ("EditorDecoTools", EditorDecoTools.Tick),
                 ("EditorEventPanel", EditorEventPanel.Tick),
+                ("EditorGroups", EditorGroups.Tick),
                 ("EditorEventTray", EditorEventTray.Tick),
                 ("EditorVariables", EditorVariables.Tick),
                 ("EditorScript", EditorScript.Tick),
@@ -381,6 +383,8 @@ namespace Sapphire
                             () => EditorEventPanel.IsOpen, EditorEventPanel.SetOpen, true, 2);
                         UI.PanelKit.RegisterTabbable(EditorVfx.Kit, "VFX", EditorVfx.TabAvailable,
                             () => EditorVfx.IsOpen, EditorVfx.SetOpen, true, 2);
+                        UI.PanelKit.RegisterTabbable(EditorGroups.Kit, "Event groups", EditorGroups.TabAvailable,
+                            () => EditorGroups.IsOpen, EditorGroups.SetOpen, true, 2);
                     }
                     bool rails = false;
                     try
@@ -494,6 +498,8 @@ namespace Sapphire
             EditorHelp.Dispose,
             EditorPresets.Dispose,
             EditorVfx.Dispose,
+            EditorGroups.Dispose,
+            EventSelect.Dispose,
             EditorEasePicker.Dispose,
             EditorBezier.Dispose,
             EditorGraph.Dispose,
