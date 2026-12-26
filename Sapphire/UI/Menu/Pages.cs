@@ -173,18 +173,16 @@ namespace Sapphire.UI.Menu
                     {
                         o.Tooltip = feature.Help;
                         o.VisibleWhen = () => Listed(feature);
+                        o.Switch = false;   // the fill already says on or off; a click anywhere toggles
                     });
                     Facet.Paint.Look(tile.Root, FeatureTile);
-                    // The switch says on or off without the fill. In the menu's full accent: the tiles' sunk one is the fill of a tile that is on.
-                    Facet.Theme.Set(tile.Input, Facet.Theme.For(p));
-                    Facet.Paint.Apply(tile.Input);
                     // A tile with more to say on hover shows it.
                     if (f.Help != null)
                     {
                         var mark = Facet.Ui.Muted(tile.Root, "?");
                         mark.style.flexShrink = 0f;
+                        mark.style.marginRight = Facet.Theme.For(p).Sizes.Pad;
                         mark.pickingMode = PickingMode.Ignore;
-                        tile.Root.Insert(tile.Root.IndexOf(tile.Input), mark);
                     }
                 }
             }
