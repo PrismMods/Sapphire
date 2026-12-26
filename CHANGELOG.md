@@ -3,6 +3,38 @@
 
 # Changelog
 
+## 1.0.0-a13
+
+**Requires ADOFAI 3.3 or later.** For ADOFAI 2.9.8, please continue to use [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11).
+
+### New
+
+- **MelonLoader version.** Sapphire now comes in two files. `Sapphire-<version>.zip` is for Unity Mod Manager and Celestine, and `ML-Sapphire-<version>.zip` is for MelonLoader. Install only one of them.
+- **Select events** (`G`): pick events on any number of tiles, then edit, copy or delete them together.
+- **Event groups:** press `Ctrl+G` (`Cmd+G` on a Mac) in Select events to make a named group. Groups are saved with the level, and the level still opens without Sapphire.
+- **Lane tracks:** click the arrow beside a lane's name in the timeline to see each event as a bar as long as it lasts.
+- **Reset lane heights:** `Alt+L`, or the button beside the timeline's zoom buttons, makes every lane the same height again.
+- **Fingers per tapped hold:** a hold with multitrack hits in it can start as a chord of up to 10 keys. Letting any of them go before the hold ends is a death. Players without Sapphire still press the chord, but can let go of all but one key around each hit.
+- **Filter manager:** each filter is shown on a small picture of your level, with categories, favorites and recent filters.
+- **Step:** add the same amount to each following event, for example a rotation of 0, 15, 30. With **Experimental tools** on, it also works on groups of tiles.
+- **Copy, cut, paste and delete** can take tiles, events or both.
+- **Loading screen** (macOS): the Prism logo and a bar show while a level loads. You can turn each off in Prism settings (`Option+P`).
+- **Performance options:** a lower render resolution, a lower frame rate while the editor is idle, and faster loading of decoration images.
+- **Your own shortcut** for the settings menu, and Prism settings in its search.
+
+### Fixes and Improvements
+
+- **Along path** in the pseudo tool now keeps each tile's timing, so the path can turn another way. You choose which tiles get a Twirl, and faint tiles show the result.
+- Editing large levels is faster: an edit rebuilds only what it changed.
+- A hold with off-beat multitrack hits keeps its rainbow line. Sapphire saves that line as a picture beside your level (`sapphire-hold-….png`), so share it along with the level.
+- One failing editor tool no longer stops the others.
+- `Esc` closes one Sapphire window at a time.
+- Settings are still saved when the settings file cannot be replaced.
+
+Tested on ADOFAI 3.4.0 on macOS only. Mods may cause the game to crash or become unstable. If you experience problems, please try playing without mods, reinstall the mod loader, or contact the developers of the mod.
+
+---
+
 ## 1.0.0-a12
 
 **Requires ADOFAI 3.3 or later.** For ADOFAI 2.9.8, please continue to use [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11).
@@ -359,6 +391,38 @@ Turn on **Experimental tools** on the Features tab. Their keybinds ship unbound.
 | --- | --- |
 
 # 변경 사항
+
+## 1.0.0-a13
+
+**ADOFAI 3.3 이상이 필요합니다.** ADOFAI 2.9.8에서는 [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11)을 계속 사용하시기 바랍니다.
+
+### 새로운 기능
+
+- **MelonLoader 버전.** 이제 파일이 두 개입니다. `Sapphire-<version>.zip`은 Unity Mod Manager와 Celestine용, `ML-Sapphire-<version>.zip`은 MelonLoader용입니다. 둘 중 하나만 설치하시기 바랍니다.
+- **이벤트 선택** (`G`): 여러 타일의 이벤트를 골라 한꺼번에 편집, 복사, 삭제할 수 있습니다.
+- **이벤트 그룹:** 이벤트 선택에서 `Ctrl+G`(Mac은 `Cmd+G`)를 누르면 이름 있는 그룹이 됩니다. 그룹은 레벨에 함께 저장되며, Sapphire가 없어도 레벨을 열 수 있습니다.
+- **레인 트랙:** 타임라인에서 레인 이름 옆의 화살표를 클릭하면 이벤트마다 지속 시간만큼 긴 막대로 표시됩니다.
+- **레인 높이 초기화:** `Alt+L`이나 타임라인 확대 버튼 옆의 버튼을 누르면 모든 레인의 높이가 다시 같아집니다.
+- **입력이 들어간 홀드의 손가락 수:** 멀티트랙 히트가 들어간 홀드를 최대 10개 키의 동시 입력으로 시작하게 할 수 있습니다. 홀드가 끝나기 전에 하나라도 떼면 죽습니다. Sapphire가 없는 플레이어도 동시 입력은 해야 하지만, 히트 무렵에 키 하나만 남기고 떼도 넘어갑니다.
+- **필터 관리자:** 필터마다 현재 레벨에 적용한 작은 그림을 보여 주며, 분류, 즐겨찾기, 최근 사용을 제공합니다.
+- **단계:** 뒤따르는 이벤트마다 같은 양을 더합니다. 예를 들어 회전을 0, 15, 30으로 만들 수 있습니다. **실험 기능 도구**를 켜면 타일 묶음에도 쓸 수 있습니다.
+- **복사, 잘라내기, 붙여넣기, 삭제**를 타일, 이벤트 또는 둘 다에 적용할 수 있습니다.
+- **로딩 화면** (macOS): 레벨을 불러오는 동안 Prism 로고와 막대를 표시합니다. Prism 설정(`Option+P`)에서 각각 끌 수 있습니다.
+- **성능 설정:** 렌더링 해상도 낮추기, 대기 중 에디터 프레임 낮추기, 더 빠른 장식 이미지 불러오기.
+- 설정 메뉴의 **단축키 변경**, 설정 검색에 Prism 설정 표시.
+
+### 수정 및 개선
+
+- 동타 도구의 **경로 따라**가 이제 타일마다 타이밍을 유지하므로, 경로가 꺾이는 방향은 달라질 수 있습니다. 회오리를 넣을 타일을 고를 수 있고, 결과가 흐린 타일로 미리 표시됩니다.
+- 큰 레벨을 더 빠르게 편집할 수 있습니다. 바뀐 부분만 다시 만듭니다.
+- 박자에서 벗어난 멀티트랙 히트가 들어간 홀드도 무지개색 선을 유지합니다. Sapphire가 이 선을 레벨 옆에 그림 파일(`sapphire-hold-….png`)로 저장하므로 레벨과 함께 공유하시기 바랍니다.
+- 에디터 도구 하나에 문제가 생겨도 나머지 도구는 계속 작동합니다.
+- `Esc`를 누르면 Sapphire 창이 하나씩 닫힙니다.
+- 설정 파일을 교체할 수 없을 때도 설정을 저장합니다.
+
+macOS의 ADOFAI 3.4.0에서만 테스트했습니다. 모드로 인해 게임이 충돌하거나 불안정해질 수 있습니다. 문제가 발생하면 모드 없이 실행하거나, 모드 로더를 다시 설치하거나, 모드 개발자에게 문의하시기 바랍니다.
+
+---
 
 ## 1.0.0-a12
 
