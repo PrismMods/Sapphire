@@ -290,7 +290,7 @@ namespace Sapphire
                 if (++_esFrame >= 45) { _esFrame = 0; UICore.DedupEventSystem(); SapphireLog.Flush(); }
                 UI.FieldNav.Poll();   // before any module reads a key
                 UI.EscKey.Poll();
-                try { UI.LoadBar.Tick(); } catch { }
+                UI.LoadBar.Tick();
                 try { EditorIdle.Tick(); } catch { }
                 try { RenderScalePatches.Tick(); } catch { }
                 try { DecorationPreload.Tick(); } catch { }

@@ -1092,8 +1092,9 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
 
 ## Playback & misc tweaks
 
-- **Loading bar** (macOS) — while the game enters a level, leaves one, or opens one in the editor, a
-  thin bar fills in the middle of the screen under the Sapphire crystal, so a long load no longer looks like a freeze. It keeps
+- **Loading screen** (macOS) — now part of PrismLib, with a switch each for the logo and the bar in Prism settings
+  (`Alt+P` → Screen → Loading screen); while the game enters a level, leaves one, or opens one in the editor, a
+  thin bar fills in the middle of the screen under the Prism logo, so a long load no longer looks like a freeze. It keeps
   moving while the game itself is stuck. The game can't report progress mid-load, so the bar fills over
   the time the same load took last time (a level never loaded is guessed from its file size), slows
   near the end if the load runs long, and fills the rest once the level runs smoothly.

@@ -98,7 +98,7 @@ namespace Sapphire
             DiscardPending();
             int id = ++_runId;
             Busy = true;
-            UI.LoadBar.Show("open", levelPath, false);
+            UI.LoadBar.Show(levelPath);
             try
             {
                 string dir;
