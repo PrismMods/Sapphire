@@ -187,6 +187,9 @@ strip; the plain wheel pans when zoomed in), transport controls, and a mode clus
   the height you set when you switch modes. Click a lane's name to show only that lane (it fills the
   strip and its name stays lit); click it again to bring every lane back. Each mode (EVENTS / DECO /
   FILTER) remembers its own solo lane until the game closes.
+- **Event chips** — the selected tile's events show as chips above the level, under the angle
+  readout. Hover a chip to read that event's properties; click it to open that event in the event
+  settings.
 
 - **Transport / mode cluster** — play/scrub; the timeline's mode tabs (**EVENTS / CAM / DECO /
   FILTER**) stay reachable with the strip folded away or in quick chart. Clicking one while the strip

@@ -808,6 +808,20 @@ namespace Sapphire
                 ? new Color(cat.r, cat.g, cat.b, 0.35f)
                 : new Color(cat.r, cat.g, cat.b, 0.9f);
             bg.raycastTarget = false;
+            if (evt != null)
+            {
+                // A click opens the event. A raycast target, so the press never reaches the level under the chip.
+                bg.raycastTarget = true;
+                var hh = go.AddComponent<UI.HoverHandler>();
+                hh.OnEnter = () => { if (bg != null) bg.color = UI.Theme.ButtonBg; };
+                hh.OnExit = () => { if (bg != null) bg.color = UI.Theme.Panel; };
+                UI.ClickHandler.Attach(go, () =>
+                {
+                    scnEditor ed = null;
+                    try { ed = scnEditor.instance; } catch { }
+                    if (ed != null) ShowEvent(ed, evt);
+                });
+            }
 
             var txtGo = new GameObject("Label", typeof(RectTransform));
             txtGo.transform.SetParent(go.transform, false);
