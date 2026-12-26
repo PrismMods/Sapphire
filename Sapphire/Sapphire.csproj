@@ -6,6 +6,7 @@
         <LoaderTarget Condition=" '$(LoaderTarget)' == '' ">UMM</LoaderTarget>
         <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap> <!-- keeps the build machine's folders out of the DLL -->
         <AdofaiRoot Condition=" '$(AdofaiRoot)' == '' ">$(ADOFAI_ROOT)</AdofaiRoot>
         <AdofaiRoot Condition=" '$(AdofaiRoot)' == '' AND Exists('$(HOME)/.local/share/Steam/steamapps/common/A Dance of Fire and Ice') ">$(HOME)/.local/share/Steam/steamapps/common/A Dance of Fire and Ice</AdofaiRoot>
         <AdofaiRoot Condition=" '$(AdofaiRoot)' == '' AND Exists('$(HOME)/.steam/steam/steamapps/common/A Dance of Fire and Ice') ">$(HOME)/.steam/steam/steamapps/common/A Dance of Fire and Ice</AdofaiRoot>
