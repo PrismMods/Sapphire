@@ -504,7 +504,7 @@ namespace Sapphire
             Num(m.HitVolume); Num(m.Lead); Num(m.RevealBeats); Num(m.FadeBeats); Num(m.Opacity); Text(m.Style); Flag(_advanced);
             Flag(m.TileReveal); Num(m.OutDelay); Num(m.OutBeats); Text(m.InEase); Text(m.OutEase); Text(m.PassEase);
             Num(m.InScale); Num(m.InX); Num(m.InY); Num(m.InSpin); Num(m.PassScale); Num(m.PassX); Num(m.PassY); Num(m.PassSpin);
-            Flag(_stale);
+            Flag(_stale); Num(m.Fingers);
             if (K.SyncWidth()) _sig = long.MinValue;
             if (!K.Built || sig != _sig) { _sig = sig; BuildPalette(m); }
             K.Show(true);
@@ -537,6 +537,11 @@ namespace Sapphire
             return K.ToggleRow(y, Loc.T("Mute hold sounds in tapped holds"), s == null || s.InsertQuietHolds,
                                v => { if (s == null) return; s.InsertQuietHolds = v; MainClass.SaveSettings(); });
         }
+
+        // Applies on the next sync, like the hits.
+        private static float FingersRow(float y, MultitrackModel m)
+            => K.IntRow(y, Loc.T("Fingers per tapped hold"), m.Fingers,
+                        v => Change(x => x.Fingers = Math.Max(1, Math.Min(v, MultitrackModel.MaxFingers))));
 
         private static void BuildPalette(MultitrackModel m)
         {
@@ -624,6 +629,7 @@ namespace Sapphire
                 y = K.PrimaryRow(y, Loc.T("Back to main"), () => MultitrackSwap.Leave(true, true),
                                  Loc.T("Quick edit (tile keys)"), () => QuickEdit(id));
                 y = HitsRow(y, m);
+                y = FingersRow(y, m);
                 y = QuietRow(y);
                 y = K.PrimaryRow(y, Loc.T("Delete multitrack"), () => DeleteId(id));
                 K.Status(Loc.T("Chart it like a level · its song settings hold the BPM"), y);
@@ -632,6 +638,7 @@ namespace Sapphire
             {
                 y = K.PrimaryRow(y, Loc.T("Edit as track"), () => MultitrackSwap.Enter(scnEditor.instance, id));
                 y = HitsRow(y, m);
+                y = FingersRow(y, m);
                 y = QuietRow(y);
                 y = K.PrimaryRow(y, Loc.T("Twirl on cursor tile"), () => Retime(x => x.ToggleTwirl(_cursor)));
                 y = K.PrimaryRow(y, Loc.T("Rebuild"), Rebuild);

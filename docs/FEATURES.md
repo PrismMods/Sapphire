@@ -1087,7 +1087,13 @@ Its *Multitrack: edit as track / back* key ships **unbound** (Keybinds tab → T
   the level's orbit radius; its tile is drawn over the pieces' hold bars and under the planets, with its hold arrow (even over a
   SetSpeed's rabbit/snail), and slides over the hold to one radius short of the next tile, the planets
   sliding with it, and **Mute hold sounds in tapped holds** (palette, on by default) silences the hold sounds of
-  every piece from the first tap to the last, so only the hold's own start and end are heard. Hits
+  every piece from the first tap to the last, so only the hold's own start and end are heard.
+  **Fingers per tapped hold** (palette, 1–10, 1 by default) starts every hold the track taps as a chord of that many
+  keys, half a degree apart with the hold's own press last, so the player holds with that many fingers, on either hand,
+  and plays the hits with the rest. Letting any of those fingers go before the hold ends is a death, also at a hit in the hold. Sapphire
+  does that check, in the editor and in play; without it the level still plays, but the game lets all but one of the
+  fingers go around each hit. The extra presses sit at the end of the tile before
+  the hold; when that is the level's first tile, a hold, a midspin, a Pause or free roam, they are counted as skipped. Hits
   on a midspin, Pause or
   free-roam tile are counted and skipped. Switching every track off puts the main track back. A
   RecolorTrack or MoveTrack opacity over the range

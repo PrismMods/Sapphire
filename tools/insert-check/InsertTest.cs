@@ -1,5 +1,5 @@
 // Offline check for the hit insert planner — no game needed:
-//   mcs -out:/tmp/ins.exe tools/insert-check/InsertTest.cs Sapphire/Editor/Charting/MultitrackInsert.cs Sapphire/Editor/Charting/MultitrackLayout.cs && mono /tmp/ins.exe
+//   mcs -out:/tmp/ins.exe tools/insert-check/InsertTest.cs Sapphire/Editor/Charting/MultitrackInsert.cs Sapphire/Editor/Charting/MultitrackLayout.cs Sapphire/Editor/Charting/HoldLock.cs && mono /tmp/ins.exe
 // Prints ALL PASS or each failure.
 using System; using System.Collections.Generic; using Sapphire;
 static class T {
@@ -181,6 +181,78 @@ static class T {
     eh = new List<double> { 1.0, 2.25 };
     MultitrackInsert.DropEndOnMain(eh, main);
     Check(eh.Count == 2, "end between main hits kept, got " + string.Join(",", eh));
+
+    // 14. HoldFingers: a tapped hold on tile 2 starts as a 3-key chord: two presses 1° and 0.5° before it,
+    //     at the end of tile 1. The hold's own press stays last (the game tracks that one) and in time.
+    var ff = new List<double> { 0, 0, 0, 0, 0 };
+    var fm = Main(ff, new[] { 1.0 });
+    fm[2].Hold = true;
+    var taps = new List<double> { 2.5 };
+    var fing = new Dictionary<int, int>();
+    MultitrackInsert.HoldFingers(fm, taps, 1, fing);
+    Check(fing.Count == 0, "fingers: 1 adds nothing");
+    MultitrackInsert.HoldFingers(fm, new List<double> { 0.5, 1.0, 3.0 }, 3, fing);
+    Check(fing.Count == 0, "fingers: hits outside the hold add nothing");
+    MultitrackInsert.HoldFingers(fm, taps, 3, fing);
+    MultitrackInsert.HoldFingers(fm, taps, 2, fing);
+    Check(fing.Count == 1 && fing[2] == 3, "fingers: the higher of two tracks wins");
+    ops = MultitrackInsert.Plan(fm, taps, holdKind: InsertKind.InHold, fingers: fing);
+    Check(ops.Count == 2 && ops[0].Tile == 1 && ops[0].Kind == InsertKind.Split && ops[0].Hits == 2 && ops[1].Kind == InsertKind.InHold && ops[1].Hits == 1,
+          "fingers: a split before the hold, the tap still in it, got " + ops.Count);
+    Check(ops.Count == 2 && ops[0].Fingers == 0 && ops[1].Fingers == 3, "fingers: the hold is locked to its chord");
+    Check(ops.Count == 2 && Seq(ops[0].Facings, 1, 999, 0.5, 999, 0), "fingers: presses at 1° and 0.5° before the hold, got " + (ops.Count > 0 && ops[0].Facings != null ? string.Join(",", ops[0].Facings) : "none"));
+    nf = MultitrackInsert.Apply(ff, new HashSet<int>(), ops, out tw, out map);
+    nt = MultitrackLayout.Build(nf, tw, 1);
+    var fo = MultitrackLayout.Build(ff, null, 1);
+    bool stay = true;
+    for (int i = 0; i < fo.Length; i++) stay &= Near(fo[i].X, nt[map[i]].X) && Near(fo[i].Y, nt[map[i]].Y) && Near(fo[i].Beat, nt[map[i]].Beat);
+    Check(stay, "fingers: every main tile keeps place and beat");
+    //     Counter-clockwise, most fingers, and a track hit in the same tile: all presses fit, in order.
+    var fc = Main(ff, new[] { 1.0 });
+    fc[1].Ccw = true; fc[2].Hold = true;
+    ops = MultitrackInsert.Plan(fc, new List<double> { 1.5, 2.5 }, holdKind: InsertKind.InHold, fingers: new Dictionary<int, int> { { 2, 10 } });
+    Check(ops.Count == 2 && ops[0].Hits == 10 && Near(ops[0].Facings[0], 270) && Near(ops[0].Facings[2], 355.5) && Near(ops[0].Facings[18], 359.5),
+          "fingers: 9 presses after the tile's own hit, ccw, got " + (ops.Count > 0 && ops[0].Facings != null ? string.Join(",", ops[0].Facings) : "none"));
+    //     No tile to put them on: skipped and counted, the tap still goes in.
+    foreach (int bad in new[] { 0, 1, 2, 3, 4 }) {
+      var fb = Main(ff, new[] { 1.0 });
+      int hold = bad == 0 ? 1 : 2;
+      fb[hold].Hold = true;
+      if (bad == 1) fb[1].Midspin = true; else if (bad == 2) fb[1].Pause = true; else if (bad == 3) fb[1].FreeRoam = true; else if (bad == 4) fb[1].Hold = true;
+      ops = MultitrackInsert.Plan(fb, new List<double> { hold + 0.5 }, holdKind: InsertKind.InHold, fingers: new Dictionary<int, int> { { hold, 3 } });
+      Check(ops.FindAll(o => o.Kind == InsertKind.Skipped && o.Facings == null).Count == 2 && ops.FindAll(o => o.Facings != null).Count == 1,
+            "fingers: no room before the hold, case " + bad);
+      Check(ops.TrueForAll(o => o.Fingers == 0), "fingers: no chord, no lock, case " + bad);
+    }
+
+    // 15. HoldLock: a hold on floors 10-16 (two taps) started with 3 fingers. Floor 12 waits for an auto tile.
+    var hl = new HoldLock();
+    hl.Load(new List<InsertMarker> { new InsertMarker { Head = 4, Added = 2 }, new InsertMarker { Head = 10, Added = 6, Fingers = 3 } });
+    Func<int, string, bool, bool> step = (floor, keys, ending) => {
+      var held = new List<object>(); foreach (char c in keys) held.Add(c);
+      return hl.At(floor) != null && hl.Step(floor, 0, false, ending, floor != 12, held);
+    };
+    Check(hl.At(9) == null && hl.At(17) == null && hl.At(5) == null && hl.At(10) != null && hl.At(16) != null, "lock: only the hold's floors");
+    Check(!step(10, "abc", false) && !step(11, "abcj", false) && !step(12, "abcj", false) && !step(16, "abc", false) && !step(16, "", true) && !step(16, "", true),
+          "lock: chord kept to the end, taps with other fingers, then let go");
+    hl.Reset();
+    Check(!step(10, "abc", false) && step(11, "ab", false) && !step(11, "ab", false), "lock: a finger let go kills, once");
+    hl.Reset();
+    Check(!step(10, "abc", false) && !step(12, "abj", false) && !step(12, "abcj", false) && step(13, "abc", false),
+          "lock: let go at a tap and pressed again kills after the auto tile");
+    hl.Reset();
+    Check(!step(10, "abc", false) && step(13, "abj", false), "lock: another finger doesn't stand in");
+    hl.Reset();
+    Check(!step(10, "xabc", false) && !step(11, "abc", false) && step(11, "ab", false), "lock: an extra key down at the start may go");
+    hl.Reset();
+    Check(step(10, "ab", false), "lock: a chord finger already up when the hold starts kills");
+    hl.Reset();
+    Check(!step(10, "abc", false) && hl.At(3) == null && !hl.Step(3, 0, false, false, true, new List<object>()) && !step(10, "def", false) && !step(11, "def", false),
+          "lock: a second pass starts afresh");
+    hl.Reset();
+    Check(!hl.Step(11, 10, false, false, true, new List<object>()) && !hl.Step(13, 10, false, false, true, new List<object>()), "lock: a start inside the hold is free");
+    hl.Reset();
+    Check(!hl.Step(10, 0, true, false, true, new List<object>()) && !step(13, "", false), "lock: autoplay frees the rest of the hold");
 
     // Hidden floors: one carried clear ColorTrack for 3+, the colour back after the run.
     int cb;

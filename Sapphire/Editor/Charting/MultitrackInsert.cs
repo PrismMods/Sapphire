@@ -30,6 +30,7 @@ namespace Sapphire
         public int Hits, Chords;
         public int[] Turns;
         public int Tight;
+        public int Fingers;   // a hold started as this many keys, all of them to stay down (HoldLock)
     }
 
     // What an insert leaves on its head floor, to undo it: the tile's own facing and how many
@@ -41,6 +42,7 @@ namespace Sapphire
         public int Added;
         public int Group = 1;                      // midspins per hit: 1 split/chord, 3 in a hold
         public int HoldTurns = -1, HoldDist = -1;  // the head's Hold before the insert
+        public int Fingers;                        // keys the hold starts with and keeps down (fg=)
         public int Radius;                         // 1: a ScaleRadius 0 on the head; 2: and one restoring it on the next tile
         public double ShiftX = double.NaN, ShiftY; // the PositionTrack that undoes radius 0's shortfall
         public bool ShiftOnHead;                   // on the head (mvh=); older inserts put it on the next tile (mv=)
@@ -98,8 +100,28 @@ namespace Sapphire
                 if (Math.Abs(t.Sec - h) <= eps) { hits.RemoveAt(hits.Count - 1); return; }
         }
 
+        // The holds these hits tap, each to be started with n fingers (the most any track asks for).
+        internal static void HoldFingers(IList<MainTile> main, IList<double> hits, int n, IDictionary<int, int> fingers, double eps = 0.005)
+        {
+            if (n < 2) return;
+            for (int k = 0; k + 1 < main.Count; k++)
+            {
+                if (!main[k].Hold) continue;
+                foreach (double h in hits)
+                {
+                    if (h < main[k].Sec - eps || h >= main[k + 1].Sec - eps) continue;
+                    int was;
+                    fingers[k] = fingers.TryGetValue(k, out was) ? Math.Max(was, n) : n;
+                    break;
+                }
+            }
+        }
+
+        /* fingers[hold tile] = n: the hold starts as an n-key chord. Its n - 1 extra presses split the end
+           of the tile before, so the hold's own press comes last: the game holds only the keys pressed
+           in the frame that press lands. */
         internal static List<InsertOp> Plan(IList<MainTile> main, IList<double> hitSecs, double chordEps = 0.005,
-                                            InsertKind holdKind = InsertKind.Skipped)
+                                            InsertKind holdKind = InsertKind.Skipped, IDictionary<int, int> fingers = null)
         {
             var ops = new List<InsertOp>();
             var perTile = new SortedDictionary<int, List<KeyValuePair<double, bool>>>(); // tile → (fraction, chord)
@@ -132,6 +154,20 @@ namespace Sapphire
                 list.Add(new KeyValuePair<double, bool>(f, chord));
             }
 
+            if (fingers != null)
+                foreach (var kv in fingers)
+                {
+                    int p = kv.Key - 1;
+                    bool room = p > 0 && !main[p].Hold && !main[p].Midspin && !main[p].Pause && !main[p].FreeRoam;
+                    List<KeyValuePair<double, bool>> list = null;
+                    if (room && !perTile.TryGetValue(p, out list))
+                    { perTile[p] = list = new List<KeyValuePair<double, bool>>(); firstSec[p] = main[kv.Key].Sec; }
+                    for (int k = kv.Value - 1; k > 0; k--)
+                        if (room) list.Add(new KeyValuePair<double, bool>(1 - k * Tap / Sweep(main[p]), false));
+                        else ops.Add(new InsertOp { Tile = Math.Max(0, p), Sec = main[kv.Key].Sec, Kind = InsertKind.Skipped });
+                    if (room) list.Sort((a, b) => a.Key.CompareTo(b.Key));
+                }
+
             foreach (var kv in perTile)
             {
                 if (main[kv.Key].Hold) { PlanHold(main, kv.Key, kv.Value, firstSec[kv.Key], ops); continue; }
@@ -143,7 +179,7 @@ namespace Sapphire
                 foreach (var hit in kv.Value)
                 {
                     double f = Math.Max(hit.Key, last + gap);   // presses at one instant: 0.5° apart
-                    if (f > 1 - gap)                            // no room before the next tile's hit
+                    if (f > 1 - gap + 1e-9)                     // no room before the next tile's hit
                     {
                         ops.Add(new InsertOp { Tile = kv.Key, Sec = firstSec[kv.Key], Kind = InsertKind.Skipped });
                         continue;
@@ -161,6 +197,11 @@ namespace Sapphire
                     Facings = fac.ToArray(), OrigFacing = t.Facing, Hits = hitsIn, Chords = chords,
                 });
             }
+            // Only a whole chord is locked: a press skipped before the hold was never asked for.
+            if (fingers != null)
+                foreach (var o in ops)
+                    if (o.Kind == InsertKind.InHold && fingers.TryGetValue(o.Tile, out int want)
+                        && !ops.Exists(x => x.Facings == null && x.Tile == Math.Max(0, o.Tile - 1))) o.Fingers = want;
             ops.Sort((a, b) => a.Tile.CompareTo(b.Tile));
             return ops;
         }

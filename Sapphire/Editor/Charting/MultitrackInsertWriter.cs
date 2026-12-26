@@ -23,7 +23,7 @@ namespace Sapphire
        after it are hidden; a split tile is drawn again by a stand-in floor decoration, a chord's
        last floor (the tile itself, half a degree off) is left showing. A split hold (marker adds
        "g=3 hold=<turns> dist=<distanceMultiplier>", the head's own Hold before it was cut down to
-       the first piece) adds a Hold per piece and AutoPlayTiles on/off around each third midspin;
+       the first piece, and "fg=<fingers>" when it starts as a chord that HoldLock keeps down) adds a Hold per piece and AutoPlayTiles on/off around each third midspin;
        its last piece keeps its colour (only shrunk) so its hold bar, drawn to the next tile, shows. */
     internal static class MultitrackInsertWriter
     {
@@ -47,6 +47,7 @@ namespace Sapphire
 
                 var main = MainTiles(ld, floors);
                 var hits = new List<double>();
+                var fingers = new Dictionary<int, int>();
                 foreach (var en in MultitrackWriter.FindAll(ed))
                 {
                     if (!en.Model.Hits) continue;
@@ -54,9 +55,10 @@ namespace Sapphire
                     // Made from main tiles: those hits are pressed there already.
                     if (en.Model.FromMain) hs.RemoveAll(s => main.Exists(t => Math.Abs(t.Sec - s) < 0.005));
                     MultitrackInsert.DropEndOnMain(hs, main);
+                    MultitrackInsert.HoldFingers(main, hs, en.Model.Fingers, fingers);
                     hits.AddRange(hs);
                 }
-                var ops = MultitrackInsert.Plan(main, hits, holdKind: InsertKind.InHold);
+                var ops = MultitrackInsert.Plan(main, hits, holdKind: InsertKind.InHold, fingers: fingers);
                 var holds = new Dictionary<int, LevelEvent>();
                 foreach (var e in ed.events)
                     if (e != null && e.eventType == LevelEventType.Hold && e.floor >= 0) holds[e.floor] = e;
@@ -114,7 +116,8 @@ namespace Sapphire
                         he = holds[o.Tile];
                         turns = Int(he, "duration", 0); dist = Int(he, "distanceMultiplier", 100);
                         try { landing = Equals(he["landingAnimation"], true); } catch { }
-                        mark["comment"] = (string)mark["comment"] + " g=3 hold=" + turns + " dist=" + dist;
+                        mark["comment"] = (string)mark["comment"] + " g=3 hold=" + turns + " dist=" + dist
+                            + (o.Fingers > 1 ? " fg=" + o.Fingers : "");
                         he["duration"] = o.Turns[0];
                         he["distanceMultiplier"] = 0;
                     }
@@ -449,12 +452,12 @@ namespace Sapphire
             catch { return null; }
         }
 
-        private static InsertMarker Marker(LevelEvent e)
+        internal static InsertMarker Marker(LevelEvent e)
         {
             if (e == null || e.eventType != LevelEventType.EditorComment) return null;
             string c = Str(e, "comment");
             if (c == null || !c.StartsWith(Prefix, StringComparison.Ordinal)) return null;
-            double orig = double.NaN, mx = double.NaN, my = double.NaN; int n = -1, g = 1, hold = -1, dist = -1, rad = 0; bool onHead = false, stick = false, hideBack = false, colorBack = false;
+            double orig = double.NaN, mx = double.NaN, my = double.NaN; int n = -1, g = 1, hold = -1, dist = -1, rad = 0, fg = 0; bool onHead = false, stick = false, hideBack = false, colorBack = false;
             foreach (var p in c.Substring(Prefix.Length).Split(' '))
             {
                 if (p.StartsWith("orig=", StringComparison.Ordinal))
@@ -463,6 +466,7 @@ namespace Sapphire
                 else if (p.StartsWith("g=", StringComparison.Ordinal)) g = ParseInt(p.Substring(2), -1);
                 else if (p.StartsWith("hold=", StringComparison.Ordinal)) hold = ParseInt(p.Substring(5), -1);
                 else if (p.StartsWith("dist=", StringComparison.Ordinal)) dist = ParseInt(p.Substring(5), -1);
+                else if (p.StartsWith("fg=", StringComparison.Ordinal)) fg = ParseInt(p.Substring(3), 0);
                 else if (p.StartsWith("rad=", StringComparison.Ordinal)) rad = ParseInt(p.Substring(4), 0);
                 else if (p == "stk=1") stick = true;
                 else if (p == "hid=1") hideBack = true;
@@ -478,7 +482,7 @@ namespace Sapphire
                     }
                 }
             }
-            return new InsertMarker { Head = e.floor, Orig = orig, Added = n, Group = g, HoldTurns = hold, HoldDist = dist, Radius = rad,
+            return new InsertMarker { Head = e.floor, Orig = orig, Added = n, Group = g, HoldTurns = hold, HoldDist = dist, Radius = rad, Fingers = fg,
                                       ShiftX = mx, ShiftY = my, ShiftOnHead = onHead, Stick = stick, HideBack = hideBack,
                                       ColorBack = colorBack };
         }
@@ -796,7 +800,7 @@ namespace Sapphire
             return list;
         }
 
-        // FNV-1a over the track's hit times and the marked heads' times, in ms.
+        // FNV-1a over the track's hit times and the marked heads' times, in ms, and its fingers.
         private static string Sig(scnEditor ed, MultitrackWriter.Entry en)
         {
             var ms = new List<long>();
@@ -808,6 +812,7 @@ namespace Sapphire
             heads.Sort();
             ms.Add(-1);
             ms.AddRange(heads);
+            if (en.Model.Fingers > 1) ms.Add(-en.Model.Fingers);
             uint h = 2166136261;
             foreach (long v in ms)
                 for (int i = 0; i < 8; i++) { h ^= (byte)(v >> (8 * i)); h *= 16777619; }

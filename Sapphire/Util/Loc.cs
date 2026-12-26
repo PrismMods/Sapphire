@@ -419,6 +419,7 @@ namespace Sapphire
             ["Chart it like a level · its song settings hold the BPM"] = "레벨처럼 차팅합니다 · BPM은 곡 설정에서 바꿉니다",
             ["Press its hits on the main track"] = "메인 트랙에서 히트 누르기",
             ["Press its hits on the main track (updates on Play)"] = "메인 트랙에서 히트 누르기 (플레이 때 갱신)",
+            ["Fingers per tapped hold"] = "입력이 들어간 홀드의 손가락 수",
             ["Mute hold sounds in tapped holds"] = "입력이 들어간 홀드의 홀드 소리 끄기",
             ["Inserted {0} · chords {1} · in holds {2} · skipped {3}"] = "{0}개 넣음 · 동시 {1} · 홀드 안 {2} · 건너뜀 {3}",
             ["Can't insert hits now"] = "지금은 히트를 넣을 수 없습니다",

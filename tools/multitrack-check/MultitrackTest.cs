@@ -107,6 +107,8 @@ static class T {
     var eb = MultitrackModel.Parse(e2.Serialize());
     Check(eb != null && eb.EndTile && eb.HitTag == "kickdrum", "end tile + hit tag round trip, got " + (eb == null ? "null" : eb.HitTag));
     Check(MultitrackModel.Parse(new MultitrackModel().Serialize()).HitTag == "" && !MultitrackModel.Parse(new MultitrackModel().Serialize()).EndTile, "defaults: no tag, no end tile");
+    Check(MultitrackModel.Parse(new MultitrackModel { Fingers = 3 }.Serialize()).Fingers == 3 && !new MultitrackModel().Serialize().Contains(" fg="), "fingers round trip; the default is not written");
+    Check(MultitrackModel.Parse(new MultitrackModel { Fingers = 99 }.Serialize()).Fingers == 10 && MultitrackModel.Parse(new MultitrackModel { Fingers = -1 }.Serialize()).Fingers == 1, "fingers clamp to 1..10");
     var cm = new MultitrackModel { Camera = true };
     Check(MultitrackModel.Parse(cm.Serialize()).Camera && !MultitrackModel.Parse(new MultitrackModel().Serialize()).Camera, "camera placement round trip (default tile)");
     // Fade and motion controls round trip; an old comment without its own fade-out length keeps the fade-in's.

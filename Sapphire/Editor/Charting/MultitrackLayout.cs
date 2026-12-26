@@ -679,6 +679,8 @@ namespace Sapphire
         public bool TimingLocked;      // SetSpeed / Pause inside: the palette can't re-time it
         public string InsertSig = "";  // what the last hit insert was made from; "" = none
         public bool Hits = true;       // its hits are presses on the main track (inserted on sync)
+        internal const int MaxFingers = 10;
+        public int Fingers = 1;        // keys a hold tapped by this track starts with
 
         internal string Tag => "smt" + Id;
         internal int TileCount => Angles.Count + 1;
@@ -823,6 +825,7 @@ namespace Sapphire
             if (TimingLocked) sb.Append(" tl=1");
             if (InsertSig.Length > 0) sb.Append(" is=").Append(InsertSig);
             sb.Append(" hit=").Append(Hits ? 1 : 0);
+            if (Fingers != 1) sb.Append(" fg=").Append(Fingers.ToString(Inv));
             if (Captured != null && Captured.Count > 0)
             {
                 var c = new List<string>();
@@ -890,6 +893,7 @@ namespace Sapphire
                     case "tl": m.TimingLocked = v == "1"; break;
                     case "is": m.InsertSig = v; break;
                     case "hit": m.Hits = v == "1"; hitSet = true; break;
+                    case "fg": int.TryParse(v, NumberStyles.Integer, Inv, out m.Fingers); break;
                     case "cap": m.Captured = ParseCaptured(v); break;
                     case "tr": m.TileReveal = v == "1"; break;
                     case "od": m.OutDelay = Num(v, 1); break;
@@ -917,6 +921,7 @@ namespace Sapphire
             m.FadeBeats = Math.Max(0, m.FadeBeats);
             if (!outSet) m.OutBeats = m.RevealBeats;   // before v2's own fade-out, it reused the fade-in length
             if (!hitSet) m.Hits = m.InsertSig.Length > 0;   // before the switch: on where Insert hits was used
+            m.Fingers = Math.Max(1, Math.Min(m.Fingers, MaxFingers));
             m.OutDelay = Math.Max(0, m.OutDelay);
             m.OutBeats = Math.Max(0, m.OutBeats);
             m.InScale = Math.Max(0, m.InScale);

@@ -150,6 +150,37 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
     `Enum.IsDefined`, and the level never starts (silently — mods disable exception capture).
   - Floor-mode `RepeatEvents` ignores `repetitions` (it uses `floorCount`). `filterProperties` is a
     string in v15 files and an object in v18+.
+  - Blocking a hand (IL, 3.4.0; NOT tried in game yet). `SetInputEvent` with `ignoreInput` makes
+    `scrPlayer.Hit` drop the press (`HitInputEvent` returns false: no hit, no miss). Targets are not
+    only arrows: `Action1` = `LeftKeys` (Q-T, A-G, Z-B, Caps, LShift), `Action2` = `RightKeys` (Y-P, [ ],
+    H-L, ; ', N-/, RShift, Enter), same lists for async input. Number row, Space, Tab, Alt, Ctrl and the
+    numpad are in neither. Only `WentDown` counts, so a key already held is not blocked. The check runs
+    once per target per frame (`lastHitFrame`): a second press in the same frame gets through. The
+    setting stays until the next SetInputEvent for that target and has an `angleOffset`; switched
+    exactly on a tile it would eat that tile's late hits, so switch between presses.
+    No path tracks more hold keys than those pressed in the frame the hold was hit (both
+    `IterateValidKeysHeld` calls pass `onlyPressedKeys: true`), so a chord can't lock several fingers
+    reliably, and the game never knows which finger pressed. Sapphire's *Fingers per tapped hold*
+    (`MultitrackInsert.HoldFingers`, comment key `fg=`) charts n - 1 presses at the end of the tile before,
+    the hold's own press last (played in game by the user, 1-5 fingers), and `HoldLock` (patch
+    `HoldLockPatches`, `fg=` on the hold's insert marker) kills when one of them goes up before the end
+    (the user's call, 2026-12-25, after finding the gap below; confirmed in game by the user the same day).
+    Release gap at each tap (IL + the user in game, 2026-12-25): `ValidInputWasReleased` drops a released
+    key from `holdKeys` and is true for that one frame; `UpdateHoldBehavior` turns it into a `Die` only on
+    a hold floor, before `_holdMargin`, with no auto tile next. So from the margin before a tap (next
+    non-midspin floor is a hold: returns) through the wait on the 2nd midspin (next tile auto) the key is
+    forgotten for free. With `holdKeys` empty nothing dies at once (`CheckPreHoldFail` needs
+    `_holdMargin` < 0.5), but a strict hold can't be ended by release, so it dies at its end: all but one
+    finger can go. Nothing re-tracks or counts held keys later.
+    Without a mod, a chart can still count fingers (from the IL; the user played it, "I think it's working", 2026-12-25; level
+    `자작맵/Holdtap/holdtap-vanilla.adofai`): `SetInputEvent` on Any/Up and Any/Down runs the tagged events
+    of its own floor, `SetInputEvent`s too, so tags make a counter of extra fingers; an Up at zero runs a
+    `MoveDecorations` that puts a Kill-hitbox decoration (needs an image) on the planet, and
+    `DieByHitbox` works while the next tile is auto. `KillPlayer` doesn't: it needs a conditional and goes
+    through plain `Die`. Limit: `lastHitFrame` takes one press or release per target per frame, so a
+    release and a press in one frame miscount (a wrong death, or a finger let go unseen).
+    `Die` itself
+    returns at once while the next tile is auto, so a mod has to remember the release and kill later.
 - **Camera-placed decorations (IL, 3.4.0).** `relativeTo` Camera/CameraAspect: position is screen
   units, `(pos + pivotOffset)/20 + 0.5` of the screen (scrDecoration.UpdateScreenClamp → scrParallax
   `clampToScreen`), i.e. one unit = ortho/10 world (ortho 5 at zoom 100); plain Camera takes x as a
