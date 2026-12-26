@@ -814,10 +814,22 @@ While an event or Inspector tool is active, right-click belongs to that tool ins
 
             Add(d, "SapphireFilterPicker", "Filter manager",
 @"<b>What it does</b>
-Manages the selected tile's filter events: the left sidebar lists the tile's filter events and a searchable list of the ~300 advanced filters by category (legacy SetFilter events get the game's localized filter list instead); the right sidebar holds the event's settings and the filter's parameters. Nothing else needs to be open.
+Manages the selected tile's filter events: the left sidebar has the tile's filter events and the game's 207 advanced filters, each drawn on a small picture of the current view (legacy SetFilter events get the game's localized filter list instead); the right sidebar holds the event's settings and the filter's parameters. Nothing else needs to be open.
 
 <b>How to use</b>
-It belongs to the timeline's FILTER mode: entering FILTER pins it to the left sidebar and Filter settings to the right, each its side's only tab, and hides the event palette, the decoration panel and the event settings panel; leaving FILTER closes it and brings them all back as they were. Other modes never touch the layout. The Events palette's Filter manager row, a filter event's page in the event panel and the Filters… chip by the game's panel open it too, switching the timeline to FILTER. It follows the tile selection. Opening adds nothing: clicking a filter applies it to the highlighted event (undo works), and on a tile with no filter event it adds one first. + New filter event adds another; × on a row deletes it. Filter settings on the right edits the highlighted event's fields and the filter's parameters (empty field = not overridden). ◉ Preview shows the filters play mode would have on at the selected tile. Hovering a filter in the list, with Preview on or off, shows that filter alone until the pointer leaves it.
+It belongs to the timeline's FILTER mode: entering FILTER pins it to the left sidebar and Filter settings to the right, each its side's only tab, and hides the event palette, the decoration panel and the event settings panel; leaving FILTER closes it and brings them all back as they were. Other modes never touch the layout. The Events palette's Filter manager row, a filter event's page in the event panel and the Filters… chip by the game's panel open it too, switching the timeline to FILTER. It follows the tile selection. Opening adds nothing: clicking a filter applies it to the highlighted event (undo works), and on a tile with no filter event it adds one first. + New filter event adds another; × on a row deletes it. On / Off at the start of a row says whether the event turns its filter on or off.
+
+<b>Finding a filter</b>
+The buttons under the search box show one kind of look: Blur, Glitch & TV, Color, Distort, Edges & comics, Light, Weather, Film, Pixel. ★ on a filter keeps it in Favorites; Recent has the last 12 you picked. Search looks in the names, the looks and the settings: typing size finds every filter with a size setting. Pictures turns the small pictures off and on.
+
+<b>Settings</b>
+Filter settings on the right has the event's fields and the filter's own settings. Drag a slider to see the filter change; let go to keep the value. The slider covers the game's range, and the field takes any number. ↺ puts a setting back to its default. An empty field keeps the value the filter already has.
+
+<b>Several at once</b>
+With Select events on, a pick or a setting changes every filter event you have selected.
+
+<b>Preview</b>
+◉ Preview shows the filters play mode would have on at the selected tile. Hovering a filter in the list, with Preview on or off, shows that filter alone until the pointer leaves it.
 
 <b>Keys</b>
 None: switch the timeline out of FILTER mode to close it.");

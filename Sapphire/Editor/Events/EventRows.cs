@@ -173,6 +173,9 @@ namespace Sapphire
         // The game's own label for a property, as its inspector shows it.
         internal static string LabelOf(ADOFAI.LevelEvent evt, ADOFAI.PropertyInfo pi, string key)
         {
+            // The game's Korean calls this one "Settings".
+            if (key == "enabled" && (evt.eventType == ADOFAI.LevelEventType.SetFilter || evt.eventType == ADOFAI.LevelEventType.SetFilterAdvanced))
+                return Loc.T("Filter on");
             try
             {
                 string lockey = null;

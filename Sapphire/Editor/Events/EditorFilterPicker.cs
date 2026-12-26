@@ -8,8 +8,8 @@ using Sapphire.UI;
 
 namespace Sapphire
 {
-    /* The filter manager: SetFilterAdvanced's ~300-entry dropdown as a searchable, category-split
-       list, plus the tile's filter events, pinned to the left sidebar for as long as the timeline
+    /* The filter manager: SetFilterAdvanced's 207-entry dropdown as a searchable grid
+       of pictures split by look, plus the tile's filter events, pinned to the left sidebar for as long as the timeline
        is in FILTER mode; the highlighted event's settings are pinned to the right sidebar. That
        mode is its layout: both columns' other tabs, the event palette and the decoration panel
        are hidden (PanelKit.Hide), not closed, so leaving FILTER shows them exactly as they were.
@@ -32,20 +32,21 @@ namespace Sapphire
         private static int _floor = -1;             // tile whose filter events are listed
         private static int _selSeen = int.MinValue; // last selected tile seen, to follow the selection
         private static string _search = "";
-        private static string _category;            // null = All
+        private static int _chip;                   // All, Favorites, Recent, then FilterLooks' names
+        private const int ChipFavorites = 1, ChipRecent = 2, ChipLooks = 3, RecentMax = 12;
+        private static int _picksSeen;              // Select events' version, to follow its picks
         private static long _sig = long.MinValue;
         private static int _sigCd;
         private static float _gridTop;              // where the list starts; typing re-lays only the list
         // The grid is laid a chunk per frame, top first: hundreds of text cells in one frame were
         // the stall on opening the manager (and on every search keystroke).
-        private static List<ToolPalette.Filter> _gridPending;
-        private static int _gridAt, _gridLaidFrame;
+        private static List<ToolPalette.Filter> _gridPending, _grid;
+        private static List<string> _gridNames;     // class names, cell for cell
+        private static int _gridAt, _gridLaidFrame, _gridCols = 1;
+        private static float _gridStep;
         private const int GridFirst = 48, GridChunk = 40;
         private static readonly List<GameObject> _gridCells = new List<GameObject>();
         private static string _lastError;
-
-        private static readonly Dictionary<string, string> _paramCache = new Dictionary<string, string>();
-        private static readonly Dictionary<string, List<string>> _paramKeysCache = new Dictionary<string, List<string>>();
 
         // (fullTypeName, category, displayName), sorted
         private static List<(string full, string cat, string name)> _filters;
@@ -77,12 +78,13 @@ namespace Sapphire
             _open = false;
             _sig = long.MinValue;
             FilterPreview.Set(false);
+            FilterPictures.Clear();
         }
 
         // FILTER mode's layout: the manager alone on the left, its settings alone on the right,
         // and no palette, decorations or event settings floating either.
         private static bool HideInFilterMode(PanelKit k, int side) =>
-            _open && _filterMode && k != K && k != KS
+            _open && _filterMode && k != K && k != KS && !(k == EditorGroups.Kit && EditorGroups.CalledUp)
             && (side != 0 || k == EditorEventSelector.Kit || k == EditorDecoMenu.Kit || k == EditorEventPanel.Kit);
 
         private static bool Available()
@@ -135,7 +137,9 @@ namespace Sapphire
                 return;
             }
             EnsureFilters();
+            FollowUndo(ed);
             FollowSelection(ed);
+            FollowPicks(ed);
 
             /* LevelEvent has no Equals override, so List.Contains walks every event in the level
                with a virtual dispatch each; the target can only die on a user edit or undo, so a
@@ -152,7 +156,12 @@ namespace Sapphire
             {
                 _sigCd = 10;
                 long s = Sig(ed);
-                if (!K.Built || !KS.Built || s != _sig) { _sig = s; Build(ed); BuildSettings(ed); }
+                if (!K.Built || !KS.Built || s != _sig)
+                {
+                    _sig = s;
+                    K.Show(true);   // first: text measures as nothing on a hidden panel, and the chips fit themselves to it
+                    Build(ed); BuildSettings(ed);
+                }
             }
             K.Show(true);
             KS.Show(true);
@@ -160,6 +169,7 @@ namespace Sapphire
             KS.TickScroll();
             if (_gridLaidFrame != Time.frameCount) LayGridChunk(GridChunk);   // not on top of a fresh lay
             FilterPreview.Tick(ed);
+            TickPictures();
         }
 
         internal static void Dispose()
@@ -168,7 +178,9 @@ namespace Sapphire
             K.Dispose();
             KS.Dispose();
             _gridCells.Clear();
-            _gridPending = null; _gridAt = 0;
+            _gridPending = _grid = null; _gridAt = 0;
+            _params.Clear();   // labels follow the language
+            FilterPictures.Clear();
             _open = false; _target = null; _sig = long.MinValue;
             _filterMode = false;   // still in FILTER mode after a rebuild: reopens on the next tick
             if (_canvasGo != null) UnityEngine.Object.Destroy(_canvasGo);
@@ -186,10 +198,12 @@ namespace Sapphire
             EnsureTab();
             if (EditorEvents.TlMode != 3) EditorEvents.SetMode(3);
             _filterMode = true;
+            EditorGroups.CalledUp = false;
             _floor = evt != null ? evt.floor : floor;
             _selSeen = SelectedSeq(scnEditor.instance);
-            _search = ""; _category = null;
+            _search = ""; _chip = 0;
             SetTarget(evt);
+            FilterPictures.Refresh();
             _open = true;
             _sig = long.MinValue;
             K.BringToFront();
@@ -202,6 +216,18 @@ namespace Sapphire
             return -1;
         }
 
+        // Undo and redo swap in a copy of the level: the event shown is the copy in the same place on the tile.
+        private static List<ADOFAI.LevelEvent> _evs;
+        private static void FollowUndo(scnEditor ed)
+        {
+            var was = _evs;
+            _evs = ed.events;
+            if (_target == null || was == null || ReferenceEquals(was, _evs)) return;
+            int at = TileFilterEvents(was).IndexOf(_target);
+            var now = TileFilterEvents(_evs);
+            if (at >= 0) SetTarget(at < now.Count ? now[at] : now.Count > 0 ? now[0] : null);
+        }
+
         private static void FollowSelection(scnEditor ed)
         {
             int sel = SelectedSeq(ed);
@@ -210,6 +236,28 @@ namespace Sapphire
             if (sel == _floor) return;
             _floor = sel;
             SetTarget(FirstFilterEventOnTile(ed));
+            FilterPictures.Refresh();   // the view goes along
+        }
+
+        // Select events: its last picked filter event on this tile is the one shown.
+        private static void FollowPicks(scnEditor ed)
+        {
+            if (EventSelect.Version == _picksSeen) return;
+            _picksSeen = EventSelect.Version;
+            if (!EventSelect.On) return;
+            var here = EventSelect.Picked(ed).FindAll(e => e.floor == _floor
+                && (e.eventType == ADOFAI.LevelEventType.SetFilterAdvanced || e.eventType == ADOFAI.LevelEventType.SetFilter));
+            if (here.Count > 0 && !here.Contains(_target)) SetTarget(here[here.Count - 1]);
+        }
+
+        // What a pick or a setting changes: the event shown, and with it every filter event Select events has
+        // picked when it is one of them. Never picks out of sight alone.
+        private static List<ADOFAI.LevelEvent> Targets(scnEditor ed)
+        {
+            var type = _legacyMode ? ADOFAI.LevelEventType.SetFilter : ADOFAI.LevelEventType.SetFilterAdvanced;
+            var list = EventSelect.On ? EventSelect.Picked(ed).FindAll(e => e.eventType == type) : new List<ADOFAI.LevelEvent>();
+            if (!list.Contains(_target)) { list.Clear(); if (_target != null) list.Add(_target); }
+            return list;
         }
 
         private static void SetTarget(ADOFAI.LevelEvent evt)
@@ -217,7 +265,7 @@ namespace Sapphire
             _target = evt;
             _targetCheckCd = 15;
             bool legacy = evt != null && evt.eventType == ADOFAI.LevelEventType.SetFilter;
-            if (legacy != _legacyMode) { _legacyMode = legacy; _category = null; }
+            if (legacy != _legacyMode) { _legacyMode = legacy; _chip = 0; }
             _sig = long.MinValue;
         }
 
@@ -227,11 +275,14 @@ namespace Sapphire
             s = s * 31 + Mathf.RoundToInt(K.W);
             s = s * 31 + Mathf.RoundToInt(KS.W);
             s = s * 31 + _floor;
-            s = s * 31 + (_category != null ? _category.GetHashCode() : 0);
+            s = s * 31 + _chip;
+            s = s * 31 + (PicturesOn ? 1 : 0);
+            s = s * 31 + (EventSelect.On ? EventSelect.Version + 1 : 0);
             s = s * 31 + (FilterPreview.On ? 1 : 0);
             s = s * 31 + (_target != null ? RuntimeHelpers.GetHashCode(_target) : 0);
             foreach (var e in TileFilterEvents(ed))
-                s = s * 31 + RuntimeHelpers.GetHashCode(e) * 7 + CurrentFilter(e).GetHashCode();
+                s = s * 31 + RuntimeHelpers.GetHashCode(e) * 7 + CurrentFilter(e).GetHashCode()
+                    + (TurnsOn(e) ? 1 : 0) + LengthOf(e).GetHashCode();
             return s;
         }
 
@@ -259,42 +310,87 @@ namespace Sapphire
                     foreach (var f in legacy ? _legacyFilters : _filters)
                         if (f.full == cur) { disp = f.name; break; }
                     if (string.IsNullOrEmpty(disp)) disp = "—";
+                    float beats = LengthOf(e);
                     events.Add(new ToolPalette.FilterEvent
                     {
                         Name = disp + (legacy ? "  ·  SetFilter" : ""),
+                        Length = string.Format(Loc.T("{0} beats"), beats.ToString("0.##")),
                         Editing = ReferenceEquals(e, _target),
+                        On = TurnsOn(e),
                         Edit = () => SetTarget(e),
+                        Switch = () => SwitchEvent(ed, e),
                         Remove = () => DeleteEvent(e),
                     });
                 }
-            string[] cats = null;
-            int catAt = 0;
+            List<string> chips = null;
             if (!_legacyMode)
             {
-                var names = new List<string> { Loc.T("All") };
-                foreach (var f in Active) if (!names.Contains(f.cat)) names.Add(f.cat);
-                cats = names.ToArray();
-                catAt = _category == null ? 0 : Mathf.Max(0, names.IndexOf(_category));
+                chips = new List<string> { Loc.T("All"), "★ " + Loc.T("Favorites"), Loc.T("Recent") };
+                foreach (var look in FilterLooks.Names) chips.Add(Loc.T(look));
             }
+            int targets = Targets(ed).Count;
             float y = Tools().FilterManager(-34f, new ToolPalette.Filters
             {
                 Preview = FilterPreview.On,
                 TogglePreview = () => { FilterPreview.Set(!FilterPreview.On); return FilterPreview.On; },
+                Pictures = PicturesOn,
+                TogglePictures = CanPicture ? (Action)TogglePictures : null,
                 Tile = _floor >= 0,
                 Events = events,
                 Add = () => AddEvent(ed),
                 Search = _search,
                 Find = v => { _search = v; LayGrid(); },
-                Categories = cats,
-                Category = catAt,
-                PickCategory = i => { _category = i <= 0 ? null : cats[i]; _sig = long.MinValue; },
-            }, (cell, options, cur, pick) => EditorDropdown.Open(cell, options, cur, pick), HoverTip.Attach);
+                Categories = chips?.ToArray(),
+                Category = _chip,
+                PickCategory = i => { _chip = i; K.Scroll = 0f; _sig = long.MinValue; },
+                Note = targets > 1 ? string.Format(Loc.T("A pick changes all {0} selected filter events"), targets) : null,
+            }, HoverTip.Attach);
             if (_floor < 0) { K.SetHeight(y); return; }
             _gridTop = y;
             LayGrid();
         }
 
-        private static ToolPalette Tools(PanelKit k = null) => (k ?? K).Tools(() => _sig = long.MinValue, _ => { });
+        private static ToolPalette Tools(PanelKit k = null)
+        {
+            var t = (k ?? K).Tools(() => _sig = long.MinValue, _ => { });
+            t.Pictures = PicturesOn;
+            return t;
+        }
+
+        // The legacy event's filters are the game's own scripts, with nothing to draw them from.
+        private static bool CanPicture => !_legacyMode && GameCompat.EffectsReady && !FilterPictures.Broken;
+        private static bool PicturesOn => CanPicture && MainClass.Settings.FilterPictures;
+
+        private static void TogglePictures()
+        {
+            MainClass.Settings.FilterPictures = !MainClass.Settings.FilterPictures;
+            MainClass.SaveSettings();
+            FilterPictures.Refresh();
+            _sig = long.MinValue;
+        }
+
+        // The cells in sight get their pictures, a few drawn each frame.
+        private static void TickPictures()
+        {
+            if (!PicturesOn || _grid == null) return;
+            FilterPictures.Tick();
+            int draw = 2;
+            for (int i = 0; i < _grid.Count && i < _gridAt; i++)
+            {
+                var image = _grid[i].Image;
+                if (image == null || !K.InView(_gridTop - i / _gridCols * _gridStep, _gridStep)) continue;
+                var pic = FilterPictures.Get(_gridNames[i], out bool current);
+                if (!current && draw > 0)
+                {
+                    draw--;
+                    FilterPictures.Draw(_gridNames[i]);
+                    pic = FilterPictures.Get(_gridNames[i], out current);
+                }
+                if (pic == null || image.texture == pic) continue;
+                image.texture = pic;
+                image.color = Color.white;
+            }
+        }
 
         // The right sidebar: the highlighted filter event's fields and the filter's parameters.
         private static void BuildSettings(scnEditor ed)
@@ -311,6 +407,9 @@ namespace Sapphire
             KS.SetHeight(y);
         }
 
+        // The letters as typed: a loose match found "vhs" in "ValueBrightness".
+        private static bool Has(string text, string q) => text.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+
         private static float LayGrid()
         {
             FilterPreview.Unhover();   // the hovered cell is about to go without a pointer-exit
@@ -319,30 +418,42 @@ namespace Sapphire
             if (K.PanelGo == null) return _gridTop;
             string cur = _target != null ? CurrentFilter(_target) : "";
             string q = (_search ?? "").Trim();
+            var st = MainClass.Settings;
             var shown = new List<KeyValuePair<int, (string full, string cat, string name)>>();
             foreach (var f in Active)
             {
-                if (_category != null && f.cat != _category) continue;
+                if (_chip == ChipFavorites && !st.FilterFavorites.Contains(f.full)) continue;
+                if (_chip == ChipRecent && !st.FilterRecent.Contains(f.full)) continue;
+                int look = _legacyMode ? -1 : FilterLooks.Of(f.full.Substring(Prefix.Length));
+                if (_chip >= ChipLooks && look != _chip - ChipLooks) continue;
                 int sc = PrismBridge.ScoreAny(q, f.name, f.full);
+                // After the names: its look, then its settings ("size" finds every filter with a size).
+                if (sc < 0 && look >= 0 && PrismBridge.ScoreAny(q, FilterLooks.Names[look], Loc.T(FilterLooks.Names[look])) >= 0) sc = 100000;
+                if (sc < 0 && !_legacyMode && q.Length > 1
+                    && ParamsOf(f.full).Exists(p => Has(p.Label, q) || Has(p.Key.Substring(7), q))) sc = 200000;
                 if (sc >= 0) shown.Add(new KeyValuePair<int, (string, string, string)>(sc, f));
             }
             if (q.Length > 0) SettingsSearch.StableSortByKey(shown);
+            else if (_chip == ChipRecent)
+                shown.Sort((a, b) => st.FilterRecent.IndexOf(a.Value.full).CompareTo(st.FilterRecent.IndexOf(b.Value.full)));
 
             var cells = new List<ToolPalette.Filter>();
+            _gridNames = new List<string>();
             foreach (var kv in shown)
             {
                 var f = kv.Value;
                 string full = f.full, tipName = f.name, cat = f.cat;
-                cells.Add(new ToolPalette.Filter
+                var cell = new ToolPalette.Filter
                 {
                     Name = f.name,
                     Current = full == cur,
+                    Starred = st.FilterFavorites.Contains(full),
                     Apply = () => Apply(full),
                     Hook = go =>
                     {
                         HoverTip.Attach(go, () =>
                         {
-                            string p = _legacyMode ? "intensity" : ParamsOf(full);
+                            string p = _legacyMode ? "intensity" : string.Join(" · ", ParamsOf(full).ConvertAll(k => k.Label));
                             return tipName + (_legacyMode ? "" : "  ·  " + cat) + (p.Length > 0 ? "\n" + p : "");
                         });
                         var hover = go.AddComponent<HoverHandler>();
@@ -350,15 +461,25 @@ namespace Sapphire
                         hover.OnEnter = () => FilterPreview.Hover(full, HoverEvent(full));
                         hover.OnExit = () => FilterPreview.Unhover(full);
                     },
-                });
+                };
+                if (!_legacyMode) cell.Star = () =>
+                {
+                    cell.Starred = !cell.Starred;
+                    st.FilterFavorites.Remove(full);
+                    if (cell.Starred) st.FilterFavorites.Add(full);
+                    MainClass.SaveSettings();
+                };
+                cells.Add(cell);
+                _gridNames.Add(full);
             }
             var tools = Tools();
             int cols = tools.FilterCols;
             int rows = (cells.Count + cols - 1) / cols;
             // The full height now, so the scroll range is right before the lower rows exist.
-            float y = cells.Count == 0 ? tools.FilterGrid(_gridTop, cells, _gridCells) : _gridTop - rows * tools.FilterRowStep;
+            float y = cells.Count == 0 ? tools.FilterGrid(_gridTop, cells, _gridCells, HoverTip.Attach) : _gridTop - rows * tools.FilterRowStep;
             K.SetHeight(y);
-            _gridPending = cells; _gridAt = 0; _gridLaidFrame = Time.frameCount;
+            _gridCols = cols; _gridStep = tools.FilterRowStep;
+            _gridPending = _grid = cells; _gridAt = 0; _gridLaidFrame = Time.frameCount;
             LayGridChunk(GridFirst);
             return y;
         }
@@ -372,12 +493,12 @@ namespace Sapphire
             int cols = tools.FilterCols;
             n = Mathf.Min(_gridPending.Count - _gridAt, Mathf.Max(cols, n - n % cols));
             float y0 = _gridTop - (_gridAt / cols) * tools.FilterRowStep;
-            tools.FilterGrid(y0, _gridPending.GetRange(_gridAt, n), _gridCells);
+            tools.FilterGrid(y0, _gridPending.GetRange(_gridAt, n), _gridCells, HoverTip.Attach);
             _gridAt += n;
         }
 
         /* The event's own settings through the shared row engine (the event panel's rows), then the
-           filter's parameter overrides: an empty field = not overridden. */
+           filter's: an empty field = the event leaves that setting as it is. */
         private static float SettingsRows(scnEditor ed, float y, float w)
         {
             if (_target == null)
@@ -391,30 +512,44 @@ namespace Sapphire
 
             string cur = CurrentFilter(_target);
             if (_legacyMode || cur.Length == 0) return y;
-            var pairs = PropsPairsOf(_target);
-            var keys = new List<string>(ParamKeys(cur));
-            foreach (var kv in pairs) if (!keys.Contains(kv.Key)) keys.Add(kv.Key);
-            var labels = new List<string>();
-            var values = new List<string>();
-            foreach (var key in keys)
+            var data = EditorEvents.EventData(_target);
+            var off = _target.disabled;
+            var rows = new List<ToolPalette.FilterParam>();
+            bool changed = false;
+            var shown = _target;   // the colour wheel can outlive this page
+            foreach (var param in ParamsOf(cur))
             {
-                string val = "";
-                foreach (var kv in pairs) if (kv.Key == key) { val = kv.Value; break; }
-                string lbl = key.StartsWith("filter_") ? key.Substring(7) : key;
-                try
+                var p = param;
+                object v = null;
+                if (data == null || !data.TryGetValue(p.Key, out v) || off != null && off.TryGetValue(p.Key, out bool o) && o) v = null;
+                string val = FormatVal(v), def = FormatVal(p.Default);
+                bool isNew = val != def;
+                changed |= isNew;
+                var row = new ToolPalette.FilterParam
                 {
-                    bool ex2;
-                    var loc = GameCompat.StrCheck("editor.CameraFilterPackFields." + lbl, out ex2, null);
-                    if (ex2 && !string.IsNullOrEmpty(loc)) lbl = loc;
-                }
-                catch { }
-                labels.Add(lbl);
-                values.Add(val);
+                    Label = p.Label, Value = val, Default = def, Changed = isNew,
+                    Ranged = p.Ranged, Whole = p.Type == typeof(int), Min = p.Min, Max = p.Max,
+                    At = p.Ranged ? Convert.ToSingle(v is string || v == null ? p.Default : v) : 0f,
+                    Tip = p.Label + (p.Ranged ? "  ·  " + p.Min.ToString("0.###") + " – " + p.Max.ToString("0.###") : "")
+                        + "\n" + Loc.T("Default") + ": " + def
+                        + "\n" + Loc.T("Empty: keeps the value it has, or 0 when the filter was off."),
+                    Commit = raw => { if (_target == shown) CommitProp(p, raw); },
+                    Drag = to => { if (_target == shown) DragProp(p, to); },
+                };
+                if (p.Type == typeof(Color))
+                    row.Swatch = r => EventRows.Swatch((RectTransform)KS.RowParent, val.Length > 0 ? val : def, r.x, r.y, p.Label,
+                        hex => { if (_target == shown) CommitProp(p, hex); });
+                rows.Add(row);
             }
-            return Tools(KS).FilterParams(y, labels, values, (i, sv) => CommitProp(keys[i], sv));
+            if (rows.Count == 0) return y;
+            return Tools(KS).FilterParams(y, rows, changed ? (Action)ResetProps : null, HoverTip.Attach);
         }
 
         // ── filter census ──────────────────────────────────────────────────────
+        private const string Prefix = "CameraFilterPack_";
+
+        internal static Type TypeOf(string filter) => Type.GetType(filter + ", Assembly-CSharp-firstpass");   // as the game finds it
+
         private static void EnsureFilters()
         {
             if (_filters != null) return;
@@ -434,14 +569,14 @@ namespace Sapphire
                     try { types = fpAsm.GetTypes(); } catch { types = new Type[0]; }
                     foreach (var t in types)
                     {
-                        if (t == null || t.Name == null || !t.Name.StartsWith("CameraFilterPack_")) continue;
+                        if (t == null || t.Name == null || !t.Name.StartsWith(Prefix)) continue;
                         if (!typeof(MonoBehaviour).IsAssignableFrom(t)) continue;
                         bool banned = false;
                         foreach (var kw in blacklist)
                             if (t.Name.Contains(kw)) { banned = true; break; }
                         if (banned) continue;
                         if (!seen.Add(t.Name)) continue;
-                        string rest = t.Name.Substring("CameraFilterPack_".Length);
+                        string rest = t.Name.Substring(Prefix.Length);
                         string cat, name;
                         if (rest.StartsWith("NewGlitch"))
                         {
@@ -501,51 +636,76 @@ namespace Sapphire
             catch (Exception ex) { SapphireLog.Log("FilterPicker: legacy census failed: " + ex.Message); }
         }
 
-        // The adjustable parameters of a filter = its declared public fields — exactly
-        // the filter_* keys SetFilterAdvanced's filterProperties accepts.
-        private static List<string> ParamKeys(string fullTypeName)
+        // One of a filter's settings: a public field of its script, in the editor's units.
+        private sealed class Param
         {
-            if (_paramKeysCache.TryGetValue(fullTypeName, out var cached)) return cached;
-            var keys = new List<string>();
-            try
-            {
-                Type t = null;
-                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-                {
-                    try { t = asm.GetType(fullTypeName); } catch { }
-                    if (t != null) break;
-                }
-                if (t != null)
-                    foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public
-                        | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly))
-                    {
-                        var ft = f.FieldType;
-                        if (ft != typeof(float) && ft != typeof(int) && ft != typeof(bool)
-                            && ft != typeof(Color) && ft != typeof(Vector2) && ft != typeof(Vector3)
-                            && ft != typeof(Vector4) && ft != typeof(string)) continue;
-                        keys.Add("filter_" + f.Name);
-                    }
-            }
-            catch { }
-            _paramKeysCache[fullTypeName] = keys;
-            return keys;
+            internal string Key, Label;      // "filter_" + the field's name
+            internal Type Type;
+            internal object Default;         // as the event stores it: colours are hex
+            internal bool Ranged;
+            internal float Min, Max;
         }
 
-        private static string ParamsOf(string fullTypeName)
+        private static readonly Dictionary<string, List<Param>> _params = new Dictionary<string, List<Param>>();
+
+        // The settings the game's filter inspector offers, with its defaults and slider ends.
+        private static List<Param> ParamsOf(string filter)
         {
-            if (_paramCache.TryGetValue(fullTypeName, out var cached)) return cached;
-            var keys = ParamKeys(fullTypeName);
-            string result = keys.Count == 0 ? "" : string.Join(" · ", keys);
-            _paramCache[fullTypeName] = result;
-            return result;
+            if (_params.TryGetValue(filter, out var cached)) return cached;
+            var list = new List<Param>();
+            try
+            {
+                var t = TypeOf(filter);
+                // On an inactive object: nothing of it runs, and no "new MonoBehaviour" warning per filter.
+                var host = new GameObject("SapphireFilterDefaults");
+                host.SetActive(false);
+                object inst = t != null ? host.AddComponent(t) : null;
+                UnityEngine.Object.Destroy(host);   // at the end of the frame
+                if (inst != null)
+                    foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                    {
+                        var ft = f.FieldType;
+                        if (ft != typeof(float) && ft != typeof(int) && ft != typeof(Color) && ft != typeof(Vector2)) continue;
+                        float unit = 1f;
+                        try { unit = UnitOf(ft, f.Name); } catch { }   // before 2.8: no units
+                        var p = new Param { Key = "filter_" + f.Name, Label = LabelOf(f.Name), Type = ft, Default = f.GetValue(inst) };
+                        if (ft == typeof(float)) p.Default = (float)p.Default * unit;
+                        else if (ft == typeof(int)) p.Default = (int)((int)p.Default * unit);
+                        else if (ft == typeof(Color)) p.Default = RDUtils.ToHex((Color)p.Default, true, false);
+                        var range = (RangeAttribute)Attribute.GetCustomAttribute(f, typeof(RangeAttribute));
+                        if (range != null && (ft == typeof(float) || ft == typeof(int)) && range.max > range.min)
+                        { p.Ranged = true; p.Min = range.min * unit; p.Max = range.max * unit; }
+                        list.Add(p);
+                    }
+            }
+            catch (Exception ex) { SapphireLog.Log("FilterManager: settings of " + filter + ": " + ex.Message); }
+            _params[filter] = list;
+            return list;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static float UnitOf(Type t, string field) =>
+            RDEditorUtils.UnitMultiplier(RDEditorUtils.FilterFieldToUnit(RDEditorUtils.TypeToPropertyType(t), field));
+
+        private static string LabelOf(string field)
+        {
+            try
+            {
+                var loc = GameCompat.StrCheck("editor.CameraFilterPackFields." + field, out bool exists, null);
+                if (exists && !string.IsNullOrEmpty(loc)) return loc;
+            }
+            catch { }
+            return field.TrimStart('_').Replace('_', ' ');
         }
 
         // ── tile filter events ─────────────────────────────────────────────────
-        private static List<ADOFAI.LevelEvent> TileFilterEvents(scnEditor ed)
+        private static List<ADOFAI.LevelEvent> TileFilterEvents(scnEditor ed) => TileFilterEvents(ed != null ? ed.events : null);
+
+        private static List<ADOFAI.LevelEvent> TileFilterEvents(List<ADOFAI.LevelEvent> events)
         {
             var list = new List<ADOFAI.LevelEvent>();
-            if (ed == null || _floor < 0) return list;
-            foreach (var e in ed.events)
+            if (events == null || _floor < 0) return list;
+            foreach (var e in events)
             {
                 if (e == null || e.floor != _floor) continue;
                 if (e.eventType == ADOFAI.LevelEventType.SetFilterAdvanced
@@ -572,29 +732,83 @@ namespace Sapphire
         }
 
         // ── edits (each one undo step) ─────────────────────────────────────────
-        // The pick that finds no filter event on the tile adds one, in the same undo step.
+        // Every selected filter event gets the pick; one that finds no filter event on the tile adds it.
         private static void Apply(string fullName)
         {
             var ed = scnEditor.instance;
             if (ed == null || _floor < 0) return;
-            var evt = _target;
+            var evs = Targets(ed);
+            bool made = evs.Count == 0;
             try
             {
                 using (new SaveStateScope(ed))
                 {
-                    bool made = evt == null;
                     if (made)
                     {
-                        evt = new ADOFAI.LevelEvent(_floor, ADOFAI.LevelEventType.SetFilterAdvanced);
-                        ed.events.Add(evt);
+                        evs.Add(new ADOFAI.LevelEvent(_floor, ADOFAI.LevelEventType.SetFilterAdvanced));
+                        ed.events.Add(evs[0]);
                     }
-                    SetFilterValue(evt, fullName);
+                    foreach (var e in evs) if (made || CurrentFilter(e) != fullName) WriteFilter(e, fullName);
                     if (made) ed.ApplyEventsToFloors();
                 }
-                if (!ReferenceEquals(evt, _target)) SetTarget(evt);
-                EditorEventPanel.EventAfterCommit(ed, evt, null);
+                if (made) SetTarget(evs[0]);
+                EditorEventPanel.EventAfterCommit(ed, evs.Contains(_target) ? _target : evs[0], null);
+                EditorEvents.RefreshLanes();   // a lane per filter
             }
             catch (Exception ex) { SapphireLog.Log("FilterPicker: apply failed: " + ex.Message); }
+            if (!_legacyMode)
+            {
+                var recent = MainClass.Settings.FilterRecent;
+                recent.Remove(fullName); recent.Insert(0, fullName);
+                if (recent.Count > RecentMax) recent.RemoveRange(RecentMax, recent.Count - RecentMax);
+                MainClass.SaveSettings();
+            }
+            _sig = long.MinValue;
+        }
+
+        /* The filter, with its settings at their defaults and the last filter's gone. The game plays a
+           setting the event lacks as 0 (as whatever it was, once the filter has run), not as the default. */
+        private static void WriteFilter(ADOFAI.LevelEvent evt, string fullName)
+        {
+            SetFilterValue(evt, fullName);
+            var d = EditorEvents.EventData(evt);
+            if (evt.eventType != ADOFAI.LevelEventType.SetFilterAdvanced || d == null) return;
+            foreach (var key in new List<string>(d.Keys))
+                if (key.StartsWith("filter_", StringComparison.Ordinal)) { d.Remove(key); evt.disabled?.Remove(key); }
+            foreach (var p in ParamsOf(fullName)) SetProp(evt, p.Key, p.Default);
+        }
+
+        private static void SetProp(ADOFAI.LevelEvent evt, string key, object value)
+        {
+            evt[key] = value;
+            if (evt.disabled != null) evt.disabled[key] = false;   // Decode reads every filter_ key's flag
+        }
+
+        private static float LengthOf(ADOFAI.LevelEvent evt)
+        {
+            var d = EditorEvents.EventData(evt);
+            return d != null && d.TryGetValue("duration", out var v) && v is float f ? f : 0f;
+        }
+
+        // Whether the event turns its filter on. An enum on some older versions.
+        private static bool TurnsOn(ADOFAI.LevelEvent evt)
+        {
+            var d = EditorEvents.EventData(evt);
+            if (d == null || !d.TryGetValue("enabled", out var v) || v == null) return true;
+            return v is bool b ? b : v.ToString() == "Enabled";
+        }
+
+        private static void SwitchEvent(scnEditor ed, ADOFAI.LevelEvent evt)
+        {
+            var d = EditorEvents.EventData(evt);
+            if (ed == null || d == null || !d.TryGetValue("enabled", out var v) || v == null) return;
+            bool on = !TurnsOn(evt);
+            try
+            {
+                using (new SaveStateScope(ed)) evt["enabled"] = v is bool ? on : Enum.Parse(v.GetType(), on ? "Enabled" : "Disabled");
+                EditorEventPanel.EventAfterCommit(ed, evt, null);
+            }
+            catch (Exception ex) { SapphireLog.Log("FilterPicker: switch failed: " + ex.Message); }
             _sig = long.MinValue;
         }
 
@@ -626,54 +840,19 @@ namespace Sapphire
             var d = EditorEvents.EventData(evt);
             if (d != null && d.ContainsKey("enabled")) evt["enabled"] = true;
             if (!_legacyMode)
-                foreach (var kv in FilterDefaults(fullName))
+                foreach (var p in ParamsOf(fullName))
                 {
-                    object v = kv.Value;
+                    object v = p.Default;
                     bool off = false;
-                    if (own && src.TryGetValue(kv.Key, out var mine))
+                    if (own && src.TryGetValue(p.Key, out var mine))
                     {
                         v = mine;
-                        if (_target.disabled != null) _target.disabled.TryGetValue(kv.Key, out off);
+                        if (_target.disabled != null) _target.disabled.TryGetValue(p.Key, out off);
                     }
-                    evt[kv.Key] = v;
-                    if (evt.disabled != null) evt.disabled[kv.Key] = off;   // Decode reads every filter_ key's flag
+                    evt[p.Key] = v;
+                    if (evt.disabled != null) evt.disabled[p.Key] = off;   // Decode reads every filter_ key's flag
                 }
             return evt;
-        }
-
-        private static readonly Dictionary<string, List<KeyValuePair<string, object>>> _defaults =
-            new Dictionary<string, List<KeyValuePair<string, object>>>();
-
-        // A new event's parameters for the filter, as the game's filter inspector writes them: the
-        // component's field initialisers, scaled to the editor's units, colours as hex.
-        private static List<KeyValuePair<string, object>> FilterDefaults(string fullName)
-        {
-            if (_defaults.TryGetValue(fullName, out var cached)) return cached;
-            var list = new List<KeyValuePair<string, object>>();
-            try { ReadDefaults(fullName, list); }
-            catch (Exception ex) { SapphireLog.Log("FilterManager: defaults of " + fullName + ": " + ex.Message); }
-            _defaults[fullName] = list;
-            return list;
-        }
-
-        // Apart: the unit helpers came with 2.8, and without them a new filter starts at its own defaults.
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static void ReadDefaults(string fullName, List<KeyValuePair<string, object>> list)
-        {
-                var t = Type.GetType(fullName + ", Assembly-CSharp-firstpass");
-                object inst = t != null ? Activator.CreateInstance(t) : null;   // what the game's inspector does
-                if (inst != null)
-                    foreach (var f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
-                    {
-                        var ft = f.FieldType;
-                        if (ft != typeof(float) && ft != typeof(int) && ft != typeof(Color) && ft != typeof(Vector2)) continue;
-                        float mult = RDEditorUtils.UnitMultiplier(RDEditorUtils.FilterFieldToUnit(RDEditorUtils.TypeToPropertyType(ft), f.Name));
-                        object v = f.GetValue(inst);
-                        if (ft == typeof(float)) v = (float)v * mult;
-                        else if (ft == typeof(int)) v = (int)((int)v * mult);
-                        else if (ft == typeof(Color)) v = RDUtils.ToHex((Color)v, true, false);
-                        list.Add(new KeyValuePair<string, object>("filter_" + f.Name, v));
-                    }
         }
 
         private static void AddEvent(scnEditor ed)
@@ -709,7 +888,7 @@ namespace Sapphire
                 int remaining = 0;
                 foreach (var e in ed.events)
                     if (e != null && e.floor == _floor && e.eventType == type) remaining++;
-                if (remaining > 0) ed.levelEventsPanel.ShowPanel(type, 0);
+                if (remaining > 0) EditorEventPanel.ShowPanel(ed, type, 0);
                 else try { ed.levelEventsPanel.ShowInspector(false, true); } catch { }
             }
             catch (Exception ex) { SapphireLog.Log("FilterPicker: delete failed: " + ex.Message); }
@@ -719,10 +898,9 @@ namespace Sapphire
 
         /* The decoder FLATTENS filterProperties into the event data as individual
            TYPED filter_* keys (data["filter_Size"] = 100f, data["filter_Speed"] = 0, …);
-           data["filterProperties"] itself stays null. Read those keys directly; commits
-           write typed values back (coerced to the existing value's type, or the filter
-           field's reflected type when the key is new), and clearing a field REMOVES the
-           key — an absent key means "not overridden", exactly like the level format. */
+           data["filterProperties"] itself stays null. Read those keys directly and write typed
+           values back. A key that is missing or flagged in `disabled` is not saved, and the event
+           then leaves that setting alone. */
         private static string FormatVal(object v)
         {
             if (v == null) return "";
@@ -769,65 +947,59 @@ namespace Sapphire
             return raw; // strings (hex colors etc.) pass through
         }
 
-        private static Type FieldTypeOf(string filterFull, string paramKey)
+        private static void CommitProp(Param p, string raw)
         {
-            try
+            if (_target == null) return;
+            var now = EditorEvents.EventData(_target);
+            object cur = null;
+            if (now != null) now.TryGetValue(p.Key, out cur);
+            bool off = cur == null || _target.disabled != null && _target.disabled.TryGetValue(p.Key, out bool o) && o;
+            raw = (raw ?? "").Trim();
+            if (raw == (off ? "" : FormatVal(cur))) { FilterPreview.Unhover(); return; }   // left as it was
+            object value = null;
+            if (raw.Length > 0)
             {
-                string fieldName = paramKey.StartsWith("filter_") ? paramKey.Substring(7) : paramKey;
-                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-                {
-                    Type t = null;
-                    try { t = asm.GetType(filterFull); } catch { }
-                    if (t == null) continue;
-                    var fi = t.GetField(fieldName, System.Reflection.BindingFlags.Public
-                        | System.Reflection.BindingFlags.Instance);
-                    if (fi != null) return fi.FieldType;
-                    break;
-                }
+                value = p.Type == typeof(Color) ? raw.TrimStart('#') : CoerceTo(raw, p.Type);
+                // A typo would be stored as text, and the game reads this setting as a number.
+                string hex = value as string;   // the game reads 6 or 8 digits
+                bool ok = p.Type == typeof(Color) ? (hex.Length == 6 || hex.Length == 8) && ColorUtility.TryParseHtmlString("#" + hex, out _) : value.GetType() == p.Type;
+                if (!ok) { FilterPreview.Unhover(); _sig = long.MinValue; return; }
             }
-            catch { }
-            return typeof(float);
+            Edit(evt =>
+            {
+                if (value != null) SetProp(evt, p.Key, value);
+                else if (evt.disabled != null) evt.disabled[p.Key] = true;
+                else EditorEvents.EventData(evt)?.Remove(p.Key);
+            });
         }
 
-        private static List<KeyValuePair<string, string>> PropsPairsOf(ADOFAI.LevelEvent evt)
-        {
-            var pairs = new List<KeyValuePair<string, string>>();
-            var d = EditorEvents.EventData(evt);
-            if (d == null) return pairs;
-            foreach (var kv in d)
-            {
-                if (!kv.Key.StartsWith("filter_") || kv.Value == null) continue;
-                pairs.Add(new KeyValuePair<string, string>(kv.Key, FormatVal(kv.Value)));
-            }
-            return pairs;
-        }
+        private static void ResetProps() => Edit(evt => { foreach (var p in ParamsOf(CurrentFilter(evt))) SetProp(evt, p.Key, p.Default); });
 
-        private static void CommitProp(string key, string raw)
+        // One undo step on every selected filter event that shows the same filter.
+        private static void Edit(Action<ADOFAI.LevelEvent> change)
         {
             var ed = scnEditor.instance;
-            var evt = _target;
-            if (ed == null || evt == null) return;
+            if (ed == null || _target == null) return;
+            string filter = CurrentFilter(_target);
             try
             {
-                var d = EditorEvents.EventData(evt);
                 using (new SaveStateScope(ed))
-                {
-                    if (string.IsNullOrWhiteSpace(raw))
-                    {
-                        if (d != null && d.ContainsKey(key)) d.Remove(key); // absent = not overridden
-                    }
-                    else
-                    {
-                        Type target = d != null && d.TryGetValue(key, out var curV) && curV != null
-                            ? curV.GetType()
-                            : FieldTypeOf(CurrentFilter(evt), key);
-                        evt[key] = CoerceTo(raw, target);
-                    }
-                }
-                EditorEventPanel.EventAfterCommit(ed, evt, null);
+                    foreach (var evt in Targets(ed)) if (CurrentFilter(evt) == filter) change(evt);
+                EditorEventPanel.EventAfterCommit(ed, _target, null);
             }
-            catch (Exception ex) { SapphireLog.Log("FilterPicker: prop edit failed: " + ex.Message); }
+            catch (Exception ex) { SapphireLog.Log("FilterPicker: setting edit failed: " + ex.Message); }
+            FilterPreview.Unhover();
             _sig = long.MinValue;
+        }
+
+        // The slider is moving: the filter alone on screen at that value, nothing written yet.
+        private static void DragProp(Param p, float to)
+        {
+            if (_target == null) return;
+            string filter = CurrentFilter(_target);
+            var evt = HoverEvent(filter);
+            SetProp(evt, p.Key, p.Type == typeof(int) ? (object)(int)to : to);
+            FilterPreview.Hover(filter, evt);
         }
 
         // ── "Filters…" chip riding the vanilla game panel ─────────────────────

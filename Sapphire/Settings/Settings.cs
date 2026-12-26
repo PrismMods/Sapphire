@@ -97,6 +97,10 @@ namespace Sapphire
         // the tools are new and their UI will move once the navigation rework lands.
         public bool FeatExperimental = false;
         public bool EditorKeyHints = true;    // bottom-right on-screen keybind card
+        // The filter picker's Favorites and Recent chips (class names), and its pictures.
+        public List<string> FilterFavorites = new List<string>();
+        public List<string> FilterRecent = new List<string>();
+        public bool FilterPictures = true;
         public List<string> KeyHintsLearned = new List<string>();   // hint rows used enough to drop
         public string BackupDir = "";   // File menu backups; empty = <mod folder>/Backups
         // Presets window follows the Inspector tool by default; on, it stays up on its own.
@@ -221,6 +225,8 @@ namespace Sapphire
             if (CustomShapes == null) CustomShapes = new List<CustomShapeDto>();
             if (Keybinds == null) Keybinds = new List<KeyBindDto>();
             if (PanelStates == null) PanelStates = new List<PanelStateDto>();
+            if (FilterFavorites == null) FilterFavorites = new List<string>();
+            if (FilterRecent == null) FilterRecent = new List<string>();
 
             // July 11: Sapphire's accent is blue now — migrate settings still on the old
             // Topaz-red default.

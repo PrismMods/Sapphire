@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using PrismLib.UI.Toolkit;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Sapphire.UI
 {
@@ -477,42 +478,48 @@ namespace Sapphire.UI
 
         internal sealed class FilterEvent
         {
-            internal string Name;
-            internal bool Editing;
-            internal Action Edit, Remove;
+            internal string Name, Length;   // Length: how long it takes, on the right
+            internal bool Editing, On;      // On: the event turns its filter on, not off
+            internal Action Edit, Switch, Remove;
         }
 
         internal sealed class Filter
         {
             internal string Name;
-            internal bool Current;
-            internal Action Apply;
+            internal bool Current, Starred;
+            internal Action Apply, Star;        // no Star: no star
             internal Action<GameObject> Hook;   // hover tip and play-mode hover preview
+            internal RawImage Image;            // laid with Pictures on: the host fills in its texture
         }
 
         internal sealed class Filters
         {
             internal bool Preview, Tile;
             internal Func<bool> TogglePreview;
+            internal bool Pictures;
+            internal Action TogglePictures;     // null: this version can't draw them
             internal List<FilterEvent> Events;
             internal Action Add;
             internal string Search;
             internal Action<string> Find;
-            internal string[] Categories;   // null in legacy mode
+            internal string[] Categories;       // the chips; null in legacy mode
             internal int Category;
             internal Action<int> PickCategory;
+            internal string Note;               // over the filters: what a pick changes, when not only one event
         }
 
         // Everything above the filter grid; returns the grid's top. Typing calls Find, which re-lays
         // only the grid (FilterGrid), so the search field keeps focus.
-        internal float FilterManager(float y, Filters m, Action<RectTransform, string[], int, Action<int>> drop,
-            Action<GameObject, string> tip)
+        internal float FilterManager(float y, Filters m, Action<GameObject, string> tip)
         {
-            float w = width - 2 * Pad;
+            float w = width - 2 * Pad, half = (w - Gap) / 2;
             PrismLib.UI.RoundedRectGraphic preview = null;
-            preview = Item(new Rect(Pad, y, w, Row), "◉ " + T("Preview"), () =>
+            preview = Item(new Rect(Pad, y, m.TogglePictures != null ? half : w, Row), "◉ " + T("Preview"), () =>
                 preview.color = rows.ColorFor(m.TogglePreview() ? Facet.Role.PanelBorder : Facet.Role.RowHover), m.Preview);
             tip(preview.gameObject, T("Show the filters as play mode would have them at the selected tile"));
+            if (m.TogglePictures != null)
+                tip(Item(new Rect(Pad + half + Gap, y, half, Row), T("Pictures"), m.TogglePictures, m.Pictures).gameObject,
+                    T("Show each filter on a small picture of the current view"));
             y -= Row + Gap * 2;
             if (!m.Tile) return rows.Hint(y, T("Select a tile first"));
 
@@ -521,9 +528,23 @@ namespace Sapphire.UI
                 rows.Label(new Rect(Pad, y, w, 18), T("(no filter events on this tile)"));
                 y -= 18 + Gap;
             }
+            const float onW = 38, lenW = 58;
             foreach (var e in m.Events)
             {
-                Item(new Rect(Pad, y, w - Row - Gap, Row), e.Name, e.Edit, e.Editing);
+                var on = rows.Button(new Rect(Pad, y, onW, Row), T(e.On ? "On" : "Off"), e.Switch);
+                if (e.On) on.color = rows.ColorFor(Facet.Role.PanelBorder);
+                tip(on.gameObject, T("On: this event turns the filter on. Off: it turns the filter off."));
+                float x = Pad + onW + Gap;
+                var name = Item(new Rect(x, y, width - Pad - Row - Gap - x, Row), e.Name, e.Edit, e.Editing);
+                if (!string.IsNullOrEmpty(e.Length))
+                {
+                    name.GetComponentInChildren<TextMeshProUGUI>().rectTransform.offsetMax = new Vector2(-lenW, 0);
+                    var len = rows.Label(default, e.Length, 11);
+                    Fill(len.rectTransform, name.transform);
+                    len.rectTransform.offsetMax = new Vector2(-6, 0);
+                    len.alignment = TextAlignmentOptions.MidlineRight;
+                    len.raycastTarget = false;
+                }
                 var del = rows.Button(new Rect(Pad + w - Row, y, Row, Row), "×", e.Remove);
                 del.GetComponentInChildren<TextMeshProUGUI>().color = rows.ColorFor(Facet.Role.Danger);
                 tip(del.gameObject, T("Delete event"));
@@ -533,66 +554,217 @@ namespace Sapphire.UI
             y -= Row + Gap * 3;
 
             var field = rows.Field(new Rect(Pad, y, w, Row), m.Search, _ => { });
-            var ghost = rows.Label(default, T("Search filters"));
-            ghost.rectTransform.SetParent(field.transform, false);
-            ghost.rectTransform.anchorMin = Vector2.zero;
-            ghost.rectTransform.anchorMax = Vector2.one;
-            ghost.rectTransform.offsetMin = new Vector2(7, 0);
-            ghost.rectTransform.offsetMax = new Vector2(-7, 0);
-            ghost.raycastTarget = false;
-            field.placeholder = ghost;
+            Ghost(field, T("Search filters by name, look or setting"));
             field.onValueChanged.AddListener(v => m.Find(v ?? ""));
             y -= Row + Gap;
 
-            if (m.Categories != null)
-            {
-                rows.Label(new Rect(Pad, y, Split - 4, Row), T("Category"));
-                Drop(new Rect(Pad + Split, y, w - Split, Row), m.Categories, m.Category, m.PickCategory, drop);
-                y -= Row + Gap;
-            }
+            if (m.Categories != null) y = Chips(y, m.Categories, m.Category, m.PickCategory);
+            if (!string.IsNullOrEmpty(m.Note)) y = rows.Hint(y, m.Note);
             return y - Gap;
         }
 
+        static void Fill(RectTransform r, Transform parent)
+        {
+            r.SetParent(parent, false);
+            r.anchorMin = Vector2.zero;
+            r.anchorMax = Vector2.one;
+            r.offsetMin = r.offsetMax = Vector2.zero;
+        }
+
+        // Text shown in a field while it is empty.
+        void Ghost(TMP_InputField field, string text)
+        {
+            var ghost = rows.Label(default, text);
+            Fill(ghost.rectTransform, field.transform);
+            ghost.rectTransform.offsetMin = new Vector2(7, 0);
+            ghost.rectTransform.offsetMax = new Vector2(-7, 0);
+            ghost.overflowMode = TextOverflowModes.Ellipsis;
+            ghost.enableWordWrapping = false;
+            ghost.raycastTarget = false;
+            ghost.enabled = string.IsNullOrEmpty(field.text);
+            field.placeholder = ghost;
+        }
+
+        // Buttons as wide as their names, on as many rows as that takes.
+        float Chips(float y, string[] names, int current, Action<int> pick)
+        {
+            float x = Pad;
+            for (int i = 0; i < names.Length; i++)
+            {
+                int n = i;
+                var chip = rows.Button(new Rect(x, y, 40, Row), names[i], () => pick(n));
+                var text = chip.GetComponentInChildren<TextMeshProUGUI>();
+                float w = Mathf.Min(width - 2 * Pad, Mathf.Ceil(text.GetPreferredValues(names[i]).x) + 16);
+                if (x > Pad && x + w > width - Pad) { x = Pad; y -= Row + Gap; }
+                chip.rectTransform.anchoredPosition = new Vector2(x, y);
+                chip.rectTransform.sizeDelta = new Vector2(w, Row);
+                if (i == current) chip.color = rows.ColorFor(Facet.Role.PanelBorder);
+                x += w + Gap;
+            }
+            return y - Row - Gap;
+        }
+
         // FilterGrid's columns, and the height of each of its rows, for a host laying it in parts.
-        internal int FilterCols => width - 2 * Pad >= 260 ? 2 : 1;
-        internal float FilterRowStep => Row + Gap;
+        internal bool Pictures;
+        internal int FilterCols => Pictures ? Mathf.Max(1, (int)((width - 2 * Pad + Gap) / 120)) : width - 2 * Pad >= 260 ? 2 : 1;
+        internal float FilterRowStep => (Pictures ? PictureH : 0) + Row + Gap;
+        float CellW => (width - 2 * Pad - Gap * (FilterCols - 1)) / FilterCols;
+        float PictureH => Mathf.Round((CellW - 4) * 9 / 16) + 2;
 
         // `made` collects every object laid, for the host to destroy before the next lay.
-        internal float FilterGrid(float y, IList<Filter> shown, List<GameObject> made)
+        internal float FilterGrid(float y, IList<Filter> shown, List<GameObject> made, Action<GameObject, string> tip)
         {
-            float w = width - 2 * Pad;
+            float w = width - 2 * Pad, cw = CellW, pic = Pictures ? PictureH : 0;
             int cols = FilterCols;
-            float cw = (w - Gap * (cols - 1)) / cols;
             for (int i = 0; i < shown.Count; i++)
             {
                 var f = shown[i];
-                var cell = Item(new Rect(Pad + i % cols * (cw + Gap), y, cw, Row), f.Name, f.Apply, f.Current);
+                var cell = Item(new Rect(Pad + i % cols * (cw + Gap), y, cw, pic + Row), f.Name, f.Apply, f.Current);
+                var caption = cell.GetComponentInChildren<TextMeshProUGUI>().rectTransform;
+                caption.offsetMax = new Vector2(f.Star != null ? -Row : 0, -pic);
+                f.Image = null;
+                if (Pictures)
+                {
+                    var go = new GameObject("Picture", typeof(RectTransform));
+                    var r = (RectTransform)go.transform;
+                    Fill(r, cell.transform);
+                    r.offsetMin = new Vector2(2, Row);
+                    r.offsetMax = new Vector2(-2, -2);
+                    f.Image = go.AddComponent<RawImage>();
+                    f.Image.color = rows.ColorFor(Facet.Role.Row);   // until there is a texture
+                    f.Image.raycastTarget = false;
+                }
                 f.Hook?.Invoke(cell.gameObject);
+                if (f.Star != null) StarButton(f, cell.transform, cw - Row, -pic, tip);
                 made.Add(cell.gameObject);
-                if (i % cols == cols - 1 || i == shown.Count - 1) y -= Row + Gap;
+                if (i % cols == cols - 1 || i == shown.Count - 1) y -= FilterRowStep;
             }
             if (shown.Count == 0)
             {
-                made.Add(rows.Label(new Rect(Pad, y, w, 18), "—").gameObject);
+                made.Add(rows.Label(new Rect(Pad, y, w, 18), T("No filters here")).gameObject);
                 y -= 18 + Gap;
             }
             return y;
         }
 
-        // The filter's parameter overrides under its event's settings: an empty field = not overridden.
-        internal float FilterParams(float y, IList<string> labels, IList<string> values, Action<int, string> commit)
+        void StarButton(Filter f, Transform cell, float x, float y, Action<GameObject, string> tip)
         {
-            y -= Gap;
-            rows.Label(new Rect(Pad, y, width - 2 * Pad, 18), T("Filter parameters"));
-            y -= 18 + Gap;
-            for (int i = 0; i < labels.Count; i++)
+            Action paint = null;
+            var star = rows.Button(new Rect(x, y, Row, Row), "★", () => { f.Star(); paint(); });
+            star.transform.SetParent(cell, false);
+            star.color = Color.clear;
+            var text = star.GetComponentInChildren<TextMeshProUGUI>();
+            paint = () =>
             {
-                int index = i;
-                rows.Label(new Rect(Pad, y, Split - 4, Row), labels[i]);
-                rows.Field(new Rect(Pad + Split, y, width - 2 * Pad - Split, Row), values[i], v => commit(index, v));
-                y -= Row + Gap;
+                var c = rows.ColorFor(f.Starred ? Facet.Role.Accent : Facet.Role.TextMuted);
+                if (!f.Starred) c.a *= .35f;
+                text.color = c;
+            };
+            paint();
+            tip(star.gameObject, T("Keep in Favorites"));
+        }
+
+        internal sealed class FilterParam
+        {
+            internal string Label, Value, Default, Tip;   // Value "": the event leaves this setting alone
+            internal bool Ranged, Whole, Changed;
+            internal float Min, Max, At;                  // the slider's ends and where it stands
+            internal Action<string> Commit;
+            internal Action<float> Drag;                  // while the slider moves; Commit follows
+            internal Action<Rect> Swatch;                 // a colour: the host draws its picker here
+        }
+
+        // The filter's settings under its event's own: a field each, and a slider over the game's range.
+        internal float FilterParams(float y, IList<FilterParam> all, Action resetAll, Action<GameObject, string> tip)
+        {
+            float w = width - 2 * Pad;
+            y -= Gap;
+            rows.Label(new Rect(Pad, y, w - 90, Row), T("Filter parameters"));
+            if (resetAll != null) rows.Button(new Rect(width - Pad - 86, y, 86, Row), T("Reset all"), resetAll);
+            y -= Row + Gap;
+            float x = Pad + Split, fw = w - Split - Row - Gap;
+            foreach (var param in all)
+            {
+                var p = param;
+                var label = rows.Label(new Rect(Pad, y, Split - 4, Row), p.Label);
+                label.overflowMode = TextOverflowModes.Ellipsis;
+                label.enableWordWrapping = false;
+                label.raycastTarget = true;
+                tip(label.gameObject, p.Tip);
+                float side = p.Swatch != null ? Row + Gap : 0;
+                var field = rows.Field(new Rect(x, y, fw - side, Row), p.Value, p.Commit);
+                Ghost(field, T("keep"));
+                p.Swatch?.Invoke(new Rect(x + fw - Row, y, Row, Row));
+                if (p.Changed)
+                    tip(rows.Button(new Rect(width - Pad - Row, y, Row, Row), "↺", () => p.Commit(p.Default)).gameObject,
+                        T("Back to the default") + ": " + p.Default);
+                y -= Row + 1;
+                if (p.Ranged)
+                {
+                    Slider(label.transform.parent, new Rect(Pad + 2, y, w - 4, 14), p, field);
+                    y -= 14;
+                }
+                y -= Gap;
             }
             return y;
+        }
+
+        void Slider(Transform parent, Rect at, FilterParam p, TMP_InputField field)
+        {
+            RectTransform Part(string name, Transform to, Facet.Role role, float radius, bool hit)
+            {
+                var go = new GameObject(name, typeof(RectTransform));
+                var g = go.AddComponent<PrismLib.UI.RoundedRectGraphic>();
+                Fill((RectTransform)go.transform, to);
+                g.color = rows.ColorFor(role);
+                g.Radius = radius;
+                g.raycastTarget = hit;
+                return (RectTransform)go.transform;
+            }
+            const float knob = 10;
+            var root = new GameObject("Slider", typeof(RectTransform));
+            var r = (RectTransform)root.transform;
+            r.SetParent(parent, false);
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0, 1);
+            r.anchoredPosition = at.position;
+            r.sizeDelta = at.size;
+            var pad = Part("Hit", r, Facet.Role.Row, 0, true);
+            pad.GetComponent<Graphic>().color = Color.clear;   // the whole strip takes the press
+            var rail = Part("Rail", r, Facet.Role.Off, 2, false);
+            rail.offsetMin = new Vector2(0, at.height / 2 - 2);
+            rail.offsetMax = new Vector2(0, 2 - at.height / 2);
+            var span = new GameObject("Span", typeof(RectTransform));
+            Fill((RectTransform)span.transform, r);
+            ((RectTransform)span.transform).offsetMin = new Vector2(knob / 2, 0);
+            ((RectTransform)span.transform).offsetMax = new Vector2(-knob / 2, 0);
+            var handle = Part("Knob", span.transform, p.Value.Length > 0 ? Facet.Role.Text : Facet.Role.TextMuted, knob / 2, false);
+            handle.sizeDelta = new Vector2(knob, knob - at.height);
+
+            var s = root.AddComponent<UnityEngine.UI.Slider>();
+            s.transition = Selectable.Transition.None;
+            s.navigation = new Navigation { mode = Navigation.Mode.None };
+            s.handleRect = handle;
+            s.minValue = p.Min;
+            s.maxValue = p.Max;
+            s.wholeNumbers = p.Whole;
+            s.SetValueWithoutNotify(p.At);
+            // as many decimals as the range has use for
+            int decimals = p.Whole || p.Max - p.Min >= 100 ? 0 : p.Max - p.Min >= 10 ? 1 : p.Max - p.Min >= 1 ? 2 : 3;
+            bool moved = false;
+            s.onValueChanged.AddListener(v =>
+            {
+                moved = true;
+                float to = (float)Math.Round(v, decimals);
+                field.text = to.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                p.Drag?.Invoke(to);
+            });
+            root.AddComponent<LetGo>().Run = () => { if (moved) p.Commit(field.text); };
+        }
+
+        sealed class LetGo : MonoBehaviour, UnityEngine.EventSystems.IPointerUpHandler
+        {
+            internal Action Run;
+            public void OnPointerUp(UnityEngine.EventSystems.PointerEventData e) => Run?.Invoke();
         }
     }
 }

@@ -8,38 +8,37 @@ using UnityEngine;
 
 namespace Sapphire
 {
-    /* Shows, in the editor, the filters play mode would have on at the selected tile. The game
-       already builds each filter event's effect on its floor (floor.plusEffects); this runs every
-       one that starts by that tile's hit, in start order, and snaps its tween to the end. The
-       game's own DisableFilters undoes it. Hosted by the filter manager for now; meant for the
-       filter timeline later.
+    /* Shows, in the editor, the filters play mode would have on at the selected tile: every filter
+       event that starts by that tile's hit, in start order, each snapped to the end of its tween.
+       The game's own DisableFilters undoes it. Hosted by the filter manager.
 
-       The floors' effects are decoded only when something calls ApplyEventsToFloors, and the
-       game's inspector skips it for filter settings (they don't affect floors): an edit left the
-       decoded effect on its old filter, so the preview kept showing the old look. A change in any
-       filter event's data therefore re-decodes first.
+       The effects are built the game's way (Decode, StartEffect) on a host object of Sapphire's
+       own, never a floor. The floors' own (floor.plusEffects) are no use here: 3.4.0's
+       ApplyEventsToFloors returns before building them while the editor is paused, which it is
+       whenever it isn't playing.
 
-       Hovering a filter in the manager shows that filter alone, built the game's way (Decode,
-       StartEffect) from a scratch event on a host object of Sapphire's own, never a floor, so
-       nothing level-side ever sees it. Scratch effects are kept, one per filter, and die with the
-       scene: destroying one runs the game's OnDestroy, which strips static state that real
-       effects of the same filter share. */
+       Hovering a filter in the manager shows that filter alone, from a scratch event, so nothing
+       level-side ever sees it. The effects are kept, one per filter, and die with the scene:
+       destroying one runs the game's OnDestroy, which strips static state that real effects of
+       the same filter share. */
     internal static class FilterPreview
     {
         internal static bool On { get; private set; }
-        private static int _sig = int.MinValue, _cd;
-        private static long _dataSig = long.MinValue;
+        private static int _cd;
+        private static long _sig = long.MinValue;
         private static MethodInfo _tweens;   // ffxPlusBase.eventTweens is protected
-        private static GameObject _hoverHost;
-        // ponytail: one component per filter hovered this scene, bounded by the ~300 filters.
-        private static readonly Dictionary<string, ffxPlusBase> _hoverFx = new Dictionary<string, ffxPlusBase>();
+        private static GameObject _host;
+        // ponytail: one component per filter shown this scene, bounded by the 207 filters.
+        private static readonly Dictionary<string, ffxPlusBase> _fx = new Dictionary<string, ffxPlusBase>();
         private static string _hover;
+        // A filter is on screen for the preview or a hover.
+        internal static bool Showing => On || _hover != null;
 
         internal static void Set(bool on)
         {
             if (on == On || on && !GameCompat.EffectsReady) return;
             On = on;
-            _sig = int.MinValue; _dataSig = long.MinValue; _cd = 0; _hover = null;
+            _sig = long.MinValue; _cd = 0; _hover = null;
             SapphireLog.Log("FilterPreview: " + (on ? "on" : "off"));
             scnEditor ed = null;
             try { ed = scnEditor.instance; } catch { }
@@ -58,44 +57,38 @@ namespace Sapphire
             if (ed == null || ed.playMode) { On = false; _hover = null; return; }
             if (_hover != null || --_cd > 0) return;
             _cd = 10;
-            long data = DataSig(ed);
-            if (data != _dataSig)
-            {
-                SapphireLog.Debug("FilterPreview: filter events changed, re-decoding the floors");
-                try { ed.ApplyEventsToFloors(); }
-                catch (Exception ex) { SapphireLog.Log("FilterPreview: re-decode failed: " + ex.Message); }
-                _dataSig = DataSig(ed);   // after: the decode may normalise values
-            }
             var floors = ADOBase.lm != null ? ADOBase.lm.listFloors : null;
             if (floors == null || floors.Count == 0) return;
             int sel = 0;
             try { if (ed.selectedFloors != null && ed.selectedFloors.Count > 0) sel = ed.selectedFloors[0].seqID; } catch { }
             sel = Math.Max(0, Math.Min(sel, floors.Count - 1));
-            double until = floors[sel].entryTime + 1e-6;
-            var fx = new List<ffxPlusBase>();
-            int sig = sel;
-            foreach (var f in floors)
-            {
-                if (f == null || f.plusEffects == null) continue;
-                foreach (var e in f.plusEffects)
-                {
-                    if (!(e is ffxSetFilterPlus) && !(e is ffxSetFilterAdvancedPlus)) continue;
-                    if (e.startTime > until) continue;
-                    fx.Add(e);
-                    sig = sig * 31 + e.GetInstanceID();
-                }
-            }
+            long sig = DataSig(ed) * 31 + sel;
             if (sig == _sig) return;
             _sig = sig;
+            double until = floors[sel].entryTime + 1e-6;
+            float bpm = ed.levelData.bpm;
+            // ponytail: a tagged event replayed by RepeatEvents counts once, at its own time.
+            var due = new List<KeyValuePair<double, ADOFAI.LevelEvent>>();
+            foreach (var e in ed.events)
+            {
+                if (!IsFilter(e) || !e.active || e.floor < 0 || e.floor >= floors.Count) continue;
+                var f = floors[e.floor];
+                float offset = 0f;
+                try { offset = Convert.ToSingle(e["angleOffset"]); } catch { }
+                // ffxPlusBase.SetStartTime, before the level's pitch, like entryTime
+                double at = f.entryTime + offset / 180.0 * 60.0 / (bpm * Math.Max(0.0001f, f.speed));
+                if (at <= until) due.Add(new KeyValuePair<double, ADOFAI.LevelEvent>(at, e));
+            }
             Clear();
             int ok = 0;
-            foreach (var e in fx.OrderBy(x => x.startTime))   // stable: same-moment events keep tile order
-            {
-                try { GameCompat.StartEffect(e); Finish(e); ok++; }
-                catch (Exception ex) { SapphireLog.Log("FilterPreview: " + e.GetType().Name + " on #" + e.floorID + ": " + ex.Message); }
-            }
-            SapphireLog.Debug("FilterPreview: #" + sel + ", " + ok + "/" + fx.Count + " filter effects applied");
+            foreach (var d in due.OrderBy(x => x.Key))   // stable: same-moment events keep their order
+                try { Show(d.Value["filter"].ToString(), d.Value, floors); ok++; }
+                catch (Exception ex) { SapphireLog.Log("FilterPreview: " + d.Value.eventType + " on #" + d.Value.floor + ": " + ex.Message); }
+            SapphireLog.Debug("FilterPreview: #" + sel + ", " + ok + "/" + due.Count + " filter events applied");
         }
+
+        private static bool IsFilter(ADOFAI.LevelEvent e)
+            => e != null && (e.eventType == ADOFAI.LevelEventType.SetFilterAdvanced || e.eventType == ADOFAI.LevelEventType.SetFilter);
 
         /* `evt` is a scratch event (never in the level) carrying the filter to show; `key` names it
            for Unhover. Works with the preview switch off too: leaving clears the screen again. */
@@ -112,26 +105,27 @@ namespace Sapphire
             if (floors == null || floors.Count == 0) return;
             try
             {
-                if (_hoverHost == null) { _hoverHost = new GameObject("SapphireFilterHover"); _hoverFx.Clear(); }
-                bool legacy = evt.eventType == ADOFAI.LevelEventType.SetFilter;
-                string k = (legacy ? "L:" : "A:") + key;
-                ffxPlusBase fx;
-                if (!_hoverFx.TryGetValue(k, out fx) || fx == null)
-                {
-                    fx = legacy ? (ffxPlusBase)_hoverHost.AddComponent<ffxSetFilterPlus>()
-                                : _hoverHost.AddComponent<ffxSetFilterAdvancedPlus>();
-                    _hoverFx[k] = fx;
-                }
-                fx.floorID = Math.Max(0, Math.Min(evt.floor, floors.Count - 1));
-                fx.floors = floors;
-                fx.crotchet = 1f;   // any length: the tween is snapped to its end
-                fx.Decode(evt);
                 Clear();
-                GameCompat.StartEffect(fx);
-                Finish(fx);
+                Show(key, evt, floors);
                 _hover = key;
             }
             catch (Exception ex) { SapphireLog.Log("FilterPreview: hover " + key + ": " + ex.Message); }
+        }
+
+        private static void Show(string filter, ADOFAI.LevelEvent evt, List<scrFloor> floors)
+        {
+            if (_host == null) { _host = new GameObject("SapphireFilterPreview"); _fx.Clear(); }
+            bool legacy = evt.eventType == ADOFAI.LevelEventType.SetFilter;
+            string k = (legacy ? "L:" : "A:") + filter;
+            if (!_fx.TryGetValue(k, out var fx) || fx == null)
+                _fx[k] = fx = legacy ? (ffxPlusBase)_host.AddComponent<ffxSetFilterPlus>()
+                                     : _host.AddComponent<ffxSetFilterAdvancedPlus>();
+            fx.floorID = Math.Max(0, Math.Min(evt.floor, floors.Count - 1));
+            fx.floors = floors;
+            fx.crotchet = 1f;   // any length: the tween is snapped to its end
+            fx.Decode(evt);
+            GameCompat.StartEffect(fx);
+            Finish(fx);
         }
 
         // Back to the selected tile's filters (the next Tick reapplies them), or with the preview
@@ -140,7 +134,7 @@ namespace Sapphire
         {
             if (_hover == null || (key != null && key != _hover)) return;
             _hover = null;
-            _sig = int.MinValue; _cd = 0;
+            _sig = long.MinValue; _cd = 0;
             if (!On) Clear();
         }
 
@@ -150,9 +144,8 @@ namespace Sapphire
             long s = 17;
             foreach (var ev in ed.events)
             {
-                if (ev == null || (ev.eventType != ADOFAI.LevelEventType.SetFilterAdvanced
-                                   && ev.eventType != ADOFAI.LevelEventType.SetFilter)) continue;
-                s = s * 31 + ev.floor;
+                if (!IsFilter(ev)) continue;
+                s = s * 31 + ev.floor * 2 + (ev.active ? 1 : 0);
                 var d = EditorEvents.EventData(ev);
                 if (d == null) continue;
                 foreach (var kv in d)

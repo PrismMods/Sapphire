@@ -1601,6 +1601,14 @@ namespace Sapphire.UI
             _content.anchoredPosition = new Vector2(0f, BodyTop + _scroll);
         }
 
+        // Whether a row at `y`, `h` high, is in the scrolled part's window.
+        internal bool InView(float y, float h)
+        {
+            if (_view == null) return false;
+            float top = -y - BodyTop - _scroll;
+            return top < _view.rect.height && top + h > 0f;
+        }
+
         internal void TickScroll()
         {
             if (_view == null || _content == null) return;

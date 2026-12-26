@@ -252,11 +252,25 @@ Fundamentals for any tile/pseudo/shape work. Exhaustive detail lives in memory
   midspin: `(999f,'!',false,true)`; Twirl: `ed.events.Add(new ADOFAI.LevelEvent(seq, ADOFAI.LevelEventType.Twirl))`.
   One undo: `using (new SaveStateScope(ed))` (nests). Rebuild once at the end: `RemakePath(true,true)`.
   Batch mutation: process seqIDs HIGH→LOW so inserts/replaces don't shift unprocessed lower tiles.
+- **Advanced filters (IL, 3.4.0).** 207 of the 239 `CameraFilterPack_*` types in
+  Assembly-CSharp-firstpass are offered (`blacklistedFilterKeywords` drops the rest). A setting is a
+  public float, int, Color or Vector2 field; the event stores it as `filter_<field>`, scaled by
+  `RDEditorUtils.UnitMultiplier` (100 for `%`), and most fields carry a `[Range]`. `Decode` reads
+  `evt.disabled[key]` for every `filter_` key and throws when the entry is missing. `Encode` skips
+  disabled ones. In `StartEffect` a setting the event lacks (or has disabled) is NOT the default: it is
+  0 the first time the filter runs and the filter's current value after that. So writing `filter`
+  alone gives a broken look; write every default with `disabled[key] = false`. The game's inspector
+  (`ReloadFilterProperties`) does so only for a filter picked there. None of the 207 asks for its
+  camera or keeps statics, so `Start` + `OnRenderImage(src, dst)` by reflection on an inactive object
+  draws one anywhere (`FilterPictures`; free its material with `OnDisable`).
 - **Event groups (Sapphire).** A group is a folder (`EventFolders`) whose start comment has a third
   line, the group's id; one such run per stretch of its events on each tile (`GroupRuns`), so event
   order never changes. Undo copies every event: hold picks by ordinal, never by reference across it.
   Its comments are written with `active = false`: an active comment tints its tile purple
   (`UpdateCommentGlow`) and can become its icon; inactive events reach neither.
+- **Effects while paused (IL, 3.4.0).** `scnGame.ApplyEventsToFloors` returns before it builds any
+  effect when `scrController.instance.paused`, so in the editor `floor.plusEffects` is always empty.
+  To preview an effect, decode the event on a component of your own (`FilterPreview.Show`).
 - **The game's inspector and undo.** `InspectorPanel.ShowPanel` opens its own `SaveStateScope`, which
   adds an empty undo step after an edit: go through `EditorEventPanel.ShowPanel`.
 - **Tile keys delete too.** `CreateFloorWithCharOrAngleEditorAction` with the key back the way the

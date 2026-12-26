@@ -115,17 +115,23 @@ Other QoL tools:
   is a folder in the event panel: a run of events between two editor comments carrying the group's id,
   so it saves with the level, the level opens without Sapphire, and no event changes its place. Groups
   can nest and overlap.
-- **Filter manager** — the game's ~300-entry `SetFilterAdvanced` dropdown as a searchable list
-  with a category menu, plus the tile's filter events, with their settings in a second panel. It
+- **Filter manager** — the game's 207 `SetFilterAdvanced` filters, each drawn on a small picture of
+  the current view (**Pictures** turns that off), with buttons for what they look like (Blur, Glitch &
+  TV, Color, Distort, Edges & comics, Light, Weather, Film, Pixel), **★ Favorites** and **Recent**.
+  The search looks in names, looks and settings. Above them are the tile's filter events, each with
+  its length and whether it turns its filter on or off; their settings are in a second panel. It
   belongs to the timeline's FILTER mode: entering FILTER pins the manager to the left sidebar and
   **Filter settings** to the right sidebar, each the only tab on its side (no `×`, no dragging them
   out), and hides the event palette, the decoration panel and the event settings panel. Leaving FILTER
   closes both and brings every one of them back as it was; other modes never
   touch the layout. The Events palette and a filter event's page in the event panel open it too,
   switching the timeline to FILTER. It follows the tile selection. Opening it adds
-  nothing: a click on a filter applies it to the highlighted event, and on a tile with no filter event
+  nothing: a click on a filter applies it to the highlighted event, or to every filter event picked in
+  Select events, with the filter's default settings; on a tile with no filter event it
   adds one first. **+ New filter event** adds another, **×** on a row deletes it, and **Filter settings**
-  on the right edits the highlighted event's fields and the filter's parameters (empty = not overridden). **◉ Preview** shows,
+  on the right edits the event's fields and the filter's own settings: a slider over the game's range
+  shows the change while it is dragged, `↺` goes back to the default, and an empty field keeps the
+  value the filter already has. **◉ Preview** shows,
   in the editor, the filters play mode would have on at the selected tile (every filter event up
   to that hit, at its end value); it follows the selection and edits, and turns off when the
   manager closes. Hovering a filter in the list, with Preview on or off, shows that filter alone, with
