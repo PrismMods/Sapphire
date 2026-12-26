@@ -583,7 +583,7 @@ namespace Sapphire
             ["Apply to"] = "적용 대상",
             ["Reset fields"] = "항목 초기화",
             ["events"] = "개 이벤트",
-            ["selected"] = "개 선택됨",
+            ["{0} selected"] = "{0}개 선택됨",
             ["Delete all events"] = "모든 이벤트 삭제",
             ["Delete all events on this tile?"] = "이 타일의 모든 이벤트를 삭제할까요?",
             ["Delete selected events?"] = "선택한 이벤트를 삭제할까요?",

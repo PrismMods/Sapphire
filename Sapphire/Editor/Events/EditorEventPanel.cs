@@ -842,7 +842,7 @@ namespace Sapphire
             foreach (var n0 in names) s += FileBrowserKit.PathSep + n0;
             var d = _detail;
             if (d != null && _multi.Lead == d && _multi.Rest.Count > 0)
-                return s + FileBrowserKit.PathSep + (_multi.Rest.Count + 1) + " " + Loc.T("selected");
+                return s + FileBrowserKit.PathSep + string.Format(Loc.T("{0} selected"), _multi.Rest.Count + 1);
             int t = d != null ? (int)d.eventType : _vtype;
             if (t < 0) return s;
             int n = 0, idx = 0;
@@ -1161,7 +1161,7 @@ namespace Sapphire
             if (group != null)
             {
                 bool one = group.TrueForAll(e => e.eventType == evt.eventType);
-                title = (one ? EventTitle(evt) + " · " : "") + group.Count + " " + Loc.T("selected");
+                title = (one ? EventTitle(evt) + " · " : "") + string.Format(Loc.T("{0} selected"), group.Count);
                 preview = null;
             }
             var head = HeaderCell(title, preview, Pad, y, w, false,

@@ -147,7 +147,7 @@ namespace Sapphire
 
         private static string Title()
         {
-            if (_multi.Rest.Count > 0) return Loc.T("Decoration") + " · " + (_multi.Rest.Count + 1) + " " + Loc.T("selected");
+            if (_multi.Rest.Count > 0) return Loc.T("Decoration") + " · " + string.Format(Loc.T("{0} selected"), _multi.Rest.Count + 1);
             string type = "?";
             try { type = EditorDecoMenu.DecoTypeName(_evt.eventType); } catch { }
             string tag = "";
