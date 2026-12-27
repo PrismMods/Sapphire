@@ -6,7 +6,7 @@ using ML::MelonLoader.Utils;
 using PrismLib.Bootstrap;
 
 // release.sh stamps the version. HarmonyDontPatchAll: Sapphire patches itself, and MelonLoader would patch it all again.
-[assembly: MelonInfo(typeof(Sapphire.LoaderMl), "Sapphire", "1.0.0-a12", "PrismMods", "https://github.com/PrismMods/Sapphire")]
+[assembly: MelonInfo(typeof(Sapphire.LoaderMl), "Sapphire", "1.0.0-a13", "PrismMods", "https://github.com/PrismMods/Sapphire")]
 [assembly: MelonGame("7th Beat Games", "A Dance of Fire and Ice")]
 [assembly: HarmonyDontPatchAll]
 
