@@ -451,3 +451,7 @@ lib/PrismLib.UI.dll
 tools/chart-scan/out/
 
 notes.md
+
+# Local only: agent notes and editor settings (.claude is ignored above)
+/agents/
+/.vscode/
