@@ -2,27 +2,27 @@
 
   # Sapphire
   
-  *ADOFAI editor suite.*
+  *An editor suite for A Dance of Fire and Ice (ADOFAI).*
   
   [![Latest Release](https://img.shields.io/github/v/release/PrismMods/Sapphire?include_prereleases&sort=date&label=release&logo=github&style=flat-square)](https://github.com/PrismMods/Sapphire/releases/latest)
   [![Downloads](https://img.shields.io/github/downloads/PrismMods/Sapphire/total?style=flat-square&logo=github&label=downloads)](https://github.com/PrismMods/Sapphire/releases)
 </div>
 <br>
 
-Sapphire adds charting tools, an event timeline with camera keyframes, keyboard charting, song analysis and second tracks to the level editor. It is in alpha.
+Sapphire adds charting tools, an event timeline with camera keyframes, keyboard charting, song analysis and second tracks to the level editor. The mod is in alpha.
 
 It needs ADOFAI 3.3 or later. On ADOFAI 2.9.8, use [1.0.0-a11](https://github.com/PrismMods/Sapphire/releases/tag/v1.0.0-a11).
 
 ### Install
 
-Follow the [install guide](https://prismmods.github.io/sapphire/docs/install/). The [releases page](https://github.com/PrismMods/Sapphire/releases) has two downloads; install only one:
+Follow the [install guide](https://prismmods.github.io/sapphire/docs/install/). The [releases page](https://github.com/PrismMods/Sapphire/releases) has two downloads; install only one of them:
 
 - `Sapphire-<version>.zip` for Celestine or UnityModManager
 - `ML-Sapphire-<version>.zip` for MelonLoader
 
 ### Documentation
 
-[prismmods.github.io/sapphire/docs](https://prismmods.github.io/sapphire/docs/), and the [features page](docs/FEATURES.md).
+See [prismmods.github.io/sapphire/docs](https://prismmods.github.io/sapphire/docs/) and the [features page](docs/FEATURES.md).
 
 ### Notes
 
@@ -32,19 +32,18 @@ Follow the [install guide](https://prismmods.github.io/sapphire/docs/install/). 
 
 ### Credits
 
-Integrated with permission, UI rebuilt on Sapphire's framework:
+Sapphire includes these projects with permission, with their interfaces rebuilt on its own framework:
 
 - **MagicShapeMultiply** by [tjwogud](https://github.com/tjwogud/MagicShapeMultiply),
-  continued by [JofoDuh](https://github.com/JofoDuh/MagicShapeMultiply) — magic-shape
-  multiply/create engine
-- **AdofaiMappingHelper** by [Sprout34](https://github.com/Sprout34/AdofaiMappingHelper) —
-  magic-shape rotate, track tools (fades/explosion/multi-track/size/generate), deco tools
-  (flipbook/video extraction/3D stacks/lyrics; lyric PNG rendering rebuilt on TMP instead
-  of GDI+)
+  continued by [JofoDuh](https://github.com/JofoDuh/MagicShapeMultiply): the engine that
+  multiplies and creates magic shapes.
+- **AdofaiMappingHelper** by [Sprout34](https://github.com/Sprout34/AdofaiMappingHelper):
+  magic shape rotation, the track tools (fades, explosion, multi-track, size and generate)
+  and the decoration tools (flipbook, video extraction, 3D stacks and lyrics). Sapphire
+  renders the lyric images with TextMesh Pro instead of GDI+.
 
-Also thanks to:
+Other projects inspired specific features:
 
-- **EditorCustomModules** — inspiration for the Inspector's event save/copy/paste feature.
+- **EditorCustomModules**: saving, copying and pasting events in the Inspector.
 - **[Overlayer v5](https://github.com/modlist-org/Overlayer)** / **[O5Kit](https://github.com/modlist-org/O5Kit)**
-  by modlist-org — inspiration for label scrubbing with a wrapping cursor, middle-click reset and
-  ranked search.
+  by modlist-org: label scrubbing with a wrapping cursor, middle-click reset and ranked search.
